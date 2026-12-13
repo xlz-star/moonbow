@@ -7,7 +7,7 @@
 #include "../background/background.h"
 
 // 与 internal/mobile/run.mbt 的 event 对应。所有 MoonBit 回调都在主线程执行。
-enum { Active, Inactive, Disconnect, Tap, ScrollStart, ScrollMove, ScrollEnd, MemoryWarning };
+enum { Active, Inactive, Disconnect, Tap, ScrollStart, ScrollMove, ScrollEnd, MemoryWarning, LongPress };
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
 typedef void (*Event)(int32_t, float, float, float, float);
 typedef void (*Edit)(moonbit_string_t, int32_t, int32_t, int32_t, int32_t);
@@ -50,7 +50,7 @@ void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
 - (void)flushEdits;
 @end
 
-@interface GPUIViewController () <UITextViewDelegate>
+@interface GPUIViewController () <UITextViewDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic, strong) GPUIEditor *editor;
 @property(nonatomic, readonly) UIView *surface;
 - (void)wake;
@@ -181,6 +181,8 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   BOOL _active;
   CGSize _viewport;
   CGPoint _anchor, _velocity;
+  CGPoint _pressOrigin;
+  BOOL _suppressPress;
   CFTimeInterval _lastTick;
 }
 
@@ -227,8 +229,16 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap:)];
   UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)];
   pan.maximumNumberOfTouches = 1;
+  UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPress:)];
+  press.minimumPressDuration = 0.5;
+  press.allowableMovement = 8;
+  press.allowedTouchTypes = @[@(UITouchTypeDirect)];
+  // 轻点和长按共享按下位置，滚动与长按由 UIKit 互斥识别。
+  tap.delegate = self;
+  [tap requireGestureRecognizerToFail:press];
   [_surface addGestureRecognizer:tap];
   [_surface addGestureRecognizer:pan];
+  [_surface addGestureRecognizer:press];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -274,8 +284,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 
 - (void)viewDidLayoutSubviews {
   [super viewDidLayoutSubviews];
-  // 旋转或键盘伸缩后旧的滚动锚点可能已经落到另一个控件上。
+  // 旋转或键盘伸缩后旧的触点可能已经落到另一个控件上。
   if (!CGSizeEqualToSize(_viewport, _surface.bounds.size)) {
+    _suppressPress = YES;
     [self stopMomentum];
     _viewport = _surface.bounds.size;
   }
@@ -315,6 +326,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 - (void)deactivate {
   if (!_active) return;
   _active = NO;
+  _suppressPress = YES;
   [self.editor flushEdits];
   _link.paused = YES;
   [_timer invalidate];
@@ -376,14 +388,29 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   }
 }
 
-- (void)tap:(UITapGestureRecognizer *)tap {
+// 仅轻点识别器使用这个代理。在触点落下时停住惯性，不等到松手或长按超时。
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+  _suppressPress = !_active || _lastTick != 0 || gesture.numberOfTouches > 0;
+  _pressOrigin = [touch locationInView:_surface];
   if (_lastTick) {
     [self stopMomentum];
-  } else {
-    [self.editor flushEdits];
-    CGPoint p = [tap locationInView:_surface];
-    event(Tap, p.x, p.y, 0, 0);
+    [self wake];
   }
+  return YES;
+}
+
+- (void)longPress:(UILongPressGestureRecognizer *)press {
+  if (press.state != UIGestureRecognizerStateBegan || !_active || _suppressPress) return;
+  [self.editor flushEdits];
+  event(LongPress, _pressOrigin.x, _pressOrigin.y, 0, 0);
+  [self wake];
+}
+
+- (void)tap:(UITapGestureRecognizer *)tap {
+  if (!_active || _suppressPress) return;
+  [self.editor flushEdits];
+  CGPoint p = [tap locationInView:_surface];
+  event(Tap, p.x, p.y, 0, 0);
   [self wake];
 }
 

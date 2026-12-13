@@ -342,6 +342,8 @@ scripts/ios.sh device       # 交叉编译真机 .app，安装前需要签名和
 
 自己的应用可参照 `examples/ios_todo` 建立可执行包，运行 `scripts/ios.sh run examples/你的包名`。入口导入 `xlz-star/gpui-mbt/ios`，用 `@ios.run(app, (window, app) => window.set_root(...))` 挂载与桌面共享的视图。宿主负责载入系统字体。`window.viewport_size()` 返回扣除安全区和底部键盘后的宽高，单位为点。待办示例使用 `uniform_list` 只构建可见行，可用高度不足 300 点时隐藏标题，宽屏时将列表居中。
 
+iOS 上单指按住 500 毫秒会在按下位置发送一次右键按下和松开。可在 `.on_mouse_down(Right, ...)` 中打开自绘菜单。长按前移动超过 8 点会取消长按，滚动、按停惯性或抬手都不会误点菜单项。
+
 iOS 使用单个 UIKit 场景和 Metal，支持轻点、单指惯性滚动、系统文本输入和文本剪贴板。双指手势、系统文本选择手柄和桌面子进程功能不在此后端的支持范围内。应用使用 `ui`、`scene` 等共享包，避免导入桌面 `platform`、`gpu`、`process` 及依赖它们的包。
 
 #### Swift 宿主与 Xcode 工程
