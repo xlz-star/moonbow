@@ -1069,12 +1069,16 @@ Android、iOS 和鸿蒙支持以下键盘选项。
 
 ```moonbit
 let email = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Email, return_key=Next))
+let address = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Url, return_key=Done))
+let amount = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Decimal, return_key=Done))
 let password = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Password, return_key=Done))
 let feedback = app.new_entity(cx => @ui.TextInput::new(cx, multiline=true, return_key=Newline))
 let code = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Number, return_key=Done, one_time_code=true))
 ```
 
 `Next` 先分发 `enter`，未被处理时按 Tab 顺序移动焦点。`Newline` 在多行框直接换行，跳过表单的回车提交。单行框忽略 `Newline`。
+
+`Url` 请求网址键盘，适合输入域名和链接。`Decimal` 请求带小数分隔符的数字键盘，分隔符取决于系统地区和输入法。两者都保留原始字符串，地址或数值格式由应用校验。
 
 `Password` 始终使用单行输入。每个字素显示一个圆点，选区仍以原文的 UTF-16 偏移计数。可以粘贴，禁止复制和剪切，不保留撤销历史，不启用一次性码提示。应用仍可通过 `text()` 读取原文，避免将其写入日志或再次绘制。Android 在密码框聚焦期间为整个窗口启用截屏保护。iOS 使用系统安全输入。鸿蒙向输入法同步等长遮罩。
 

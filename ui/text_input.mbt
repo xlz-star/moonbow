@@ -302,7 +302,8 @@ let caret_blink_interval : Double = 500.0
 /// 多行时可设 `auto_line_height=true`，让正文和占位符按各行实际字体增高。
 /// `min_lines` 按样式行高预留编辑区，最多 `max_lines` 行。占位符撑高输入框时，
 /// 预留编辑区垂直居中，占位符与空光标共用首行起点。
-/// `keyboard_type=Email` 或 `Number` 请求对应键盘。`Password` 始终单行，按字素遮罩，
+/// `keyboard_type` 可用 `Email`、`Url`、`Number` 和 `Decimal` 请求对应键盘。
+/// `Password` 始终单行，按字素遮罩，
 /// 禁止复制和剪切，不保留撤销历史，不启用一次性码提示。`text()` 仍可读取原文。
 /// `return_key=Next` 和 `Done` 分别请求下一项和完成键。`one_time_code=true` 提示一次性码。
 pub fn TextInput::new(

@@ -383,7 +383,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。
     private static final int NUMBER = 1, DONE = 2, ONE_TIME_CODE = 4, EMAIL = 8,
-            PASSWORD = 16, NEXT = 32, NEWLINE = 64;
+            PASSWORD = 16, NEXT = 32, NEWLINE = 64, URL = 128, DECIMAL = 256;
     private int options;
     private boolean addedSecureFlag;
 
@@ -407,10 +407,12 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private int editorInputType() {
         if (password()) return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        if ((options & DECIMAL) != 0) return InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         if ((options & NUMBER) != 0) return InputType.TYPE_CLASS_NUMBER;
         int type = InputType.TYPE_CLASS_TEXT;
         if ((options & EMAIL) != 0) type |= InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
-        if ((options & NEWLINE) != 0 || (options & (DONE | NEXT | EMAIL)) == 0)
+        if ((options & URL) != 0) type |= InputType.TYPE_TEXT_VARIATION_URI;
+        if ((options & NEWLINE) != 0 || (options & (DONE | NEXT | EMAIL | URL)) == 0)
             type |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
         return type;
     }

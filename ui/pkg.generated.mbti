@@ -759,6 +759,8 @@ pub(all) enum KeyboardType {
   Number
   Email
   Password
+  Url
+  Decimal
 }
 
 pub struct KeyedState[T] {

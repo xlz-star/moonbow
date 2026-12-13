@@ -21,6 +21,8 @@ fn keyboard_flags(options : @ui.KeyboardOptions) -> Int32 {
     Number => 1
     Email => 8
     Password => 16
+    Url => 128
+    Decimal => 256
   }
   let action = match options.return_key {
     Default => 0

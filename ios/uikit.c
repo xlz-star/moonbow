@@ -148,7 +148,8 @@ void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString
 
 - (void)configureKeyboard:(int32_t)options {
   // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。系统数字键盘没有回车键。
-  enum { Number = 1, Done = 2, OneTimeCode = 4, Email = 8, Password = 16, Next = 32 };
+  enum { Number = 1, Done = 2, OneTimeCode = 4, Email = 8, Password = 16, Next = 32,
+         Url = 128, Decimal = 256 };
   if (options == _keyboardOptions) return;
   _keyboardOptions = options;
   BOOL secure = (options & Password) != 0;
@@ -165,13 +166,15 @@ void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString
     }
   }
   self.keyboardType = (options & Number) ? UIKeyboardTypeNumberPad :
+                      (options & Decimal) ? UIKeyboardTypeDecimalPad :
+                      (options & Url) ? UIKeyboardTypeURL :
                       (options & Email) ? UIKeyboardTypeEmailAddress : UIKeyboardTypeDefault;
   self.returnKeyType = (options & Next) ? UIReturnKeyNext :
                        (options & Done) ? UIReturnKeyDone : UIReturnKeyDefault;
   self.textContentType = secure ? UITextContentTypePassword :
                          (options & OneTimeCode) ? UITextContentTypeOneTimeCode :
                          (options & Email) ? UITextContentTypeEmailAddress : nil;
-  if ((options & Number) && (options & (Done | Next))) {
+  if ((options & (Number | Decimal)) && (options & (Done | Next))) {
     UIToolbar *bar = [[UIToolbar alloc] init];
     UIBarButtonItem *button;
     if (options & Next) {

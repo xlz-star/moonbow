@@ -26,6 +26,9 @@ pub(all) enum KeyboardType {
   Email
   /// 单行密码。TextInput 按字素遮罩，禁用复制、剪切和撤销历史。
   Password
+  Url
+  /// 带小数分隔符的数字键盘，分隔符由系统区域设置决定。
+  Decimal
 }
 
 ///|

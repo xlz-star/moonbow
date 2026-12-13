@@ -16,10 +16,14 @@ const EMAIL = 8
 const PASSWORD = 16
 const NEXT = 32
 const NEWLINE = 64
+const URL_INPUT = 128
+const DECIMAL = 256
 
 function inputType(options: number): inputMethod.TextInputType {
   if (options & PASSWORD) return inputMethod.TextInputType.VISIBLE_PASSWORD
   if (options & NUMBER) return inputMethod.TextInputType.NUMBER
+  if (options & DECIMAL) return inputMethod.TextInputType.NUMBER_DECIMAL
+  if (options & URL_INPUT) return inputMethod.TextInputType.URL
   if (options & ONE_TIME_CODE) return inputMethod.TextInputType.ONE_TIME_CODE
   if (options & EMAIL) return inputMethod.TextInputType.EMAIL_ADDRESS
   if (options & NEWLINE) return inputMethod.TextInputType.MULTILINE

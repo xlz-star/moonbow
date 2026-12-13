@@ -192,3 +192,31 @@ test "显式多行换行替换选区并保留焦点，不触发表单的 Enter �
   assert_true(submitted.is_empty())
   assert_true(window.accepts_text_input())
 }
+
+///|
+test "小数键盘允许逐段输入 IPv4，网址键盘保留 IPv6、端口和路径" {
+  let app = @ui.App::new()
+  app.text_system().load_system_fonts() |> ignore
+  let window = @ui.Window::new(app)
+  let address = app.new_entity(cx => {
+    @ui.TextInput::new(cx, keyboard_type=Decimal, return_key=Done)
+  })
+  window.set_root(address)
+  address.read(app).focus_handle().focus(window)
+  window.render_root(320.0, 100.0, 2.0) |> ignore
+  for part in ["198", ".", "51", ".", "100", ".", "9"] {
+    window.dispatch_ime_commit(part)
+  }
+  assert_true(dispatch_key(window, "enter", 0))
+  assert_eq(address.read(app).text(), "198.51.100.9")
+  let url = app.new_entity(cx => {
+    @ui.TextInput::new(cx, keyboard_type=Url, return_key=Done)
+  })
+  window.set_root(url)
+  url.read(app).focus_handle().focus(window)
+  window.render_root(320.0, 100.0, 2.0) |> ignore
+  window.dispatch_ime_commit("https://[2001:db8::9]:443")
+  window.dispatch_ime_commit("/dns-query")
+  assert_true(dispatch_key(window, "enter", 0))
+  assert_eq(url.read(app).text(), "https://[2001:db8::9]:443/dns-query")
+}
