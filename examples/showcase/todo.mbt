@@ -27,6 +27,7 @@ struct Todo {
   items : Array[TodoItem]
   scroll : @ui.ScrollHandle
   touch : Bool
+  paste : ((@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit)?
 }
 
 ///|
@@ -38,12 +39,16 @@ pub fn Todo::new(cx : @ui.Context[Todo]) -> Todo {
     items: [],
     scroll: @ui.ScrollHandle::new(),
     touch: false,
+    paste: None,
   }
 }
 
 ///|
 /// 触控示例按需唤起键盘，带三条可操作的示例数据。
-pub fn Todo::touch(cx : @ui.Context[Todo]) -> Todo {
+pub fn Todo::touch(
+  cx : @ui.Context[Todo],
+  paste? : (@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit,
+) -> Todo {
   {
     input: cx.new_entity(cx => {
       @ui.TextInput::new(cx, placeholder="添加新待办", style={
@@ -60,6 +65,7 @@ pub fn Todo::touch(cx : @ui.Context[Todo]) -> Todo {
     ],
     scroll: @ui.ScrollHandle::new(),
     touch: true,
+    paste,
   }
 }
 
@@ -221,32 +227,46 @@ fn Todo::touch_view(
     )
     |> ignore
   }
-  sheet
-  .child(
-    @ui.div()
+  let editor = @ui.div()
     .flex_none()
     .flex_row()
     .items_center()
     .gap(10.0)
     .child(@ui.div().flex_1().min_w(0.0).line_height(22.0).child(self.input))
-    .child(
+  if self.paste is Some(paste) {
+    let input = self.input
+    editor.child(
       @ui.div()
-      .id("add")
+      .id("paste")
       .flex_none()
       .h(44.0)
-      .px(18.0)
-      .rounded(12.0)
+      .px(8.0)
       .flex_row()
       .items_center()
-      .bg(@scene.rgb(0x2563EBU))
-      .text_color(@scene.rgb(0xFFFFFFU))
-      .font_weight(600)
-      .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
-      .child("添加"),
-    ),
+      .text_color(@scene.rgb(0x1D4ED8U))
+      .on_mouse_down(Left, (_, window, _) => window.prevent_default())
+      .on_click((_, window, _) => paste(window, input))
+      .child("粘贴"),
+    )
+    |> ignore
+  }
+  editor.child(
+    @ui.div()
+    .id("add")
+    .flex_none()
+    .h(44.0)
+    .px(18.0)
+    .rounded(12.0)
+    .flex_row()
+    .items_center()
+    .bg(@scene.rgb(0x2563EBU))
+    .text_color(@scene.rgb(0xFFFFFFU))
+    .font_weight(600)
+    .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
+    .child("添加"),
   )
-  .child(list)
   |> ignore
+  sheet.child(editor).child(list) |> ignore
   @ui.div()
   .size_full()
   .flex_col()

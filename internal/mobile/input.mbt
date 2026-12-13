@@ -65,6 +65,14 @@ fn Host::sync_input(self : Host) -> Unit {
 }
 
 ///|
+/// 原生回调在帧间修改了编辑内容，下一次输入事件前同步给已连接的输入法。
+pub fn flush_input() -> Unit {
+  if running.val is Some(host) && host.editing is Some(_) {
+    host.sync_input()
+  }
+}
+
+///|
 pub fn key(name : String, flags : Int32) -> Bool {
   let host = running.val.unwrap()
   let window = host.window

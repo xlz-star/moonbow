@@ -60,7 +60,7 @@ pub fn Todo::items(Self) -> Array[(String, Bool)]
 pub fn Todo::new(@ui.Context[Self]) -> Self
 pub fn Todo::remove(Self, Int32, @ui.Context[Self]) -> Unit
 pub fn Todo::toggle(Self, Int32, @ui.Context[Self]) -> Unit
-pub fn Todo::touch(@ui.Context[Self]) -> Self
+pub fn Todo::touch(@ui.Context[Self], paste? : (@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit) -> Self
 pub impl @ui.Render for Todo
 
 // Type aliases

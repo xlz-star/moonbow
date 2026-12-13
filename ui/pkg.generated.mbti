@@ -1261,9 +1261,11 @@ pub impl Element for Text
 pub impl IntoElement for Text
 
 type TextInput
+pub fn TextInput::edit_revision(Self, Window) -> (Int32, Int32)
 pub fn TextInput::focus_handle(Self) -> FocusHandle
 pub fn TextInput::marked_range(Self) -> (Int32, Int32)?
 pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, max_lines? : Int32, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
+pub fn TextInput::paste_text(Self, String, Context[Self]) -> Unit
 pub fn TextInput::placeholder(Self) -> String
 pub fn TextInput::redo(Self, Context[Self]) -> Unit
 pub fn TextInput::replace_and_mark_text_in_range(Self, (Int32, Int32)?, String, (Int32, Int32)?, Context[Self]) -> Unit

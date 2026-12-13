@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn request_paste(@ui.Window, @ui.Entity[@ui.TextInput], on_text? : (String) -> Unit) -> @channel.ChannelTask?
+
 pub fn run(@ui.App, (@ui.Window, @ui.App) -> Unit, background? : @scene.Rgba) -> Unit
 
 pub fn send_binary(String, Bytes, (Result[Bytes, @channel.ChannelError]) -> Unit) -> @channel.ChannelTask

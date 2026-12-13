@@ -1,8 +1,10 @@
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
-import { window } from '@kit.ArkUI'
+import { UIContext, window } from '@kit.ArkUI'
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit'
 import { inputMethod } from '@kit.IMEKit'
 import native from 'libgpui.so'
+import { Cancellation } from './GPUIMessenger'
+import { PasteDialog, readPlainText } from './GPUIPaste'
 
 const READ_PASTEBOARD: Permissions = 'ohos.permission.READ_PASTEBOARD'
 
@@ -43,6 +45,7 @@ export class GPUIEditor {
   private selectionDirty: boolean = false
   private cursorDirty: boolean = false
   private pasteAction: boolean = false
+  private pasteDialog?: PasteDialog
   private requesting: boolean = false
   private revision: number = 0
 
@@ -69,6 +72,7 @@ export class GPUIEditor {
     this.y = y
     this.height = height
     if (selection || changed || reset) {
+      this.pasteDialog?.cancel()
       this.revision++
       this.selectionDirty = true
     }
@@ -80,7 +84,10 @@ export class GPUIEditor {
     if (this.active === active) return
     this.active = active
     this.generation++
-    if (!active) this.finish()
+    if (!active) {
+      this.pasteDialog?.cancel()
+      this.finish()
+    }
     if (this.focus >= 0) this.schedule()
   }
 
@@ -269,6 +276,7 @@ export class GPUIEditor {
   }
 
   private publish(): void {
+    this.pasteDialog?.cancel()
     this.revision++
     this.selectionDirty = true
     native.edit(this.text, this.start, this.end, this.markStart, this.markEnd)
@@ -378,7 +386,19 @@ export class GPUIEditor {
     }
   }
 
+  async requestPaste(ui: UIContext, token: Cancellation): Promise<string | null> {
+    if (!this.active || this.pasteDialog || this.requesting) return null
+    const dialog = new PasteDialog(token)
+    this.pasteDialog = dialog
+    try {
+      return await dialog.open(ui)
+    } finally {
+      this.pasteDialog = undefined
+    }
+  }
+
   paste(): boolean {
+    if (this.pasteDialog) return true
     this.pasteAction = true
     try {
       return native.key('v', 1)
@@ -388,17 +408,13 @@ export class GPUIEditor {
   }
 
   clipboardText(): string {
-    try {
-      const board = pasteboard.getSystemPasteboard()
-      if (!board.hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN)) return ''
-      // 系统快捷键可能已临时允许粘贴，实际缺少权限时才请求用户授权。
-      return board.getDataSync().getPrimaryText() ?? ''
-    } catch (error) {
-      if ((error as BusinessError).code === 201 && this.active && this.context && !this.requesting) {
-        this.authorizePaste(this.context)
-      }
-      return ''
+    const value = readPlainText()
+    if (typeof value === 'string') return value
+    // 系统快捷键可能已临时允许粘贴，实际缺少权限时才请求用户授权。
+    if (value.code === 201 && this.active && this.context && !this.requesting && !this.pasteDialog) {
+      this.authorizePaste(this.context)
     }
+    return ''
   }
 
   private async authorizePaste(context: common.UIAbilityContext): Promise<void> {

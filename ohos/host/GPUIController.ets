@@ -4,7 +4,10 @@ import { KeyCode } from '@kit.InputKit'
 import { i18n } from '@kit.LocalizationKit'
 import native from 'libgpui.so'
 import { GPUIEditor } from './GPUIEditor'
-import { GPUIMessenger } from './GPUIMessenger'
+import { Cancellation, GPUIMessenger } from './GPUIMessenger'
+import { ChannelValue } from './GPUICodec'
+
+const PASTE_CHANNEL = 'gpui.ohos.paste'
 
 // 与 internal/mobile/run.mbt 的事件编号一致。断开窗口由 native.detach 同步处理。
 enum Input { Active = 0, Inactive = 1, Tap = 3, Begin = 4, Move = 5, End = 6, Memory = 7 }
@@ -118,6 +121,8 @@ export class GPUIController extends XComponentController {
       if (focus >= 0 && this.showOnTap) this.editor.show()
     }, () => this.editor.clipboardText(), (text: string) => this.editor.setClipboardText(text))
     current = this
+    GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL,
+      (_: ChannelValue, token: Cancellation) => this.editor.requestPaste(this.ui, token))
     this.surface = id
     this.configure()
   }
@@ -142,6 +147,7 @@ export class GPUIController extends XComponentController {
 
   close(): void {
     if (current !== this) return
+    GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL, null)
     this.width = this.height = 0
     this.updateActive()
     this.editor.sync(-1, '', 0, 0, true, 0, 0, 0)

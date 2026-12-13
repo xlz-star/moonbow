@@ -129,6 +129,7 @@ struct Window {
   /// `drag_drop.mbt`；松开左键时清空
   pending_drag : @hashmap.HashMap[String, Point]
   mut focused : Int32?
+  mut focus_revision : Int32
   /// 上一帧登记的焦点陷阱，按容器的焦点句柄编号，见 `focus_trap.mbt`
   mut focus_traps : @hashmap.HashMap[Int32, TrapRecord]
   /// 焦点变化事件的订阅和上一帧的焦点路径，见 `focus_events.mbt`
@@ -224,6 +225,7 @@ pub fn Window::new(app : App) -> Window {
     activated: @hashmap.HashMap([]),
     pending_drag: @hashmap.HashMap([]),
     focused: None,
+    focus_revision: 0,
     focus_traps: @hashmap.HashMap([]),
     focus_events: FocusEvents::new(),
     propagate: true,

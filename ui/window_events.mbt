@@ -519,6 +519,7 @@ pub fn Window::set_active(self : Window, active : Bool) -> Unit {
   guard self.active != active else { return }
   self.app.update(() => {
     self.active = active
+    self.focus_revision += 1
     self.refresh()
     for entry in self.active_observers.copy() {
       (entry.1)(active, self, self.app)
@@ -543,6 +544,7 @@ pub fn Window::observe_active(
 pub fn Window::focus(self : Window, id : Int32) -> Unit {
   if self.focused != Some(id) {
     self.focused = Some(id)
+    self.focus_revision += 1
     self.refresh()
   }
 }
@@ -551,6 +553,7 @@ pub fn Window::focus(self : Window, id : Int32) -> Unit {
 pub fn Window::blur(self : Window) -> Unit {
   if self.focused is Some(_) {
     self.focused = None
+    self.focus_revision += 1
     self.refresh()
   }
 }

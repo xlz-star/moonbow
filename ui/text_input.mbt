@@ -248,6 +248,7 @@ struct TextInput {
   // ---- 光标闪烁 ----
   /// 闪烁的起点：最近一次编辑、移动光标或获得焦点的时间，之后先亮半个周期
   mut blink_epoch : Double
+  mut edit_revision : Int32
   mut was_focused : Bool
   // ---- 撤销 / 重做 ----
   undo_stack : Array[EditSnapshot]
@@ -323,6 +324,7 @@ pub fn TextInput::new(
     autoscroll: false,
     line_height: 0.0,
     blink_epoch: 0.0,
+    edit_revision: 0,
     was_focused: false,
     undo_stack: [],
     redo_stack: [],
@@ -428,8 +430,19 @@ pub fn TextInput::marked_range(self : TextInput) -> (Int32, Int32)? {
 }
 
 ///|
+/// 输入框的编辑序号和窗口的焦点序号。即使光标、焦点或前台状态恢复原样，
+/// 先前发起的异步编辑也能识别出等待期间的变动。
+pub fn TextInput::edit_revision(
+  self : TextInput,
+  window : Window,
+) -> (Int32, Int32) {
+  (self.edit_revision, window.focus_revision)
+}
+
+///|
 /// 状态有变化：光标重新开始闪烁（先亮），并通知重绘。
 fn TextInput::changed(self : TextInput, cx : Context[TextInput]) -> Unit {
+  self.edit_revision += 1
   self.blink_epoch = cx.app().now()
   // 光标回到可见范围；上下移动时的目标列由调用方重新设置
   self.autoscroll = true
@@ -892,11 +905,21 @@ fn TextInput::cut(self : TextInput, cx : Context[TextInput]) -> Unit {
 ///|
 fn TextInput::paste(self : TextInput, cx : Context[TextInput]) -> Unit {
   if cx.app().read_clipboard() is Some(text) {
-    // 粘贴单独算一步撤销，不和前后的连续输入合并
-    self.last_edit = None
-    self.replace_text_in_range(None, text, cx)
-    self.last_edit = None
+    self.paste_text(text, cx)
   }
+}
+
+///|
+/// 粘贴已由平台授权并交付的文本，不再读取系统剪贴板。粘贴单独算一步撤销。
+pub fn TextInput::paste_text(
+  self : TextInput,
+  text : String,
+  cx : Context[TextInput],
+) -> Unit {
+  guard !text.is_empty() else { return }
+  self.last_edit = None
+  self.replace_text_in_range(None, text, cx)
+  self.last_edit = None
 }
 
 ///|

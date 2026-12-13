@@ -66,3 +66,31 @@ test "待办：点击添加按钮添加，输入框保持焦点；勾选和删�
   click(424.0, 145.0)
   assert_eq(todo.read(app).items(), [("开会", false)])
 }
+
+///|
+test "窄屏待办点击粘贴按钮时保留输入焦点和选区" {
+  let app = @ui.App::new()
+  app.text_system().load_system_fonts() |> ignore
+  let window = @ui.Window::new(app)
+  let todo = app.new_entity(cx => {
+    @showcase.Todo::touch(cx, paste=(win, input) => {
+      if input.read(win.app()).focus_handle().is_focused(win) {
+        input.update(win.app(), (state, cx) => state.paste_text("买", cx))
+      }
+    })
+  })
+  let input = todo.read(app).input()
+  window.set_root(todo)
+  input.read(app).focus_handle().focus(window)
+  window.render_root(320.0, 240.0, 1.0) |> ignore
+  window.dispatch_ime_commit("洗菜")
+  window.dispatch_ime_selection((0, 1))
+  window.render_root(320.0, 240.0, 1.0) |> ignore
+  let position : @ui.Point = { x: 204.0, y: 28.0, }
+  let modifiers = @ui.Modifiers::none()
+  window.dispatch_mouse_event(Down({ button: Left, position, modifiers, }))
+  window.dispatch_mouse_event(Up({ button: Left, position, modifiers, }))
+  assert_eq(input.read(app).text(), "买菜")
+  assert_eq(input.read(app).selected_range(), (1, 1))
+  assert_true(window.accepts_text_input())
+}

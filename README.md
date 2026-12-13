@@ -2452,7 +2452,16 @@ export function registerServices(bus: GPUIMessenger): void {
 
 ### 输入与剪贴板
 
-自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。跨应用读取剪贴板受系统限制，模板声明了 `ohos.permission.READ_PASTEBOARD`。正式应用须按[华为权限说明](https://developer.huawei.com/consumer/cn/doc/harmonyos-Guides/get-pastedata-permission-guidelines)配置 Profile。宿主仅在读取受阻时申请授权，拒绝授权时保持当前选区。
+自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。[鸿蒙待办示例](examples/ohos_todo/main.mbt)在输入框旁提供“粘贴”入口。点开后，用户再点一次系统 `PasteButton`，宿主在授权成功的点击回调内读取文本。此路径不需要 `ohos.permission.READ_PASTEBOARD`，也不会发起常驻读取授权申请。
+
+```moonbit
+// 在菜单点击回调中传入原输入框实体。默认替换预编辑区或选区，可单独撤销。
+@ohos.request_paste(window, input) |> ignore
+```
+
+需要先过滤内容时，传 `on_text=text => { ... }` 接管原文，框架不会自动插入。输入框可以尚未聚焦，但必须仍在窗口里。拒绝、取消、内容为空或等待期间焦点、选区、文本发生变化时都不会插入或调用 `on_text`。页面退出时可对返回的 `Some(task)` 调用 `task.cancel()`。自管 DevEco 工程需同步更新 `ohos/host/` 下全部 `.ets` 文件。
+
+`app.read_clipboard()` 和原有快捷键走直接读取路径。模板为这条路径声明了 `ohos.permission.READ_PASTEBOARD`，跨应用直接读取受[华为权限说明](https://developer.huawei.com/consumer/cn/doc/harmonyos-Guides/get-pastedata-permission-guidelines)限制。仅需用户主动粘贴的自管工程可使用系统按钮，保持原有权限清单。
 
 ## iOS 原生互操作
 
