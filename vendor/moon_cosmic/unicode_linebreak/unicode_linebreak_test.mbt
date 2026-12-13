@@ -184,6 +184,18 @@ fn ulb_array_eq_int(a : Array[Int32], b : Array[Int32]) -> Bool {
 }
 
 ///|
+test "LB30 excludes East Asian openers without overriding ZWJ or word joiner" {
+  for text in ["A（秒）", "1【秒】", "א｢秒｣"] {
+    assert_true(
+      @unicode_linebreak.linebreaks(text) is [(1, Allowed), (4, Mandatory)],
+    )
+  }
+  for text in ["A(秒)", "A\u200D（秒）", "A\u2060（秒）"] {
+    assert_true(@unicode_linebreak.linebreaks(text) is [(_, Mandatory)])
+  }
+}
+
+///|
 test "unicode_linebreak parity on upstream LineBreakTest vectors" {
   let text = @fs.read_file_to_string(
     "vendor/moon_cosmic/unicode_linebreak/LineBreakTest.txt",
@@ -209,9 +221,14 @@ test "unicode_linebreak parity on upstream LineBreakTest vectors" {
     let comment = ulb_trim_start_ws(
       ulb_slice_string(line, hash_i + 1, line.length()),
     )
-    // Match upstream skip set.
+    // Include default breaks involving East Asian OP. Keep the upstream
+    // exclusions for numeric tailoring (LB25) and emoji modifiers (LB30b).
+    let check_op = comment.contains("(OP)") &&
+      !comment.contains("(PO)") &&
+      !comment.contains("(PR)") &&
+      !(comment.contains("(IS)") && comment.contains("(NU)"))
     if ulb_find_substring(comment, "[30.22]") is Some(_) ||
-      ulb_find_substring(comment, "[999.0]") is Some(_) {
+      (!check_op && ulb_find_substring(comment, "[999.0]") is Some(_)) {
       continue
     }
 
@@ -259,7 +276,6 @@ test "unicode_linebreak parity on upstream LineBreakTest vectors" {
     checked = checked + 1
   }
 
-  // Keep this pinned to ensure we execute the full vector set (minus upstream skip set).
-  inspect(checked, content="6424")
-  inspect(mismatches, content="0")
+  assert_eq(checked, 6509)
+  assert_eq(mismatches, 0)
 }

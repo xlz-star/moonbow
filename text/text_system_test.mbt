@@ -218,6 +218,23 @@ test "中文接在拉丁单词后面继续排，不会被当成一个整词挪�
 }
 
 ///|
+test "拉丁单词能留在行尾时，全角左括号和括号里的文字一起换行" {
+  let text = system_text()
+  let style = @text.TextStyle::new(
+    font_size=17.0,
+    line_height=24.6,
+    letter_spacing=-0.41,
+  )
+  let prefix = "Blocked TTL"
+  let content = prefix + "（秒）"
+  let width = text.layout(prefix, style).width() + 1.0
+  let layout = text.layout(content, style, wrap_width=width)
+  assert_eq(layout.line_count(), 2)
+  assert_eq(layout.index_for_position(0.0, 30.0), prefix.length())
+  assert_eq(text.layout(content, style).line_count(), 1)
+}
+
+///|
 test "单词比整行还宽时在字形之间断开" {
   let text = system_text()
   let style = @text.TextStyle::new(font_size=14.0, line_height=20.0)

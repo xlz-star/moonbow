@@ -140,6 +140,18 @@ const LB_STATE_MASK : Int32 = 0x3F
 const LB_ZWJ_CLASS : Int32 = 10
 
 ///|
+const LB_OP_CLASS : Int32 = 21
+
+///|
+const LB_NU_CLASS : Int32 = 24
+
+///|
+const LB_AL_CLASS : Int32 = 29
+
+///|
+const LB_HL_CLASS : Int32 = 35
+
+///|
 const LB_EOT_CLASS : Int32 = 43
 
 ///|
@@ -159,7 +171,7 @@ fn lb_class_index(ch : Char) -> Int32 {
     ZW => 7
     GL => 8
     SP => 9
-    ZWJ => 10
+    ZWJ => LB_ZWJ_CLASS
     B2 => 11
     BA => 12
     BB => 13
@@ -170,21 +182,21 @@ fn lb_class_index(ch : Char) -> Int32 {
     EX => 18
     IN => 19
     NS => 20
-    OP => 21
+    OP => LB_OP_CLASS
     QU => 22
     IS => 23
-    NU => 24
+    NU => LB_NU_CLASS
     PO => 25
     PR => 26
     SY => 27
     AI => 28
-    AL => 29
+    AL => LB_AL_CLASS
     CJ => 30
     EB => 31
     EM => 32
     H2 => 33
     H3 => 34
-    HL => 35
+    HL => LB_HL_CLASS
     ID => 36
     JL => 37
     JV => 38
@@ -192,7 +204,7 @@ fn lb_class_index(ch : Char) -> Int32 {
     RI => 40
     // Keep consistent with upstream unicode-linebreak tailoring:
     // SA is resolved as AL in default mode.
-    SA => 29
+    SA => LB_AL_CLASS
     XX => 42
   }
 }
@@ -217,12 +229,6 @@ fn lb_push_break(
 ///|
 /// Returns `(utf16_offset, break_opportunity)` pairs.
 pub fn linebreaks(s : String) -> Array[(Int32, BreakOpportunity)] {
-  if false {
-    try! (@fs.read_file_to_string(
-      "vendor/moon_cosmic/unicode_linebreak/LineBreakTest.txt",
-    )
-    |> ignore)
-  }
   let chars = s.to_array()
   if chars.length() == 0 {
     return [(0, Mandatory)]
@@ -234,18 +240,21 @@ pub fn linebreaks(s : String) -> Array[(Int32, BreakOpportunity)] {
     pos = pos + ch.utf16_len()
   }
   offs.push(pos)
-  let classes : Array[Int32] = []
-  for ch in chars {
-    classes.push(lb_class_index(ch))
-  }
   let out : Array[(Int32, BreakOpportunity)] = []
   let mut state = LB_SOT_STATE
   let mut prev_is_zwj = false
-  for i in 0..<chars.length() {
-    let cls = classes[i]
+  for i, ch in chars {
+    let cls = lb_class_index(ch)
     let val = pair_table_value(state, cls)
     let is_mandatory = (val & LB_MANDATORY_BREAK_BIT) != 0
-    let is_allowed = (val & LB_ALLOWED_BREAK_BIT) != 0
+    // UAX #14 LB30 excludes East Asian opening punctuation. Use the
+    // resolved state so intervening combining marks inherit the base class.
+    let is_allowed = (val & LB_ALLOWED_BREAK_BIT) != 0 ||
+      (
+        cls == LB_OP_CLASS &&
+        (state == LB_AL_CLASS || state == LB_HL_CLASS || state == LB_NU_CLASS) &&
+        @ucd.east_asian_width(ch) is (F | W | H)
+      )
     if is_allowed && (!prev_is_zwj || is_mandatory) {
       lb_push_break(out, chars, offs, i, is_mandatory)
     }
