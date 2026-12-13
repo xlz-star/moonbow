@@ -1270,7 +1270,7 @@ type TextInput
 pub fn TextInput::edit_revision(Self, Window) -> (Int32, Int32)
 pub fn TextInput::focus_handle(Self) -> FocusHandle
 pub fn TextInput::marked_range(Self) -> (Int32, Int32)?
-pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, min_lines? : Int32, max_lines? : Int32, auto_line_height? : Bool, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
+pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, min_lines? : Int32, max_lines? : Int32, auto_line_height? : Bool, align_placeholder_baseline? : Bool, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
 pub fn TextInput::paste_text(Self, String, Context[Self]) -> Unit
 pub fn TextInput::placeholder(Self) -> String
 pub fn TextInput::redo(Self, Context[Self]) -> Unit

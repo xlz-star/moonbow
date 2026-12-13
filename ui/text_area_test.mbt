@@ -88,6 +88,108 @@ test "预留多行编辑区：占位符撑高时空光标居中，输入或清�
 }
 
 ///|
+test "多行首行基线：占位符换成正文后保留首行，高度、点击和候选框随编辑区变化" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  window.set_layout_rounding(false)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(
+      cx,
+      multiline=true,
+      min_lines=5,
+      max_lines=10,
+      auto_line_height=true,
+      align_placeholder_baseline=true,
+      placeholder="你希望我们改进什么？",
+    )
+  })
+  let redraw = () => {
+    frame(
+      window,
+      @ui.div().w(300.0).text_size(17.0).line_height(20.0).child(input),
+    )
+  }
+  let style = { ..@ui.default_text.style, font_size: 17.0, line_height: 20.0, }
+  let hint = app
+    .text_system()
+    .layout("你希望我们改进什么？", style, auto_line_height=true)
+  let body = app.text_system().layout("abc\ndef", style, auto_line_height=true)
+  let primary = app.text_system().layout(" ", style).first_baseline().unwrap()
+  let delta = (hint.first_baseline().unwrap() - primary).max(0.0)
+  let body_delta = (hint.first_baseline().unwrap() -
+  body.first_baseline().unwrap()).max(0.0)
+  input.read(app).focus_handle().focus(window)
+  redraw()
+  let empty = window.ime_cursor_bounds().unwrap()
+  assert_true((empty.y - 7.0 - delta * 0.5).abs() < 0.001)
+  assert_eq(empty.height, 20.0)
+  let height = area_height(window)
+  assert_true((height - 114.0 - delta).abs() < 0.001)
+  input.update(app, (state, cx) => state.set_text("abc\ndef", cx))
+  redraw()
+  assert_true((area_height(window) - 114.0 - body_delta).abs() < 0.001)
+  let end = window.ime_cursor_bounds().unwrap()
+  assert_true(
+    (end.y - 7.0 - body_delta * 0.5 - body.line_metrics(1).0).abs() < 0.001,
+  )
+  press_at(window, empty.x, end.y + 0.25)
+  release_at(window, empty.x, end.y + 0.25)
+  assert_eq(input.read(app).selected_range(), (4, 4))
+  input.update(app, (state, cx) => {
+    state.set_placeholder("abc\n一\n二\n三\n四\n五", cx)
+  })
+  redraw()
+  assert_eq(area_height(window), 114.0)
+  input.update(app, (state, cx) => state.set_text("", cx))
+  redraw()
+  assert_true(area_height(window) > 114.0)
+  input.update(app, (state, cx) => state.set_placeholder("", cx))
+  redraw()
+  assert_eq(window.ime_cursor_bounds().unwrap().y, 7.0)
+}
+
+///|
+test "多行首行基线：超出行数时只滚动编辑区，清空后恢复占位符" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  window.set_layout_rounding(false)
+  window.set_text_baseline_rounding(true)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(
+      cx,
+      multiline=true,
+      min_lines=2,
+      max_lines=2,
+      auto_line_height=true,
+      align_placeholder_baseline=true,
+      placeholder="请输入",
+    )
+  })
+  let redraw = () => {
+    frame(
+      window,
+      @ui.div().w(300.0).text_size(17.0).line_height(20.0).child(input),
+    )
+  }
+  input.read(app).focus_handle().focus(window)
+  redraw()
+  let empty = window.ime_cursor_bounds().unwrap()
+  let glyph_y = window.scene().sprites()[0].bounds.y
+  input.update(app, (state, cx) => state.set_text("a\nb\nc", cx))
+  redraw()
+  let end = window.ime_cursor_bounds().unwrap()
+  let first_y = (area_height(window) - 2.0 * end.height) * 0.5
+  assert_true((end.y - first_y - end.height).abs() < 0.001)
+  press_keys(window, "cmd-up")
+  redraw()
+  assert_true((window.ime_cursor_bounds().unwrap().y - first_y).abs() < 0.001)
+  input.update(app, (state, cx) => state.set_text("", cx))
+  redraw()
+  assert_eq(window.ime_cursor_bounds().unwrap(), empty)
+  assert_eq(window.scene().sprites()[0].bounds.y, glyph_y)
+}
+
+///|
 test "自动行高输入框：占位符和正文等高，点击、上下键与候选框都跟随实际行界" {
   let app = fonts()
   let window = @ui.Window::new(app)

@@ -24,6 +24,7 @@ pub(all) enum TextAlign {
 type TextLayout
 pub fn TextLayout::align_offset(Self, Int32, Float, TextAlign) -> Float
 pub fn TextLayout::can_reuse_at_width(Self, Float) -> Bool
+pub fn TextLayout::first_baseline(Self, round_baseline? : Bool) -> Float?
 pub fn TextLayout::height(Self) -> Float
 pub fn TextLayout::index_for_position(Self, Float, Float) -> Int32
 pub fn TextLayout::line_at(Self, Float) -> Int32

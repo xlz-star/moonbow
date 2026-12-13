@@ -222,6 +222,7 @@ struct TextInput {
   /// 多行：Shift+Enter 换行，按宽度折行，高度随行数增加
   multiline : Bool
   auto_line_height : Bool
+  align_placeholder_baseline : Bool
   keyboard : KeyboardOptions
   /// 代码输入框：源码在任何布局方向下都是从左往右，左右方向键不随布局方向镜像
   code_editor : Bool
@@ -302,6 +303,8 @@ let caret_blink_interval : Double = 500.0
 /// 多行时可设 `auto_line_height=true`，让正文和占位符按各行实际字体增高。
 /// `min_lines` 按样式行高预留编辑区，最多 `max_lines` 行。占位符撑高输入框时，
 /// 预留编辑区垂直居中，占位符与空光标共用首行起点。
+/// 多行时可设 `align_placeholder_baseline=true`，让占位符按空编辑区的首行基线
+/// 对齐。输入后仍保留占位符首行参与高度计算，避免切换字体时文字跳动。
 /// `keyboard_type` 可用 `Email`、`Url`、`Number` 和 `Decimal` 请求对应键盘。
 /// `Password` 始终单行，按字素遮罩，
 /// 禁止复制和剪切，不保留撤销历史，不启用一次性码提示。`text()` 仍可读取原文。
@@ -314,6 +317,7 @@ pub fn TextInput::new(
   min_lines? : Int32,
   max_lines~ : Int32 = 8,
   auto_line_height~ : Bool = false,
+  align_placeholder_baseline~ : Bool = false,
   code_editor~ : Bool = false,
   keyboard_type~ : KeyboardType = Text,
   return_key~ : ReturnKey = Default,
@@ -339,6 +343,7 @@ pub fn TextInput::new(
     focus: cx.focus_handle().tab_stop(true),
     multiline,
     auto_line_height: multiline && auto_line_height,
+    align_placeholder_baseline: multiline && align_placeholder_baseline,
     keyboard: { keyboard_type, return_key, one_time_code, },
     min_lines: min_lines.map(n => n.clamp(min=1, max=max_lines)),
     max_lines,
@@ -1320,6 +1325,7 @@ pub impl Render for TextInput with fn render(self, _window, cx) {
       input: cx.entity(),
       text_style: default_text,
       display: None,
+      placeholder_bounds: None,
       hitbox: None,
     }),
   )
@@ -1334,7 +1340,112 @@ priv struct TextInputElement {
   mut text_style : ResolvedText
   /// 本帧要画的排版（内容或占位文字）
   mut display : @text.TextLayout?
+  mut placeholder_bounds : @scene.Bounds?
   mut hitbox : HitboxId?
+}
+
+///|
+/// 两块文字的首行基线重合时，基线上下各取两者需要的较大空间。
+priv struct AlignedLines {
+  editor : @text.TextLayout
+  hint : @text.TextLayout
+  editor_height : Float
+  hint_height : Float
+}
+
+///|
+fn AlignedLines::baseline_delta(self : AlignedLines, rounded : Bool) -> Float {
+  match
+    (
+      self.editor.first_baseline(round_baseline=rounded),
+      self.hint.first_baseline(round_baseline=rounded),
+    ) {
+    (Some(editor), Some(hint)) => editor - hint
+    _ => 0.0
+  }
+}
+
+///|
+fn AlignedLines::height(self : AlignedLines) -> Float {
+  let delta = self.baseline_delta(false)
+  self.editor_height.max(self.hint_height + delta) - delta.min(0.0)
+}
+
+///|
+fn TextInput::aligned_lines(
+  self : TextInput,
+  system : @text.TextSystem,
+  style : @text.TextStyle,
+  display : @text.TextLayout,
+  wrap_width : Float?,
+) -> AlignedLines {
+  let empty = self.content.is_empty()
+  let hint = if empty {
+    display
+  } else {
+    system.layout(
+      self.placeholder,
+      style,
+      wrap_width?,
+      auto_line_height=self.auto_line_height,
+    )
+  }
+  // 空行没有字形。用同一样式的空格取得主字体基线，空行仍按样式行高计。
+  let editor = if empty || display.first_baseline() is None {
+    system.layout(" ", style)
+  } else {
+    display
+  }
+  let reserved = Float::from_int(self.min_lines.unwrap_or(1)) *
+    style.line_height
+  {
+    editor,
+    hint,
+    editor_height: if empty {
+      reserved
+    } else {
+      display.line_metrics(self.max_lines).0.max(reserved)
+    },
+    hint_height: hint.line_metrics(if empty { self.max_lines } else { 1 }).0,
+  }
+}
+
+///|
+/// 保留编辑区的可滚动高度。占位符可以借用内边距，不能画出输入框。
+fn TextInputElement::align_lines(
+  self : TextInputElement,
+  state : TextInput,
+  window : Window,
+  display : @text.TextLayout,
+  wrap_width : Float?,
+) -> Unit {
+  let lines = state.aligned_lines(
+    window.text_system(),
+    self.text_style.style,
+    display,
+    wrap_width,
+  )
+  let bounds = state.bounds
+  let extra = (lines.height().min(bounds.height) - lines.editor_height).max(0.0)
+  // 内边距不足时一起移动编辑区和占位符，优先保留共同基线。
+  let padding = state.style.padding_y
+  let delta = lines.baseline_delta(false)
+  let min_y = (-padding - delta).max(0.0).min(extra)
+  let max_y = (bounds.height + padding - lines.hint_height - delta)
+    .min(extra)
+    .max(min_y)
+  let dy = (extra * 0.5).clamp(min=min_y, max=max_y)
+  state.bounds = { ..bounds, y: bounds.y + dy, height: bounds.height - extra, }
+  if state.content.is_empty() {
+    let height = lines.hint_height.min(bounds.height)
+    let offset = dy + lines.baseline_delta(window.round_text_baseline)
+    self.placeholder_bounds = Some({
+      ..bounds,
+      y: bounds.y +
+      offset.clamp(min=-padding, max=bounds.height - height + padding),
+      height,
+    })
+  }
 }
 
 ///|
@@ -1360,25 +1471,39 @@ impl Element for TextInputElement with fn request_layout(self, window) {
   let min_height = Float::from_int(min_lines) * style.line_height
   let auto_line_height = state.auto_line_height
   let rounding = window.layout_state.rounding
+  let align = state.align_placeholder_baseline && !state.placeholder.is_empty()
+  // 隐藏的占位符首行也影响测量。区分空态与内容恰好等于占位符的情况。
+  let hint_key = if !align {
+    ""
+  } else if state.content.is_empty() {
+    "empty"
+  } else {
+    "\{state.placeholder.length()}\u{2}\{state.placeholder}"
+  }
   window.request_measured_layout(
     { ..Style::new(), width: Fraction(1.0), },
     (known_width, _, available_width, _) => {
       // 和文字元素一样：宽度不确定（最小内容、最大内容）时不折行，见
       // `text_available_width`
       let wrap = text_available_width(known_width, available_width)
+      let wrap_width = wrap.map(w => (w - cursor_width).max(0.0))
       let layout = text_system.layout(
         text,
         style,
         auto_line_height~,
-        wrap_width?=wrap.map(w => (w - cursor_width).max(0.0)),
+        wrap_width?,
       )
-      let height = layout.line_metrics(max_lines).0.max(min_height)
+      let height = if align {
+        state.aligned_lines(text_system, style, layout, wrap_width).height()
+      } else {
+        layout.line_metrics(max_lines).0.max(min_height)
+      }
       (
         wrap.unwrap_or(text_extent(layout.width(), rounding) + cursor_width),
         height,
       )
     },
-    key="\{min_lines}\u{2}\{max_lines}\u{2}\{auto_line_height}\u{2}" +
+    key="\{min_lines}\u{2}\{max_lines}\u{2}\{auto_line_height}\u{2}\{hint_key}\u{2}" +
       text_measure_key(text, style),
   )
 }
@@ -1390,6 +1515,7 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
   let style = self.text_style.style
   state.bounds = bounds
   state.line_height = style.line_height
+  self.placeholder_bounds = None
   let wrap_width : Float? = if state.multiline {
     Some(state.visible_width())
   } else {
@@ -1414,16 +1540,20 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
         wrap_width?,
         auto_line_height~,
       )
-      state.line_height = layout.line_metrics(0).1
-      if state.multiline && state.min_lines is Some(reserved) {
-        // 空编辑区按正文行高居中。首行对齐时一并移动裁剪区，最多使用下内边距，
-        // 避免裁掉末行的下伸部分，也不让占位文字越过输入框的边界。
-        let empty_height = Float::from_int(reserved) * style.line_height
-        let extra = layout.line_metrics(state.max_lines).0.min(bounds.height) -
-          empty_height
-        if extra > 0.0 {
-          let dy = (extra * 0.5).min(state.style.padding_y)
-          state.bounds = { ..bounds, y: bounds.y + dy, }
+      if state.align_placeholder_baseline {
+        self.align_lines(state, window, layout, wrap_width)
+      } else {
+        state.line_height = layout.line_metrics(0).1
+        if state.multiline && state.min_lines is Some(reserved) {
+          // 空编辑区按正文行高居中。首行对齐时一并移动裁剪区，最多使用下内边距，
+          // 避免裁掉末行的下伸部分，也不让占位文字越过输入框的边界。
+          let empty_height = Float::from_int(reserved) * style.line_height
+          let extra = layout.line_metrics(state.max_lines).0.min(bounds.height) -
+            empty_height
+          if extra > 0.0 {
+            let dy = (extra * 0.5).min(state.style.padding_y)
+            state.bounds = { ..bounds, y: bounds.y + dy, }
+          }
         }
       }
       Some(layout)
@@ -1444,6 +1574,10 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
       state.display_index(state.cursor_offset()),
     )
     if state.multiline {
+      if state.align_placeholder_baseline && !state.placeholder.is_empty() {
+        self.align_lines(state, window, layout, wrap_width)
+      }
+      let bounds = state.bounds
       // 编辑或移动光标后让光标所在行露出来；滚轮滚过的位置不动
       state.max_scroll_y = (layout.height() - bounds.height).max(0.0)
       let mut scroll = state.scroll_y
@@ -1466,7 +1600,16 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
     }
   }
   state.autoscroll = false
-  self.hitbox = Some(window.insert_hitbox(state.bounds, cursor=Text))
+  self.hitbox = Some(
+    window.insert_hitbox(
+      if state.align_placeholder_baseline {
+        bounds
+      } else {
+        state.bounds
+      },
+      cursor=Text,
+    ),
+  )
 }
 
 ///|
@@ -1476,6 +1619,18 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
   let state = input.read(app)
   let bounds = state.bounds
   let focused = state.focus.is_focused(window)
+  if state.content.is_empty() && self.display is Some(layout) {
+    let hint = self.placeholder_bounds.unwrap_or(bounds)
+    let x = if state.multiline {
+      hint.x
+    } else {
+      hint.x +
+      layout.align_offset(0, state.visible_width(), self.text_style.align)
+    }
+    window.with_content_mask(hint, () => {
+      window.paint_text(layout, x, hint.y, state.style.placeholder_color)
+    })
+  }
   window.with_content_mask(bounds, () => {
     let (start, end) = state.selected
     let origin_x = bounds.x + state.offset_x
@@ -1497,19 +1652,8 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
         )
       }
     }
-    if self.display is Some(layout) {
-      if state.content.is_empty() {
-        // 占位符按自己的宽度对齐，空光标仍留在插入点。字距和正文一样处理。
-        let x = if state.multiline {
-          bounds.x
-        } else {
-          bounds.x +
-          layout.align_offset(0, state.visible_width(), self.text_style.align)
-        }
-        window.paint_text(layout, x, origin_y, state.style.placeholder_color)
-      } else {
-        window.paint_text(layout, origin_x, origin_y, self.text_style.color)
-      }
+    if !state.content.is_empty() && self.display is Some(layout) {
+      window.paint_text(layout, origin_x, origin_y, self.text_style.color)
     }
     if state.marked is Some((m0, m1)) && state.layout is Some(layout) {
       for

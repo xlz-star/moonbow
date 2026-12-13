@@ -240,6 +240,29 @@ pub fn TextLayout::line_metrics(
 }
 
 ///|
+fn LaidLine::baseline(self : LaidLine, round_baseline : Bool) -> Float {
+  if round_baseline {
+    let leading = self.height - self.glyph_height.round()
+    self.top + (self.ascent + leading * 0.5).round()
+  } else {
+    self.top + (self.height - self.glyph_height) * 0.5 + self.ascent
+  }
+}
+
+///|
+/// 首行字母基线距文本块顶部的逻辑像素数。首行没有字形时返回 `None`。
+/// `round_baseline` 与 `TextSystem::paint` 的行内取整方式一致。
+pub fn TextLayout::first_baseline(
+  self : TextLayout,
+  round_baseline~ : Bool = false,
+) -> Float? {
+  match self.lines.get(0) {
+    Some(line) if !line.glyphs.is_empty() => Some(line.baseline(round_baseline))
+    _ => None
+  }
+}
+
+///|
 /// 第 `line` 行的可见宽度（行尾空格不算）；越界为 0。
 pub fn TextLayout::line_width(self : TextLayout, line : Int32) -> Float {
   if line >= 0 && line < self.lines.length() {
@@ -1094,12 +1117,7 @@ pub fn TextSystem::paint(
     let shift = line_align_offset(line.width, box_width, align) * scale
     let x = x + shift
     let inset = if align is Left { line.first_letter_inset } else { 0.0F }
-    let baseline = if round_baseline {
-      let leading = line.height - line.glyph_height.round()
-      line.top + (line.ascent + leading * 0.5).round()
-    } else {
-      line.top + (line.height - line.glyph_height) * 0.5 + line.ascent
-    }
+    let baseline = line.baseline(round_baseline)
     let origin = (x + (inset - line.x) * scale, y + baseline * scale)
     for glyph in line.glyphs {
       let physical = glyph.physical(origin, scale)
