@@ -6,11 +6,9 @@ import native from 'libgpui.so'
 import { GPUIEditor } from './GPUIEditor'
 import { Cancellation, GPUIMessenger } from './GPUIMessenger'
 import { ChannelValue } from './GPUICodec'
+import { GPUITouch, Input } from './GPUITouch'
 
 const PASTE_CHANNEL = 'gpui.ohos.paste'
-
-// 与 internal/mobile/run.mbt 的事件编号一致。断开窗口由 native.detach 同步处理。
-enum Input { Active = 0, Inactive = 1, Tap = 3, Begin = 4, Move = 5, End = 6, Memory = 7 }
 
 function keyName(code: number, shift: boolean): string {
   switch (code) {
@@ -72,16 +70,11 @@ export class GPUIController extends XComponentController {
   private height: number = 0
   private traits: number = 0
   private showOnTap: boolean = false
-  private pointer: number = -1
-  private suppressTap: boolean = false
-  private scrolling: boolean = false
-  private anchorX: number = 0
-  private anchorY: number = 0
-  private x: number = 0
-  private y: number = 0
-  private vx: number = 0
-  private vy: number = 0
-  private time: number = 0
+  private readonly gestures: GPUITouch = new GPUITouch(
+    (kind: Input, x: number, y: number, dx: number, dy: number) => {
+      if (kind === Input.Tap) this.showOnTap = true
+      native.event(kind, x, y, dx, dy)
+    }, () => this.request())
 
   constructor(ui: UIContext) {
     super()
@@ -129,7 +122,7 @@ export class GPUIController extends XComponentController {
 
   onSurfaceChanged(id: string, rect: SurfaceRect): void {
     if (this.surface !== id) return
-    this.stopScroll()
+    this.gestures.cancel()
     this.width = Math.round(rect.surfaceWidth)
     this.height = Math.round(rect.surfaceHeight)
     this.updateActive()
@@ -161,7 +154,7 @@ export class GPUIController extends XComponentController {
     if (this.active === active) return
     this.active = active
     if (!active) {
-      this.stopScroll()
+      this.gestures.cancel()
       this.cancelTimer()
       this.showOnTap = false
     }
@@ -188,19 +181,10 @@ export class GPUIController extends XComponentController {
   draw(time: number): void {
     this.queued = false
     if (!this.active) return
-    if (this.scrolling && this.pointer < 0) {
-      // 速度按秒指数衰减，积分得到本帧位移，避免不同刷新率改变惯性距离。
-      const dt = Math.max(0, (time - this.time) / 1e9)
-      const decay = Math.exp(-5 * dt)
-      this.time = time
-      this.move(this.vx * (1 - decay) / 5, this.vy * (1 - decay) / 5)
-      this.vx *= decay
-      this.vy *= decay
-      if (Math.hypot(this.vx, this.vy) < 12) this.stopScroll()
-    }
+    this.gestures.advance(time)
     const delay = native.frame(this.width, this.height, this.ui.vp2px(1), this.traits)
     this.showOnTap = false
-    if (delay === 0 || (this.scrolling && this.pointer < 0)) this.request()
+    if (delay === 0 || this.gestures.coasting) this.request()
     else if (delay > 0 && !this.queued) {
       this.timer = setTimeout(() => this.request(), Math.min(2147483647, Math.ceil(delay)))
     }
@@ -217,64 +201,7 @@ export class GPUIController extends XComponentController {
     return name.length > 0 && native.key(name, flags)
   }
 
-  private move(dx: number, dy: number): void {
-    if (dx !== 0 || dy !== 0) native.event(Input.Move, this.anchorX, this.anchorY, dx, dy)
-  }
-
-  private stopScroll(): void {
-    this.pointer = -1
-    if (this.scrolling) {
-      this.scrolling = false
-      native.event(Input.End, this.anchorX, this.anchorY, 0, 0)
-      this.request()
-    }
-  }
-
   touch(event: TouchEvent): void {
-    if (!this.active) return
-    if (event.touches.length > 1 || event.type === TouchType.Cancel || event.changedTouches.length === 0) {
-      this.stopScroll()
-      return
-    }
-    const touch = event.changedTouches[0]
-    if (event.type === TouchType.Down) {
-      this.suppressTap = this.scrolling
-      this.stopScroll()
-      this.pointer = touch.id
-      this.anchorX = this.x = touch.x
-      this.anchorY = this.y = touch.y
-      this.vx = this.vy = 0
-      this.time = event.timestamp
-      return
-    }
-    if (this.pointer !== touch.id) return
-    const dx = touch.x - this.x
-    const dy = touch.y - this.y
-    if (!this.scrolling && Math.hypot(dx, dy) > 8) {
-      this.scrolling = true
-      native.event(Input.Begin, this.anchorX, this.anchorY, 0, 0)
-    }
-    if (this.scrolling) {
-      this.move(dx, dy)
-      const dt = (event.timestamp - this.time) / 1e9
-      if (dt > 0 && (dx !== 0 || dy !== 0 || dt > 0.06)) {
-        const weight = 1 - Math.exp(-dt * 40)
-        this.vx += weight * (dx / dt - this.vx)
-        this.vy += weight * (dy / dt - this.vy)
-      }
-      this.time = event.timestamp
-      this.x = touch.x
-      this.y = touch.y
-    }
-    if (event.type === TouchType.Up) {
-      this.pointer = -1
-      if (this.scrolling) {
-        if (Math.hypot(this.vx, this.vy) < 50) this.stopScroll()
-      } else if (!this.suppressTap) {
-        this.showOnTap = true
-        native.event(Input.Tap, touch.x, touch.y, 0, 0)
-      }
-    }
-    this.request()
+    if (this.active) this.gestures.touch(event)
   }
 }

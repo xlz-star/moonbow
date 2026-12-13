@@ -2452,6 +2452,8 @@ export function registerServices(bus: GPUIMessenger): void {
 
 ### 输入与剪贴板
 
+鸿蒙触屏单指按住 500 毫秒会在按下位置触发一次右键按下和松开。可用 `.on_mouse_down(Right, ...)` 或 `@kit.context_menu` 打开自绘菜单，抬手不会再点击菜单项。移动超过 8 vp 时改为滚动。取消触摸、增加触点、切到后台或按下停止惯性滚动时不会触发长按。自管工程需要同时更新 ArkTS 宿主和 `libgpui.so`。
+
 自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。[鸿蒙待办示例](examples/ohos_todo/main.mbt)在输入框旁提供“粘贴”入口。点开后，用户再点一次系统 `PasteButton`，宿主在授权成功的点击回调内读取文本。此路径不需要 `ohos.permission.READ_PASTEBOARD`，也不会发起常驻读取授权申请。
 
 ```moonbit

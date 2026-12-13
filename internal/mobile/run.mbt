@@ -153,7 +153,7 @@ fn Host::release_renderer(self : Host) -> Unit {
 }
 
 ///|
-// 由平台识别轻点和滚动。只有轻点胜出才合成左键按下与松开。
+// 平台识别触摸手势，窗口按鼠标按钮和滚轮分发。
 pub fn event(
   kind : Int32,
   x : Float,
@@ -163,8 +163,6 @@ pub fn event(
 ) -> Unit {
   let host = running.val.unwrap()
   let window = host.window
-  let position : @ui.Point = { x, y, }
-  let modifiers = @ui.Modifiers::none()
   match kind {
     0 => {
       window.set_active(true)
@@ -172,7 +170,7 @@ pub fn event(
     }
     1 | 2 => {
       window.mouse_exited()
-      window.set_modifiers(modifiers)
+      window.set_modifiers(@ui.Modifiers::none())
       window.set_active(false)
       if kind == 2 {
         host.release_renderer()
@@ -181,9 +179,27 @@ pub fn event(
         host.marked = None
       }
     }
-    3 => {
-      window.dispatch_mouse_event(Down({ position, button: Left, modifiers, }))
-      window.dispatch_mouse_event(Up({ position, button: Left, modifiers, }))
+    // 后台收到内存警告时先释放 GPU 资源，回到前台由 draw 重建，保留输入和应用状态。
+    7 => host.release_renderer()
+    _ => dispatch_touch(window, kind, { x, y, }, dx, dy)
+  }
+}
+
+///|
+fn dispatch_touch(
+  window : @ui.Window,
+  kind : Int32,
+  position : @ui.Point,
+  dx : Float,
+  dy : Float,
+) -> Unit {
+  let modifiers = @ui.Modifiers::none()
+  match kind {
+    3 | 8 => {
+      // 轻点或长按胜出时一次交付按下和松开，避免手指抬起时误点新菜单。
+      let button : @ui.MouseButton = if kind == 8 { Right } else { Left }
+      window.dispatch_mouse_event(Down({ position, button, modifiers, }))
+      window.dispatch_mouse_event(Up({ position, button, modifiers, }))
       window.mouse_exited()
     }
     4 | 5 | 6 => {
@@ -205,8 +221,6 @@ pub fn event(
         window.mouse_exited()
       }
     }
-    // 后台收到内存警告时先释放 GPU 资源，回到前台由 draw 重建，保留输入和应用状态。
-    7 => host.release_renderer()
     _ => abort("未知的移动端事件")
   }
 }
