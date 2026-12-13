@@ -83,8 +83,9 @@ priv struct LaidLine {
   /// 行顶相对文本块顶部的距离（逻辑像素）。
   top : Float
   height : Float
-  /// 基线相对文本块顶部的距离（逻辑像素）。
-  baseline : Float
+  /// 保留字体度量，使用同一份排版的窗口可以采用不同的基线取整方式。
+  ascent : Float
+  glyph_height : Float
   /// 绘制时字形 x 要减去的量：从左到右的行贴左边缘，从右到左的行贴右边缘
   /// （有折行宽度时取折行宽度，即容器宽度；否则取最宽一行）。
   mut x : Float
@@ -895,7 +896,8 @@ fn TextSystem::lay_out(
       lines.push({
         top: height,
         height: h,
-        baseline: height + (h - glyph_height) * 0.5 + row.max_ascent,
+        ascent: row.max_ascent,
+        glyph_height,
         x,
         first_letter_inset,
         width: line_width,
@@ -1055,6 +1057,8 @@ fn TextSystem::rasterize_tile(
 /// 把 `layout` 画进 `scene`：左上角位于设备像素 (`x`, `y`)，`scale` 为缩放系数。
 /// 字形按设备像素光栅化（带 1/4 像素的水平子像素定位），保证高分屏下清晰；
 /// 下划线和删除线画成矩形，竖直方向对齐到设备像素，粗细至少 1 个设备像素。
+/// `round_baseline=true` 时先把字体高度取整到逻辑像素，再均分多余行距并取整
+/// 行内基线。行顶和文本块坐标保留小数，行高和命中范围不变。
 ///
 /// 富文本里第 i 部分（从 1 开始，见 `layout` 的 `runs`）的字形用
 /// `run_colors[i - 1]`，其余用 `color`。`align` 让每一行在宽 `box_width`（逻辑
@@ -1072,6 +1076,7 @@ pub fn TextSystem::paint(
   run_colors~ : Array[@scene.Rgba] = [],
   align~ : TextAlign = Left,
   box_width~ : Float = 0.0,
+  round_baseline~ : Bool = false,
 ) -> Unit {
   guard atlas.cache(self.glyph_owner, new_glyph_cache) is Glyphs(cache) else {
     abort("字形索引类型不匹配")
@@ -1089,7 +1094,13 @@ pub fn TextSystem::paint(
     let shift = line_align_offset(line.width, box_width, align) * scale
     let x = x + shift
     let inset = if align is Left { line.first_letter_inset } else { 0.0F }
-    let origin = (x + (inset - line.x) * scale, y + line.baseline * scale)
+    let baseline = if round_baseline {
+      let leading = line.height - line.glyph_height.round()
+      line.top + (line.ascent + leading * 0.5).round()
+    } else {
+      line.top + (line.height - line.glyph_height) * 0.5 + line.ascent
+    }
+    let origin = (x + (inset - line.x) * scale, y + baseline * scale)
     for glyph in line.glyphs {
       let physical = glyph.physical(origin, scale)
       guard self.glyph_tile(atlas, cache, physical.cache_key) is Some(g) else {
@@ -1139,6 +1150,7 @@ pub fn TextSystem::paint(
         x,
         y,
         scale,
+        baseline,
         if first.glyph_start < line.glyphs.length() {
           glyph_color(line.glyphs[first.glyph_start])
         } else {
@@ -1161,6 +1173,7 @@ fn paint_decoration(
   x : Float,
   y : Float,
   scale : Float,
+  baseline : Float,
   color : @scene.Rgba,
   content_mask : @scene.ContentMask,
 ) -> Unit {
@@ -1177,7 +1190,7 @@ fn paint_decoration(
   let size = span.font_size
   // 偏移是线顶相对基线的距离（向上为正，单位 em），与 moon_cosmic 的渲染一致
   let rect = (metrics : @cosmic.DecorationMetrics) => {
-    let top = (y + (line.baseline - metrics.offset * size) * scale).round()
+    let top = (y + (baseline - metrics.offset * size) * scale).round()
     let thickness = (metrics.thickness * size * scale).round().max(1.0)
     scene.insert_quad(
       @scene.Quad::new(

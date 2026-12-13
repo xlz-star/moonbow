@@ -64,6 +64,7 @@ struct Window {
   /// 它自己的那棵，见 `layout_nodes.mbt`
   mut layout_state : LayoutState
   mut round_layout : Bool
+  mut round_text_baseline : Bool
   content_masks : Array[@scene.ContentMask]
   /// 相邻图元常用同一遮罩。缓存最近一次从逻辑像素到设备像素的换算。
   mut last_mask : @scene.ContentMask
@@ -192,6 +193,7 @@ pub fn Window::new(app : App) -> Window {
     scale: 1.0,
     layout_state: LayoutState::new(),
     round_layout: true,
+    round_text_baseline: false,
     content_masks: [],
     last_mask: @scene.unmasked,
     scaled_mask: @scene.unmasked,
@@ -848,6 +850,19 @@ pub fn Window::paint_shadow(
 }
 
 ///|
+/// 是否将每行的文字基线相对行顶取整到逻辑像素，默认关闭。仅影响绘制，
+/// 不改变行高、滚动偏移或选区，和 `set_layout_rounding` 独立。
+pub fn Window::set_text_baseline_rounding(
+  self : Window,
+  enabled : Bool,
+) -> Unit {
+  if self.round_text_baseline != enabled {
+    self.round_text_baseline = enabled
+    self.refresh()
+  }
+}
+
+///|
 /// 画排好版的文字，(`x`, `y`) 是文本块左上角（逻辑像素），受当前裁剪区域限制。
 /// 富文本的各部分按 `run_colors` 着色；`align` 让每一行在宽 `box_width` 的
 /// 容器里靠左、居中或靠右（宽度比行窄时从左边溢出，与 GPUI 相同），见
@@ -874,5 +889,6 @@ pub fn Window::paint_text(
     run_colors~,
     align~,
     box_width~,
+    round_baseline=self.round_text_baseline,
   )
 }

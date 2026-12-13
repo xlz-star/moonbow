@@ -1458,6 +1458,7 @@ pub fn[T] Window::set_keyed_state(Self, KeyedState[T], String, T) -> Unit
 pub fn Window::set_layout_rounding(Self, Bool) -> Unit
 pub fn Window::set_modifiers(Self, Modifiers) -> Unit
 pub fn[V : Render] Window::set_root(Self, Entity[V]) -> Unit
+pub fn Window::set_text_baseline_rounding(Self, Bool) -> Unit
 pub fn[T : Animatable] Window::spring(Self, String, T, Spring) -> T
 pub fn Window::stop_propagation(Self) -> Unit
 pub fn Window::take_ime_reset(Self) -> Bool

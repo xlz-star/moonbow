@@ -246,6 +246,7 @@ priv struct TextPaintCache {
   window_id : Int32
   bounds : @scene.Bounds
   scale : Float
+  round_baseline : Bool
   align : TextAlign
   color : @scene.Rgba
   mask : @scene.ContentMask
@@ -267,6 +268,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
     physical_equal(cache.layout, layout) &&
     cache.window_id == window.id &&
     cache.scale == window.scale &&
+    cache.round_baseline == window.round_text_baseline &&
     cache.bounds == bounds &&
     cache.align == align &&
     cache.color == color &&
@@ -285,6 +287,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
       window_id: window.id,
       bounds,
       scale: window.scale,
+      round_baseline: window.round_text_baseline,
       align,
       color,
       mask,

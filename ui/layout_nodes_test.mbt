@@ -135,6 +135,47 @@ test "保留布局树：切换取整模式时更新小数行高和单像素分�
 }
 
 ///|
+test "切换行内基线取整会刷新文字缓存，保留小数行顶和行距" {
+  let window = @ui.Window::new(fonts())
+  window.set_layout_rounding(false)
+  // 字号和字形相同。行高相差 1 时，默认基线相差半个逻辑像素，
+  // 开启取整后相差 0 或 1。用四倍缩放把这三种情况分开。
+  let draw_rows = () => {
+    window.draw(
+      @ui.div()
+      .pt(0.25)
+      .flex_col()
+      .child(block(1).line_height(20.25).child("A\nA"))
+      .child(block(2).line_height(21.25).child("A"))
+      .child(block(3).line_height(20.25).child(@ui.styled_text("A")))
+      .into_any(),
+      120.0,
+      120.0,
+      4.0,
+    )
+    let glyphs = window.scene().sprites()
+    let y = (i : Int32, id : UInt32) => {
+      glyphs[i].bounds.y - bounds_of(window, tag(id)).y
+    }
+    assert_eq(bounds_of(window, tag(1)).y, 1.0)
+    assert_eq(bounds_of(window, tag(2)).y, 163.0)
+    assert_eq(y(1, 1) - y(0, 1), 81.0)
+    assert_eq(y(3, 3), y(0, 1))
+    y(2, 2) - y(0, 1)
+  }
+  for _ in 0..<3 {
+    assert_eq(draw_rows(), 2.0)
+  }
+  window.set_text_baseline_rounding(true)
+  for _ in 0..<3 {
+    let delta = draw_rows()
+    assert_true(delta == 0.0 || delta == 4.0)
+  }
+  window.set_text_baseline_rounding(false)
+  assert_eq(draw_rows(), 2.0)
+}
+
+///|
 test "保留布局树：只改变继承的字距也要更新普通文字和富文本宽度" {
   let window = @ui.Window::new(fonts())
   let render = (spacing : Float) => {
