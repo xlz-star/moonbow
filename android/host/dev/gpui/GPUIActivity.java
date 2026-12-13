@@ -37,8 +37,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.OverScroller;
 
-/** 单窗口宿主。所有框架回调与 Surface 的创建和销毁都在主线程执行。 */
-public final class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
+/** 单窗口宿主。应用可覆写 onCreate 和 onNewIntent 接收启动参数，保留对 super 的调用。 */
+public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         Choreographer.FrameCallback {
     static { System.loadLibrary("gpui"); }
 

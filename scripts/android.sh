@@ -87,6 +87,9 @@ apk=$work/$name.apk
 echo "已生成 $apk"
 if [ "$action" = run ]; then
   adb=$sdk/platform-tools/adb
+  # 仅声明 LAUNCHER 的 Activity 不匹配隐式启动所需的 DEFAULT，显式启动清单中的入口。
+  entry=$("$tools/aapt2" dump badging "$apk" | awk -F"'" '/^launchable-activity:/{print $2; exit}')
+  [ -n "$entry" ] || die '应用清单中没有 MAIN/LAUNCHER 入口'
   "$adb" install -r "$apk"
-  "$adb" shell am start -W -n "$bundle/dev.gpui.GPUIActivity"
+  "$adb" shell am start -W -n "$bundle/$entry"
 fi

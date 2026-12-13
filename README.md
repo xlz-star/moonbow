@@ -284,6 +284,10 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 `lib` 只生成 `<应用目录>/_build/android/main/jniLibs/<ABI>/libgpui.so`。接入现有 Android Studio 工程时，将该 `jniLibs` 目录加入主源码集，复制 [Java 宿主](android/host/dev/gpui) 到 `src/main/java/dev/gpui/`，参照 [Manifest](android/host/AndroidManifest.xml) 配置设备要求、Activity、窗口和软键盘。保留 `dev.gpui.GPUIActivity` 类名及 JNI 方法名，发布签名和权限由应用工程管理。
 
+应用可以直接继承 `dev.gpui.GPUIActivity`。在应用清单中把示例 Activity 名称换成子类的全限定名，保留 `singleTask` 和启动过滤器，把深链过滤器也放到该 Activity。`scripts/android.sh run` 会启动清单中的桌面入口。不要移动基类里的 JNI 声明。
+
+在子类的 `onCreate(Bundle state)` 里先调用 `super.onCreate(state)`，首次启动时通过 `getIntent()` 读取参数。重建时用 `state == null` 区分首次启动，避免重复处理链接。热启动时覆写 `onNewIntent(Intent intent)`，先调用 `super.onNewIntent(intent)`，再调用 `setIntent(intent)` 更新 `getIntent()` 的返回值。两处都应按应用允许的协议和路径校验外部数据。
+
 `GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度，`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，需要应用自行恢复数据。
 
 Android 当前支持单窗口。使用共享的 `ui`、`scene` 等包，避免导入桌面 `platform`、`gpu`、`process`。业务代码可以通过[平台通道、Direct FFI 和原生缓冲区](#android-原生互操作)接入系统能力。
