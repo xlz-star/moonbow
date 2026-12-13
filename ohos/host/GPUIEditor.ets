@@ -8,6 +8,30 @@ import { PasteDialog, readPlainText } from './GPUIPaste'
 
 const READ_PASTEBOARD: Permissions = 'ohos.permission.READ_PASTEBOARD'
 
+// 与 internal/mobile/input.mbt 的 keyboard_flags 对应。
+const NUMBER = 1
+const DONE = 2
+const ONE_TIME_CODE = 4
+const EMAIL = 8
+const PASSWORD = 16
+const NEXT = 32
+const NEWLINE = 64
+
+function inputType(options: number): inputMethod.TextInputType {
+  if (options & PASSWORD) return inputMethod.TextInputType.VISIBLE_PASSWORD
+  if (options & NUMBER) return inputMethod.TextInputType.NUMBER
+  if (options & ONE_TIME_CODE) return inputMethod.TextInputType.ONE_TIME_CODE
+  if (options & EMAIL) return inputMethod.TextInputType.EMAIL_ADDRESS
+  if (options & NEWLINE) return inputMethod.TextInputType.MULTILINE
+  return (options & (DONE | NEXT)) ? inputMethod.TextInputType.TEXT : inputMethod.TextInputType.MULTILINE
+}
+
+function enterType(options: number): inputMethod.EnterKeyType {
+  if (options & NEXT) return inputMethod.EnterKeyType.NEXT
+  if (options & DONE) return inputMethod.EnterKeyType.DONE
+  return inputMethod.EnterKeyType.NEWLINE
+}
+
 // MoonBit 和 IME 都以 UTF-16 计数。编辑范围向外取整，限长查询向内取整。
 function boundary(text: string, index: number, right: boolean): number {
   if (index <= 0) return 0
@@ -21,6 +45,7 @@ export class GPUIEditor {
   private readonly context?: common.UIAbilityContext
   private active: boolean = false
   private focus: number = -1
+  private options: number = 0
   private text: string = ''
   private start: number = 0
   private end: number = 0
@@ -54,8 +79,8 @@ export class GPUIEditor {
   }
 
   sync(focus: number, text: string | null, start: number, end: number, reset: boolean,
-    x: number, y: number, height: number): void {
-    const changed = focus !== this.focus
+    x: number, y: number, height: number, options: number): void {
+    const changed = focus !== this.focus || options !== this.options
     const selection = text !== null || start !== this.start || end !== this.end
     const caret = x !== this.x || y !== this.y || height !== this.height
     if (!changed && !reset && !selection && !caret) return
@@ -65,6 +90,7 @@ export class GPUIEditor {
       this.markStart = this.markEnd = -1
     }
     this.focus = focus
+    this.options = options
     if (text !== null) this.text = text
     this.start = start
     this.end = end
@@ -146,7 +172,9 @@ export class GPUIEditor {
       }
       if (id === this.generation && this.selectionDirty) {
         this.selectionDirty = false
-        await this.ime.changeSelection(this.text, this.start, this.end)
+        // 选区以 UTF-16 计数，传等长遮罩，避免向输入法交付密码原文。
+        const context = (this.options & PASSWORD) ? '•'.repeat(this.text.length) : this.text
+        await this.ime.changeSelection(context, this.start, this.end)
       }
       if (id === this.generation && this.cursorDirty) {
         this.cursorDirty = false
@@ -191,8 +219,8 @@ export class GPUIEditor {
     }
     const config: inputMethod.TextConfig = {
       inputAttribute: {
-        textInputType: inputMethod.TextInputType.MULTILINE,
-        enterKeyType: inputMethod.EnterKeyType.NEWLINE
+        textInputType: inputType(this.options),
+        enterKeyType: enterType(this.options)
       },
       selection: { start: this.start, end: this.end },
       cursorInfo: this.cursor(props),
@@ -223,11 +251,11 @@ export class GPUIEditor {
     }
     const index = (): number => current() ? this.end : 0
     const before = (count: number): string => {
-      if (!current() || count <= 0) return ''
+      if (!current() || (this.options & PASSWORD) || count <= 0) return ''
       return this.text.slice(boundary(this.text, this.start - count, true), this.start)
     }
     const after = (count: number): string => {
-      if (!current() || count <= 0) return ''
+      if (!current() || (this.options & PASSWORD) || count <= 0) return ''
       return this.text.slice(this.end, boundary(this.text, this.end + count, false))
     }
     this.unsubscribe = (): void => {
@@ -377,6 +405,8 @@ export class GPUIEditor {
   }
 
   private action(action: inputMethod.ExtendAction): void {
+    if ((this.options & PASSWORD) && (action === inputMethod.ExtendAction.CUT ||
+      action === inputMethod.ExtendAction.COPY)) return
     this.finish()
     switch (action) {
       case inputMethod.ExtendAction.SELECT_ALL: native.key('a', 1); break

@@ -16,10 +16,24 @@ extern "C" fn sync_editor(
 ///|
 // 和 GPUIActivity、GPUIEditor 共用。每帧只传一个整数，文字仍然按需同步。
 fn keyboard_flags(options : @ui.KeyboardOptions) -> Int32 {
-  let number = if options.keyboard_type is Number { 1 } else { 0 }
-  let done = if options.return_key is Done { 2 } else { 0 }
-  let code = if options.one_time_code { 4 } else { 0 }
-  number | done | code
+  let kind = match options.keyboard_type {
+    Text => 0
+    Number => 1
+    Email => 8
+    Password => 16
+  }
+  let action = match options.return_key {
+    Default => 0
+    Done => 2
+    Next => 32
+    Newline => 64
+  }
+  let code = if options.one_time_code && options.keyboard_type != Password {
+    4
+  } else {
+    0
+  }
+  kind | action | code
 }
 
 ///|
@@ -37,7 +51,9 @@ fn Host::sync_input(self : Host) -> Unit {
     return
   }
   let text = (handler.text)()
-  let changed = !(self.last_text is Some(last) && physical_equal(last, text))
+  // 即使两个输入框共享同一个字符串，切换安全模式时也必须重新初始化原生编辑器。
+  let changed = self.editing != Some(focus) ||
+    !(self.last_text is Some(last) && physical_equal(last, text))
   let reset = reset ||
     self.editing != Some(focus) ||
     (changed && self.marked is Some(_))
@@ -78,7 +94,11 @@ pub fn key(name : String, flags : Int32) -> Bool {
   let window = host.window
   let handled = dispatch_key(window, name, flags)
   // 下一个输入事件可能早于下一帧，必须先交还 Ctrl+A、退格等操作后的选区。
-  if (@host.ANDROID || @host.OHOS) && handled && host.editing is Some(_) {
+  // Next 切换焦点后，新处理器要到下一帧才登记；中间不要关闭键盘。
+  if (@host.ANDROID || @host.OHOS) &&
+    handled &&
+    host.editing is Some(_) &&
+    (window.focused_id() is None || host.editing == window.focused_id()) {
     host.sync_input()
   }
   handled

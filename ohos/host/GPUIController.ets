@@ -109,8 +109,8 @@ export class GPUIController extends XComponentController {
   onSurfaceCreated(id: string): void {
     current?.close()
     native.attach(BigInt(id), (focus: number, text: string | null, start: number, end: number,
-      reset: boolean, x: number, y: number, height: number) => {
-      this.editor.sync(focus, text, start, end, reset, x, y, height)
+      reset: boolean, x: number, y: number, height: number, options: number) => {
+      this.editor.sync(focus, text, start, end, reset, x, y, height, options)
       if (focus >= 0 && this.showOnTap) this.editor.show()
     }, () => this.editor.clipboardText(), (text: string) => this.editor.setClipboardText(text))
     current = this
@@ -143,7 +143,7 @@ export class GPUIController extends XComponentController {
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL, null)
     this.width = this.height = 0
     this.updateActive()
-    this.editor.sync(-1, '', 0, 0, true, 0, 0, 0)
+    this.editor.sync(-1, '', 0, 0, true, 0, 0, 0, 0)
     native.detach()
     current = undefined
     this.surface = ''

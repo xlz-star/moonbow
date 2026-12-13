@@ -122,3 +122,73 @@ test "文本一次性码可以独立启用，父表单消费完成键后可保�
   assert_eq(submitted, ["XZ19"])
   assert_true(input.read(app).focus_handle().is_focused(window))
 }
+
+///|
+priv struct LoginForm {
+  email : @ui.Entity[@ui.TextInput]
+  password : @ui.Entity[@ui.TextInput]
+}
+
+///|
+impl @ui.Render for LoginForm with fn render(self, _window, _cx) {
+  @ui.div().flex_col().child(self.email).child(self.password).into_any()
+}
+
+///|
+test "邮箱 Next 按 Tab 顺序进入密码框，密码优先于一次性码，完成时收键盘" {
+  let app = @ui.App::new()
+  app.text_system().load_system_fonts() |> ignore
+  let window = @ui.Window::new(app)
+  let email = app.new_entity(cx => {
+    @ui.TextInput::new(cx, keyboard_type=Email, return_key=Next)
+  })
+  let password = app.new_entity(cx => {
+    @ui.TextInput::new(
+      cx,
+      keyboard_type=Password,
+      return_key=Done,
+      one_time_code=true,
+    )
+  })
+  window.set_root(app.new_entity(_ => LoginForm::{ email, password, }))
+  email.read(app).focus_handle().focus(window)
+  window.render_root(320.0, 140.0, 2.0) |> ignore
+  window.dispatch_ime_commit("name+tag@example.org")
+  dispatch_key(window, "enter", 4) |> ignore
+  assert_true(email.read(app).focus_handle().is_focused(window))
+  assert_true(dispatch_key(window, "enter", 0))
+  assert_true(password.read(app).focus_handle().is_focused(window))
+  window.render_root(320.0, 140.0, 2.0) |> ignore
+  assert_true(
+    window.keyboard_options()
+    is Some({ keyboard_type: Password, one_time_code: false, .. }),
+  )
+  window.dispatch_ime_commit("密𠮷")
+  assert_true(dispatch_key(window, "enter", 0))
+  assert_eq(email.read(app).text(), "name+tag@example.org")
+  assert_eq(password.read(app).text(), "密𠮷")
+  assert_eq(window.focused_id(), None)
+}
+
+///|
+test "显式多行换行替换选区并保留焦点，不触发表单的 Enter 提交" {
+  let app = @ui.App::new()
+  app.text_system().load_system_fonts() |> ignore
+  let submit = @ui.action("feedback::submit")
+  app.bind_keys([@ui.KeyBinding::new("enter", submit, context="CodeForm")])
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(cx, multiline=true, return_key=Newline)
+  })
+  let submitted = []
+  window.set_root(app.new_entity(_ => CodeForm::{ input, submit, submitted, }))
+  input.read(app).focus_handle().focus(window)
+  window.render_root(320.0, 140.0, 2.0) |> ignore
+  window.dispatch_ime_commit("甲𠮷乙")
+  window.dispatch_ime_selection((1, 3))
+  assert_true(dispatch_key(window, "enter", 0))
+  assert_eq(input.read(app).text(), "甲\n乙")
+  assert_eq(input.read(app).selected_range(), (2, 2))
+  assert_true(submitted.is_empty())
+  assert_true(window.accepts_text_input())
+}

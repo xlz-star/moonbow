@@ -1065,13 +1065,20 @@ impl @ui.Render for Editor with fn render(self, window, cx) {
 - 外观用 `TextInputStyle` 定制，例如 `{ ..@ui.TextInputStyle::default(), corner_radius: 10.0 }`，在创建时传进去，或者之后调用 `set_style`。
 - `set_key_context` 给输入框本身再加一个按键上下文，适合让菜单的上下键在输入框里也能生效。
 
-Android 和 iOS 的单行数字输入框可以这样创建。
+Android、iOS 和鸿蒙支持以下键盘选项。
 
 ```moonbit
+let email = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Email, return_key=Next))
+let password = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Password, return_key=Done))
+let feedback = app.new_entity(cx => @ui.TextInput::new(cx, multiline=true, return_key=Newline))
 let code = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Number, return_key=Done, one_time_code=true))
 ```
 
-这三个参数可以独立使用。普通数字字段省略 `one_time_code`。一次性码提示使用 Android `smsOTPCode` 和 iOS `.oneTimeCode`，是否推荐取决于系统和自动填充服务。键盘布局不会过滤粘贴或硬件输入，字符范围和长度由应用校验。
+`Next` 先分发 `enter`，未被处理时按 Tab 顺序移动焦点。`Newline` 在多行框直接换行，跳过表单的回车提交。单行框忽略 `Newline`。
+
+`Password` 始终使用单行输入。每个字素显示一个圆点，选区仍以原文的 UTF-16 偏移计数。可以粘贴，禁止复制和剪切，不保留撤销历史，不启用一次性码提示。应用仍可通过 `text()` 读取原文，避免将其写入日志或再次绘制。Android 在密码框聚焦期间为整个窗口启用截屏保护。iOS 使用系统安全输入。鸿蒙向输入法同步等长遮罩。
+
+普通数字字段省略 `one_time_code`。一次性码提示使用 Android `smsOTPCode` 和 iOS `.oneTimeCode`，是否推荐取决于系统和自动填充服务。鸿蒙只接受一种键盘类型，数字验证码优先使用数字键盘。键盘布局不会过滤粘贴或硬件输入，字符范围和长度由应用校验。
 
 `return_key=Done` 在 iPhone 数字键盘上提供工具栏完成按钮，其他键盘使用系统完成键。完成时先分发 `enter`，未被处理时自动失焦。外层若用 `on_action` 消费回车，可在校验通过后调用 `window.blur()` 收键盘。默认回车保持原有分发方式。自绘编辑器可以在 `window.handle_input` 传 `keyboard`，类型为 `@ui.KeyboardOptions`。
 

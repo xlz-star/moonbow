@@ -204,14 +204,13 @@ static napi_value key_press(napi_env env, napi_callback_info info) {
 void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t changed,
                              int32_t start, int32_t end, int32_t reset, int32_t options,
                              float x, float y, float height) {
-  (void)options;  // 鸿蒙沿用 ArkTS 宿主的输入法配置。
   napi_value content, flag;
   if (changed) content = string(text);
   else napi_get_null(ui, &content);
   napi_get_boolean(ui, reset, &flag);
   napi_value a[] = {number(focus), content, number(start), number(end), flag,
-                    number(x), number(y), number(height)};
-  call(sync_editor, 8, a);
+                    number(x), number(y), number(height), number(options)};
+  call(sync_editor, 9, a);
 }
 
 moonbit_string_t gpui_mobile_clipboard_text(void) {

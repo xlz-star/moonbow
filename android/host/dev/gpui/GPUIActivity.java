@@ -30,6 +30,7 @@ import android.view.Window;
 import android.view.ViewStructure;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.autofill.AutofillManager;
 import android.view.autofill.AutofillValue;
 import android.view.inputmethod.BaseInputConnection;
@@ -39,6 +40,7 @@ import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.SurroundingText;
 import android.widget.FrameLayout;
 import android.widget.OverScroller;
 
@@ -80,11 +82,14 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             @Override public InputConnection onCreateInputConnection(EditorInfo info) {
                 if (text == null) return null;
                 info.inputType = editorInputType();
-                info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN
-                        | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                int action = (options & NEXT) != 0 ? EditorInfo.IME_ACTION_NEXT
+                        : (options & NEWLINE) != 0 ? EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                        : EditorInfo.IME_ACTION_DONE;
+                info.imeOptions = action | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                if (password()) info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
                 info.initialSelStart = Selection.getSelectionStart(text);
                 info.initialSelEnd = Selection.getSelectionEnd(text);
-                if (Build.VERSION.SDK_INT >= 30) info.setInitialSurroundingText(text);
+                if (Build.VERSION.SDK_INT >= 30 && !password()) info.setInitialSurroundingText(text);
                 connection = new Connection();
                 return connection;
             }
@@ -377,14 +382,37 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。
-    private static final int NUMBER = 1, DONE = 2, ONE_TIME_CODE = 4;
+    private static final int NUMBER = 1, DONE = 2, ONE_TIME_CODE = 4, EMAIL = 8,
+            PASSWORD = 16, NEXT = 32, NEWLINE = 64;
     private int options;
+    private boolean addedSecureFlag;
+
+    private boolean password() { return (options & PASSWORD) != 0; }
+
+    // 不清除宿主自己设置的录屏保护。
+    private void setKeyboardOptions(int next) {
+        options = next;
+        int secure = WindowManager.LayoutParams.FLAG_SECURE;
+        if (password()) {
+            if ((getWindow().getAttributes().flags & secure) == 0) {
+                getWindow().addFlags(secure);
+                addedSecureFlag = true;
+            }
+        } else if (addedSecureFlag) {
+            getWindow().clearFlags(secure);
+            addedSecureFlag = false;
+        }
+    }
 
     private int editorInputType() {
+        if (password()) return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         if ((options & NUMBER) != 0) return InputType.TYPE_CLASS_NUMBER;
-        // 默认保留原来的换行和候选词行为。显式完成键需要单行编辑器。
-        return (options & DONE) != 0 ? InputType.TYPE_CLASS_TEXT
-                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        int type = InputType.TYPE_CLASS_TEXT;
+        if ((options & EMAIL) != 0) type |= InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+        if ((options & NEWLINE) != 0 || (options & (DONE | NEXT | EMAIL)) == 0)
+            type |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        return type;
     }
 
     private void enterCodeField() {
@@ -426,7 +454,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         boolean fieldChanged = id != focus || options != nextOptions;
         if (fieldChanged) exitCodeField();
         focus = id;
-        options = nextOptions;
+        if (fieldChanged) setKeyboardOptions(nextOptions);
         boolean restart = fieldChanged || reset || value != null;
         if (restart) {
             connection = null;
@@ -452,7 +480,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private void closeEditor() {
         exitCodeField();
-        options = 0;
+        setKeyboardOptions(0);
         focus = -1;
         connection = null;
         text = null;
@@ -538,6 +566,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
         @Override public boolean performContextMenuAction(int id) {
             if (connection != this) return false;
+            if (password() && (id == android.R.id.copy || id == android.R.id.cut)) return false;
             return switch (id) {
                 case android.R.id.copy -> press("c", 1);
                 case android.R.id.cut -> press("x", 1);
@@ -549,8 +578,25 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             };
         }
 
+        // NO_EXTRACT_UI 仅隐藏全屏编辑器，IME 仍能主动查询上下文和选区。
+        @Override public CharSequence getTextBeforeCursor(int length, int flags) {
+            return password() ? "" : super.getTextBeforeCursor(length, flags);
+        }
+
+        @Override public CharSequence getTextAfterCursor(int length, int flags) {
+            return password() ? "" : super.getTextAfterCursor(length, flags);
+        }
+
+        @Override public CharSequence getSelectedText(int flags) {
+            return password() ? null : super.getSelectedText(flags);
+        }
+
+        @Override public SurroundingText getSurroundingText(int before, int after, int flags) {
+            return password() ? null : super.getSurroundingText(before, after, flags);
+        }
+
         @Override public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
-            if (connection != this) return null;
+            if (connection != this || password()) return null;
             if ((flags & GET_EXTRACTED_TEXT_MONITOR) != 0) extract = request;
             ExtractedText result = new ExtractedText();
             result.text = text.toString();
@@ -578,7 +624,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                     .setInsertionMarkerLocation(caretX * scale, caretY * scale, bottom, bottom,
                             CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION);
             int lo = getComposingSpanStart(text), hi = getComposingSpanEnd(text);
-            if (lo >= 0) info.setComposingText(lo, text.subSequence(lo, hi));
+            if (lo >= 0 && !password()) info.setComposingText(lo, text.subSequence(lo, hi));
             ime.updateCursorAnchorInfo(view, info.build());
         }
     }

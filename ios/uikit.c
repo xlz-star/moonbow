@@ -129,23 +129,62 @@ void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString
   [current wake];
 }
 
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+  if (self.secureTextEntry && (action == @selector(copy:) || action == @selector(cut:))) return NO;
+  return [super canPerformAction:action withSender:sender];
+}
+
+- (void)copy:(id)sender {
+  if (!self.secureTextEntry) [super copy:sender];
+}
+
+- (void)cut:(id)sender {
+  if (!self.secureTextEntry) [super cut:sender];
+}
+
+- (NSUndoManager *)undoManager {
+  return self.secureTextEntry ? nil : super.undoManager;
+}
+
 - (void)configureKeyboard:(int32_t)options {
   // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。系统数字键盘没有回车键。
-  enum { Number = 1, Done = 2, OneTimeCode = 4 };
+  enum { Number = 1, Done = 2, OneTimeCode = 4, Email = 8, Password = 16, Next = 32 };
   if (options == _keyboardOptions) return;
   _keyboardOptions = options;
-  self.keyboardType = (options & Number) ? UIKeyboardTypeNumberPad : UIKeyboardTypeDefault;
-  self.returnKeyType = (options & Done) ? UIReturnKeyDone : UIReturnKeyDefault;
-  self.textContentType = (options & OneTimeCode) ? UITextContentTypeOneTimeCode : nil;
-  if ((options & (Number | Done)) == (Number | Done)) {
-    if (!self.inputAccessoryView) {
-      UIToolbar *bar = [[UIToolbar alloc] init];
-      bar.items = @[[UIBarButtonItem flexibleSpaceItem],
-                    [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                  target:self action:@selector(finishInput)]];
-      [bar sizeToFit];
-      self.inputAccessoryView = bar;
+  BOOL secure = (options & Password) != 0;
+  if (secure != self.secureTextEntry) {
+    // 编辑器由所有字段共享，先清空旧内容，再切换安全模式。
+    self.text = @"";
+    self.secureTextEntry = secure;
+    self.spellCheckingType = secure ? UITextSpellCheckingTypeNo : UITextSpellCheckingTypeDefault;
+    if (@available(iOS 17.0, *)) {
+      self.inlinePredictionType = secure ? UITextInlinePredictionTypeNo : UITextInlinePredictionTypeDefault;
     }
+    if (@available(iOS 18.0, *)) {
+      self.writingToolsBehavior = secure ? UIWritingToolsBehaviorNone : UIWritingToolsBehaviorDefault;
+    }
+  }
+  self.keyboardType = (options & Number) ? UIKeyboardTypeNumberPad :
+                      (options & Email) ? UIKeyboardTypeEmailAddress : UIKeyboardTypeDefault;
+  self.returnKeyType = (options & Next) ? UIReturnKeyNext :
+                       (options & Done) ? UIReturnKeyDone : UIReturnKeyDefault;
+  self.textContentType = secure ? UITextContentTypePassword :
+                         (options & OneTimeCode) ? UITextContentTypeOneTimeCode :
+                         (options & Email) ? UITextContentTypeEmailAddress : nil;
+  if ((options & Number) && (options & (Done | Next))) {
+    UIToolbar *bar = [[UIToolbar alloc] init];
+    UIBarButtonItem *button;
+    if (options & Next) {
+      button = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]
+                                             style:UIBarButtonItemStylePlain target:self action:@selector(finishInput)];
+      button.accessibilityLabel = @"Next";
+    } else {
+      button = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                          target:self action:@selector(finishInput)];
+    }
+    bar.items = @[[UIBarButtonItem flexibleSpaceItem], button];
+    [bar sizeToFit];
+    self.inputAccessoryView = bar;
   } else {
     self.inputAccessoryView = nil;
   }
@@ -164,11 +203,12 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     editor.text = @"";
     [editor configureKeyboard:0];
   } else {
-    if (changed) editor.text = from_moon(text);
+    BOOL wasSecure = editor.secureTextEntry;
+    [editor configureKeyboard:options];
+    if (changed || wasSecure != editor.secureTextEntry) editor.text = from_moon(text);
     NSRange selection = NSMakeRange(start, end - start);
     if (!NSEqualRanges(editor.selectedRange, selection)) editor.selectedRange = selection;
     editor.frame = [current.surface convertRect:CGRectMake(x, y, 2, MAX(1, height)) toView:editor.superview];
-    [editor configureKeyboard:options];
     if (!editor.isFirstResponder) [editor becomeFirstResponder];
   }
   editor.syncing = NO;
@@ -343,6 +383,10 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   [self.editor unmarkText];
   [self.editor flushEdits];
   [self.editor resignFirstResponder];
+  self.editor.syncing = YES;
+  self.editor.text = @"";
+  [self.editor configureKeyboard:0];
+  self.editor.syncing = NO;
   [_link invalidate];
   _link = nil;
   event(Disconnect, 0, 0, 0, 0);

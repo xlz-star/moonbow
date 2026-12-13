@@ -757,6 +757,8 @@ pub(all) struct KeyboardOptions {
 pub(all) enum KeyboardType {
   Text
   Number
+  Email
+  Password
 }
 
 pub struct KeyedState[T] {
@@ -1068,6 +1070,8 @@ pub(all) struct ResolvedText {
 pub(all) enum ReturnKey {
   Default
   Done
+  Next
+  Newline
 }
 
 type ScrollHandle

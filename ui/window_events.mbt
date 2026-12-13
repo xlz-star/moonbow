@@ -779,6 +779,19 @@ pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
   self.app.update(() => {
     self.default_prevented = false
     self.set_input_modality(true)
+    let m = event.keystroke.modifiers
+    let return_key = if event.keystroke.key == "enter" && m == Modifiers::none() {
+      match self.keyboard_options() {
+        Some(options) => options.return_key
+        None => Default
+      }
+    } else {
+      Default
+    }
+    if return_key is Newline {
+      self.dispatch_ime_commit("\n")
+      return true
+    }
     let path = self.focus_path()
     for action in self.matching_actions(event.keystroke, path) {
       if self.dispatch_action_on_path(action, path) {
@@ -797,7 +810,13 @@ pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
         break
       }
     }
-    let m = event.keystroke.modifiers
+    if self.propagate && return_key is Next {
+      // 监听者也可以自行移交焦点或阻止默认动作。
+      if !self.default_prevented && self.accepts_text_input() {
+        self.focus_next()
+      }
+      return true
+    }
     if self.propagate &&
       event.keystroke.key == "tab" &&
       !m.control &&

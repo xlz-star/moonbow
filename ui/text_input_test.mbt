@@ -617,3 +617,78 @@ test "系统选区按 UTF-16 替换，组字期间可移动，失焦后不再接
   window.dispatch_ime_selection((0, 3))
   assert_eq(input.read(app).selected_range(), (2, 2))
 }
+
+///|
+test "密码按字素遮罩，光标、点击、拖选和组字使用相同的圆点排版" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(cx, keyboard_type=Password)
+  })
+  let render = () => frame(window, @ui.div().w(300.0).child(input))
+  render()
+  input.read(app).focus_handle().focus(window)
+  render()
+  let raw = "W𠮷e\u{301}i"
+  window.dispatch_ime_commit(raw)
+  render()
+  let mask = app.text_system().layout("••••", @ui.default_text.style)
+  let x = (n : Int32) => 11.0F + mask.position_for_index(n).0
+  assert_eq(window.scene().sprites().length(), 4)
+  assert_true((window.ime_cursor_bounds().unwrap().x - x(4)).abs() < 0.01)
+  press_at(window, x(1), 15.0)
+  move_to(window, x(3), 15.0)
+  release_at(window, x(3), 15.0)
+  render()
+  assert_eq(input.read(app).selected_range(), (1, 5))
+  let selection = bounds_of(window, input.read(app).style().selection_color)
+  assert_true((selection.x - x(1)).abs() <= 0.5)
+  assert_true((selection.right() - x(3)).abs() <= 0.5)
+  window.dispatch_ime_preedit("𠮷", None)
+  render()
+  assert_eq(input.read(app).marked_range(), Some((1, 3)))
+  assert_eq(window.scene().sprites().length(), 3)
+  assert_true((window.ime_cursor_bounds().unwrap().x - x(1)).abs() < 0.01)
+  let caret = bounds_of(window, input.read(app).style().caret_color)
+  assert_true((caret.x - x(2)).abs() <= 0.5)
+  window.dispatch_ime_commit("甲")
+  assert_eq(input.read(app).text(), "W甲i")
+}
+
+///|
+test "超过 24 个字素的密码可滚动、粘贴，不能复制、剪切或撤销找回" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(cx, keyboard_type=Password)
+  })
+  let render = (width : Float) => frame(window, @ui.div().w(width).child(input))
+  input.read(app).focus_handle().focus(window)
+  let raw = "𠮷W".repeat(16)
+  input.update(app, (state, cx) => state.set_text(raw, cx))
+  render(600.0)
+  assert_eq(window.scene().sprites().length(), 32)
+  render(100.0)
+  assert_true((window.ime_cursor_bounds().unwrap().x - 87.0).abs() < 0.01)
+  let mask = app.text_system().layout("•".repeat(32), @ui.default_text.style)
+  let x = 87.0F - mask.width() + mask.position_for_index(30).0
+  press_at(window, x, 15.0)
+  release_at(window, x, 15.0)
+  assert_eq(input.read(app).selected_range(), (45, 45))
+  app.write_clipboard("new\nvalue")
+  press_keys(window, "cmd-a")
+  press_keys(window, "cmd-c")
+  assert_eq(app.read_clipboard(), Some("new\nvalue"))
+  press_keys(window, "cmd-x")
+  assert_eq(app.read_clipboard(), Some("new\nvalue"))
+  assert_eq(input.read(app).text(), raw)
+  assert_eq(input.read(app).selected_range(), (0, raw.length()))
+  press_keys(window, "cmd-v")
+  press_keys(window, "cmd-z")
+  assert_eq(input.read(app).text(), "new value")
+  input.update(app, (state, cx) => state.set_text("", cx))
+  press_keys(window, "cmd-z")
+  render(100.0)
+  assert_eq(input.read(app).text(), "")
+  assert_eq(window.scene().sprites().length(), 0)
+}

@@ -23,6 +23,9 @@ pub(all) struct InputHandler {
 pub(all) enum KeyboardType {
   Text
   Number
+  Email
+  /// 单行密码。TextInput 按字素遮罩，禁用复制、剪切和撤销历史。
+  Password
 }
 
 ///|
@@ -31,6 +34,10 @@ pub(all) enum ReturnKey {
   Default
   /// 先向焦点路径发送 Enter，未被处理时结束编辑。
   Done
+  /// 先向焦点路径发送 Enter，未被处理时按 Tab 顺序前进。
+  Next
+  /// 多行框直接插入换行，避免触发表单提交。
+  Newline
 }
 
 ///|

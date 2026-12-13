@@ -209,6 +209,7 @@ pub fn TextInputStyle::default() -> TextInputStyle {
 /// 加内边距。
 struct TextInput {
   mut content : String
+  mut mask : PasswordMask?
   mut placeholder : String
   mut style : TextInputStyle
   /// 选区，起点不大于终点；为空时就是光标位置
@@ -261,6 +262,13 @@ struct TextInput {
 }
 
 ///|
+/// 只缓存圆点和每个字素的 UTF-16 边界，排版系统不接触密码原文。
+priv struct PasswordMask {
+  text : String
+  offsets : Array[Int32]
+}
+
+///|
 /// 撤销栈里保存的状态。
 priv struct EditSnapshot {
   content : String
@@ -290,12 +298,13 @@ let caret_blink_interval : Double = 500.0
 ///|
 /// `multiline` 为真时是多行输入框：Shift+Enter（或 Option+Enter）换行，按宽度
 /// 折行，高度随行数增加，超过 `max_lines` 行后在框内滚动，上下方向键在行间
-/// 移动光标。回车不归输入框管，交给外层元素（比如发送）。
+/// 移动光标。默认回车交给外层元素；`return_key=Newline` 时回车直接换行。
 /// 多行时可设 `auto_line_height=true`，让正文和占位符按各行实际字体增高。
 /// `min_lines` 按样式行高预留编辑区，最多 `max_lines` 行。占位符撑高输入框时，
 /// 预留编辑区垂直居中，占位符与空光标共用首行起点。
-/// Android 和 iOS 可用 `keyboard_type=Number` 请求数字键盘，`return_key=Done`
-/// 请求完成键，`one_time_code=true` 单独开启一次性码自动填充提示。
+/// `keyboard_type=Email` 或 `Number` 请求对应键盘。`Password` 始终单行，按字素遮罩，
+/// 禁止复制和剪切，不保留撤销历史，不启用一次性码提示。`text()` 仍可读取原文。
+/// `return_key=Next` 和 `Done` 分别请求下一项和完成键。`one_time_code=true` 提示一次性码。
 pub fn TextInput::new(
   cx : Context[TextInput],
   placeholder~ : String = "",
@@ -310,8 +319,16 @@ pub fn TextInput::new(
   one_time_code~ : Bool = false,
 ) -> TextInput {
   let max_lines = max_lines.max(1)
+  let multiline = multiline && keyboard_type != Password
+  let return_key = if return_key is Newline && !multiline {
+    Default
+  } else {
+    return_key
+  }
+  let one_time_code = one_time_code && keyboard_type != Password
   {
     content: "",
+    mask: None,
     placeholder,
     style,
     code_editor,
@@ -392,7 +409,7 @@ pub fn TextInput::set_text(
   cx : Context[TextInput],
 ) -> Unit {
   self.record_edit(None, 0, 0, cx.app().now())
-  self.content = self.normalize(text)
+  self.set_content(self.normalize(text))
   let end = self.content.length()
   self.selected = (end, end)
   self.reversed = false
@@ -412,6 +429,36 @@ pub fn TextInput::set_key_context(
   if self.extra_context != context {
     self.extra_context = context
     cx.notify()
+  }
+}
+
+///|
+fn TextInput::set_content(self : TextInput, text : String) -> Unit {
+  self.content = text
+  if self.keyboard.keyboard_type is Password {
+    self.mask = if text.is_empty() {
+      None
+    } else {
+      let offsets = grapheme_boundaries(text)
+      Some({ text: "•".repeat(offsets.length() - 1), offsets, })
+    }
+  }
+}
+
+///|
+/// 每个圆点占一个 UTF-16 单元。组字区或系统选区落在字素内部时，起点向左取整。
+fn TextInput::display_index(
+  self : TextInput,
+  index : Int32,
+  start~ : Bool = false,
+) -> Int32 {
+  guard self.mask is Some(mask) else { return index }
+  if mask.text.length() == self.content.length() {
+    return index
+  }
+  match mask.offsets.binary_search(index) {
+    Ok(i) => i
+    Err(i) => if start { i - 1 } else { i }
   }
 }
 
@@ -476,6 +523,9 @@ fn TextInput::record_edit(
   end : Int32,
   now : Double,
 ) -> Unit {
+  if self.keyboard.keyboard_type is Password {
+    return
+  }
   let coalesce = match (kind, self.last_edit) {
     (Some(k), Some((last, at, time))) =>
       k == last &&
@@ -501,7 +551,7 @@ fn TextInput::restore(
   snapshot : EditSnapshot,
   cx : Context[TextInput],
 ) -> Unit {
-  self.content = snapshot.content
+  self.set_content(snapshot.content)
   self.selected = snapshot.selected
   self.reversed = snapshot.reversed
   self.marked = None
@@ -614,7 +664,7 @@ pub fn TextInput::replace_text_in_range(
     self.record_edit(kind, start, end, now)
     kind
   }
-  self.content = splice(self.content, start, end, text)
+  self.set_content(splice(self.content, start, end, text))
   let cursor = start + text.length()
   let (sel_start, sel_end) = self.selected
   if end <= sel_start {
@@ -652,7 +702,7 @@ pub fn TextInput::replace_and_mark_text_in_range(
     self.record_edit(None, start, end, cx.app().now())
     self.last_edit = None
   }
-  self.content = splice(self.content, start, end, text)
+  self.set_content(splice(self.content, start, end, text))
   let len = text.length()
   self.marked = if len == 0 { None } else { Some((start, start + len)) }
   self.selected = match selected {
@@ -882,6 +932,9 @@ fn TextInput::copy(
   window : Window,
   cx : Context[TextInput],
 ) -> Unit {
+  if self.keyboard.keyboard_type is Password {
+    return
+  }
   if self.selected.0 != self.selected.1 {
     cx.app().write_clipboard(self.selected_text())
   } else {
@@ -907,6 +960,9 @@ fn TextInput::escape(
 
 ///|
 fn TextInput::cut(self : TextInput, cx : Context[TextInput]) -> Unit {
+  if self.keyboard.keyboard_type is Password {
+    return
+  }
   if self.selected.0 != self.selected.1 {
     cx.app().write_clipboard(self.selected_text())
     self.replace_text_in_range(Some(self.selected), "", cx)
@@ -985,7 +1041,9 @@ fn TextInput::single_line_offset(
   let mut right = layout.width()
   // 排版宽度不计行尾空白。编辑时要保留这些位置，包括从右往左的行末。
   let end = self.content.length()
-  if self.content.get_char(end - 1) is Some(ch) && ch.is_whitespace() {
+  if self.mask is None &&
+    self.content.get_char(end - 1) is Some(ch) &&
+    ch.is_whitespace() {
     let tail = if self.cursor_offset() == end {
       caret
     } else {
@@ -1008,11 +1066,17 @@ fn TextInput::single_line_offset(
 /// 鼠标位置（窗口坐标）对应的文本偏移。
 fn TextInput::index_for_mouse(self : TextInput, position : Point) -> Int32 {
   match self.layout {
-    Some(layout) =>
-      layout.index_for_position(
+    Some(layout) => {
+      let index = layout.index_for_position(
         position.x - (self.bounds.x + self.offset_x),
         position.y - self.bounds.y + self.scroll_y,
       )
+      // 同一帧内可能先收到删除，再收到拖动，上一帧的排版包含已删掉的字符。
+      match self.mask {
+        Some(mask) => mask.offsets[index.min(mask.text.length())]
+        None => index.min(self.content.length())
+      }
+    }
     None => 0
   }
 }
@@ -1022,7 +1086,7 @@ fn TextInput::index_for_mouse(self : TextInput, position : Point) -> Int32 {
 fn TextInput::caret_bounds(self : TextInput, index : Int32) -> @scene.Bounds {
   let (x, y, height) = match self.layout {
     Some(layout) => {
-      let (x, y) = layout.position_for_index(index)
+      let (x, y) = layout.position_for_index(self.display_index(index))
       (x, y, layout.line_metrics(layout.line_at(y)).1)
     }
     None => (0.0, 0.0, self.line_height)
@@ -1365,14 +1429,19 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
     }
   } else {
     let layout = text_system.layout(
-      state.content,
+      match state.mask {
+        Some(mask) => mask.text
+        None => state.content
+      },
       style,
       wrap_width?,
       auto_line_height~,
     )
     state.layout = Some(layout)
     self.display = Some(layout)
-    let (x, y) = layout.position_for_index(state.cursor_offset())
+    let (x, y) = layout.position_for_index(
+      state.display_index(state.cursor_offset()),
+    )
     if state.multiline {
       // 编辑或移动光标后让光标所在行露出来；滚轮滚过的位置不动
       state.max_scroll_y = (layout.height() - bounds.height).max(0.0)
@@ -1411,7 +1480,11 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
     let origin_x = bounds.x + state.offset_x
     let origin_y = bounds.y - state.scroll_y
     if focused && start != end && state.layout is Some(layout) {
-      for rect in layout.range_bounds(start, end) {
+      for
+        rect in layout.range_bounds(
+          state.display_index(start, start=true),
+          state.display_index(end),
+        ) {
         window.paint_quad(
           @scene.Bounds::new(
             origin_x + rect.x,
@@ -1438,7 +1511,11 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
       }
     }
     if state.marked is Some((m0, m1)) && state.layout is Some(layout) {
-      for rect in layout.range_bounds(m0, m1) {
+      for
+        rect in layout.range_bounds(
+          state.display_index(m0, start=true),
+          state.display_index(m1),
+        ) {
         window.paint_quad(
           @scene.Bounds::new(
             origin_x + rect.x,
