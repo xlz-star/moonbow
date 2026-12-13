@@ -9,6 +9,7 @@ pub(all) struct Quad {
   background : Background
   border_color : Rgba
   corner_radii : Corners
+  corner_shape : CornerShape
   border_widths : Edges
   /// 局部坐标到窗口坐标的变换；`bounds` 和 `content_mask` 都在局部坐标里。
   /// 插入时取场景当前的变换，见 `Scene::set_transform`
@@ -23,6 +24,7 @@ pub fn Quad::new(
   background~ : Background = Solid(transparent),
   border_color~ : Rgba = transparent,
   corner_radii~ : Corners = Corners::all(0.0),
+  corner_shape~ : CornerShape = Circular,
   border_widths~ : Edges = Edges::all(0.0),
   content_mask~ : ContentMask = unmasked,
 ) -> Quad {
@@ -32,6 +34,7 @@ pub fn Quad::new(
     background,
     border_color,
     corner_radii,
+    corner_shape,
     border_widths,
     transform: Transform::identity(),
     clip: unmasked,
@@ -44,6 +47,7 @@ pub fn Quad::new(
 pub(all) struct Shadow {
   bounds : Bounds
   corner_radii : Corners
+  corner_shape : CornerShape
   content_mask : ContentMask
   color : Rgba
   blur_radius : Float
@@ -59,11 +63,13 @@ pub fn Shadow::new(
   color : Rgba,
   blur_radius~ : Float = 0.0,
   corner_radii~ : Corners = Corners::all(0.0),
+  corner_shape~ : CornerShape = Circular,
   content_mask~ : ContentMask = unmasked,
 ) -> Shadow {
   {
     bounds,
     corner_radii,
+    corner_shape,
     content_mask,
     color,
     blur_radius,
@@ -189,6 +195,8 @@ pub fn PolychromeSprite::new(
 pub(all) struct BackdropBlur {
   bounds : Bounds
   corner_radii : Corners
+  corner_shape : CornerShape
+  color_matrix : ColorMatrix?
   content_mask : ContentMask
   sigma : Float
   opacity : Float
@@ -412,17 +420,23 @@ pub fn Scene::insert_backdrop_blur(
   bounds : Bounds,
   sigma : Float,
   corner_radii~ : Corners = Corners::all(0.0),
+  corner_shape~ : CornerShape = Circular,
+  color_matrix? : ColorMatrix,
   content_mask~ : ContentMask = unmasked,
 ) -> Unit {
-  if sigma <= 0.0 || !sigma.is_finite() || self.culled(bounds, content_mask) {
+  if (sigma <= 0.0 && color_matrix is None) ||
+    !sigma.is_finite() ||
+    self.culled(bounds, content_mask) {
     return
   }
   self.push_batch(BackdropBlur, self.backdrops.length())
   self.backdrops.push({
     bounds,
     corner_radii: corner_radii.clamp_to(bounds),
+    corner_shape,
+    color_matrix,
     content_mask,
-    sigma,
+    sigma: sigma.max(0.0),
     opacity: self.opacity,
     transform: self.transform,
     clip: self.clip,

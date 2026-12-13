@@ -149,6 +149,151 @@ test "背景高斯模糊在三倍屏的 18 和 22 逻辑像素处符合阶跃响
 }
 
 ///|
+test "先变换非预乘颜色并截断，再缩小和卷积；零 sigma 仍应用矩阵" {
+  let light : @scene.ColorMatrix = {
+    r: (1.74, -0.40, -0.17, 0.0, 0.0),
+    g: (-0.26, 1.60, -0.17, 0.0, 0.0),
+    b: (-0.26, -0.40, 1.83, 0.0, 0.0),
+    a: (0.0, 0.0, 0.0, 1.0, 0.0),
+  }
+  let dark : @scene.ColorMatrix = {
+    r: (1.39, -0.56, -0.11, 0.0, 0.30),
+    g: (-0.32, 1.14, -0.11, 0.0, 0.30),
+    b: (-0.32, -0.56, 1.59, 0.0, 0.30),
+    a: (0.0, 0.0, 0.0, 1.0, 0.0),
+  }
+  let atlas = @scene.Atlas::new(page_size=16)
+  let scene = @scene.Scene::new()
+  let bounds = @scene.Bounds::new(0.0, 0.0, 257.0, 65.0)
+  let base = @scene.rgb(0x648296U)
+  scene.insert_backdrop_blur(
+    @scene.Bounds::new(0.0, 0.0, 80.0, 65.0),
+    0.0,
+    color_matrix=light,
+  )
+  scene.insert_backdrop_blur(
+    @scene.Bounds::new(80.0, 0.0, 80.0, 65.0),
+    0.0,
+    color_matrix=dark,
+  )
+  let shifted : @scene.ColorMatrix = {
+    r: (0.0, 0.0, 0.0, 0.0, 255.0),
+    g: (0.0, 0.0, 0.0, 0.0, 10.0),
+    b: (0.0, 0.0, 0.0, 0.0, 0.0),
+    a: (0.0, 0.0, 0.0, 0.5, 0.0),
+  }
+  scene.insert_backdrop_blur(
+    @scene.Bounds::new(160.0, 0.0, 80.0, 65.0),
+    0.0,
+    color_matrix=shifted,
+  )
+  let colors = @gpu.render_offscreen(scene, atlas, base, 257U, 65U)
+  assert_true(near(pixel(colors, 257, 79, 31), (97, 157, 197)))
+  assert_true(near(pixel(colors, 257, 80, 31), (50, 100, 134)))
+  assert_true(near(pixel(colors, 257, 180, 31), (178, 70, 75)))
+  assert_eq(pixel(colors, 257, 240, 31), (100, 130, 150))
+  // 红蓝条纹经矩阵逐一截断后平均为 128。若先做线性采样，会得到约 200。
+  for sigma in [3.0F, 30.0F] {
+    scene.clear()
+    for i in 0..<129 {
+      scene.insert_quad(
+        @scene.Quad::new(
+          @scene.Bounds::new(Float::from_int(i * 2), 0.0, 1.0, 65.0),
+          background=Solid(@scene.rgb(0xff0000U)),
+        ),
+      )
+    }
+    scene.insert_backdrop_blur(bounds, sigma, color_matrix=light)
+    let pixels = @gpu.render_offscreen(
+      scene,
+      atlas,
+      @scene.rgb(0x0000ffU),
+      257U,
+      65U,
+    )
+    let (r, g, b) = pixel(pixels, 257, 128, 32)
+    assert_true(
+      (r - 128).abs() <= 2 && g == 0 && (b - 128).abs() <= 2,
+      msg="sigma=\{sigma}: \{r},\{g},\{b}",
+    )
+  }
+}
+
+///|
+test "连续角按尺寸比弯曲，子树、边框与背景滤镜使用同一轮廓" {
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new(page_size=16)
+  let black = @scene.rgb(0U)
+  let white = @scene.rgb(0xffffffU)
+  let corners = @scene.Corners::all(60.0)
+  let bounds = @scene.Bounds::new(0.0, 0.0, 400.0, 160.0)
+  let draw = () => @gpu.render_offscreen(scene, atlas, black, 400U, 160U)
+  scene.insert_quad(
+    @scene.Quad::new(bounds, background=Solid(white), corner_radii=corners),
+  )
+  let round = draw()
+  scene.clear()
+  scene.insert_quad(
+    @scene.Quad::new(
+      bounds,
+      background=Solid(white),
+      corner_radii=corners,
+      corner_shape=Continuous,
+    ),
+  )
+  let curve = draw()
+  // (59.5, 0.5) 位于抗锯齿带内，圆弧距离约 -0.498，连续角距离约 0.430。
+  assert_true(near(pixel(round, 400, 59, 0), (254, 254, 254)))
+  assert_true(near(pixel(curve, 400, 59, 0), (18, 18, 18)))
+  assert_eq(pixel(curve, 400, 59, 3), (255, 255, 255))
+  assert_eq(pixel(curve, 400, 16, 16), (0, 0, 0))
+  assert_eq(pixel(curve, 400, 18, 18), (255, 255, 255))
+  scene.clear()
+  let mask = @scene.ContentMask::new(
+    bounds,
+    corner_radii=corners,
+    corner_shape=Continuous,
+  )
+  scene.insert_quad(
+    @scene.Quad::new(bounds, background=Solid(white), content_mask=mask),
+  )
+  let clipped = draw()
+  scene.clear()
+  let invert : @scene.ColorMatrix = {
+    r: (-1.0, 0.0, 0.0, 0.0, 255.0),
+    g: (0.0, -1.0, 0.0, 0.0, 255.0),
+    b: (0.0, 0.0, -1.0, 0.0, 255.0),
+    a: (0.0, 0.0, 0.0, 1.0, 0.0),
+  }
+  scene.insert_backdrop_blur(
+    bounds,
+    30.0,
+    corner_radii=corners,
+    corner_shape=Continuous,
+    color_matrix=invert,
+  )
+  let backdrop = draw()
+  for i in 0..<curve.length() {
+    assert_true((clipped[i].to_int() - curve[i].to_int()).abs() <= 1)
+    assert_true((backdrop[i].to_int() - curve[i].to_int()).abs() <= 1)
+  }
+  scene.clear()
+  scene.insert_quad(
+    @scene.Quad::new(
+      bounds,
+      border_color=white,
+      border_widths=@scene.Edges::all(4.0),
+      corner_radii=corners,
+      corner_shape=Continuous,
+    ),
+  )
+  let border = draw()
+  assert_true(near(pixel(border, 400, 59, 0), (18, 18, 18)))
+  assert_true(near(pixel(border, 400, 59, 4), (222, 222, 222)))
+  assert_eq(pixel(border, 400, 59, 8), (0, 0, 0))
+}
+
+///|
 test "小数圆角边缘保留部分覆盖，直线为单像素，阴影直边按高斯衰减" {
   let scene = @scene.Scene::new()
   let white = @scene.rgb(0xffffffU)

@@ -45,7 +45,7 @@ fn BlurPlan::add(
   let sigma = (blur.sigma * (t.a * t.d - t.b * t.c).abs().sqrt()).min(
     screen.width.max(screen.height) * 4.0,
   )
-  guard sigma > 0.0 else { return }
+  guard sigma > 0.0 || blur.color_matrix is Some(_) else { return }
   let mut factor : Float = 1.0
   while sigma > factor * 4.0 {
     factor *= 2.0
@@ -64,7 +64,9 @@ fn BlurPlan::add(
   let reduced = (sigma * sigma - (factor * factor - 1.0) * 0.25).max(0.0).sqrt() /
     factor
   let mut axis = 0
-  while axis < 2 {
+  // 大模糊把变换合入第一次 2×2 缩小；小模糊的线性采样前先逐像素变换。
+  let mut color_only = factor == 1.0 && blur.color_matrix is Some(_)
+  while color_only || (sigma > 0.0 && axis < 2) {
     let region = @scene.Bounds::new(
       if src == 0 {
         x
@@ -106,7 +108,7 @@ fn BlurPlan::add(
       } else {
         0.0
       },
-      sigma: if shrink {
+      sigma: if shrink || color_only {
         0.0
       } else {
         reduced
@@ -116,7 +118,9 @@ fn BlurPlan::add(
     src = target
     limit_x = w
     limit_y = h
-    if !shrink {
+    if color_only {
+      color_only = false
+    } else if !shrink {
       axis += 1
     }
   }
@@ -179,7 +183,15 @@ pub fn BlurPlan::prepare(
 }
 
 ///|
-pub const BACKDROP_STRIDE : Int32 = 176
+pub const BACKDROP_STRIDE : Int32 = 256
+
+///|
+fn write_matrix_row(
+  out : InstanceData,
+  row : (Float, Float, Float, Float, Float),
+) -> Unit {
+  write_vec4(out, row.0, row.1, row.2, row.3)
+}
 
 ///|
 pub fn encode_backdrops(
@@ -188,6 +200,11 @@ pub fn encode_backdrops(
 ) -> Unit {
   for pass in passes {
     let blur = pass.shape
+    let matrix = if pass.source == 0 && pass.target > 0 {
+      blur.color_matrix
+    } else {
+      None
+    }
     write_bounds(out, pass.region)
     write_vec4(out, pass.limit_x, pass.limit_y, pass.dx, pass.dy)
     write_vec4(
@@ -203,11 +220,33 @@ pub fn encode_backdrops(
       } else {
         0.0
       },
-      0.0,
+      if matrix is None {
+        0.0
+      } else if pass.region.width > Float::from_int(pass.width) {
+        2.0
+      } else {
+        1.0
+      },
     )
     write_bounds(out, blur.bounds)
-    write_corners(out, blur.corner_radii)
+    write_shape(out, blur.corner_radii, blur.corner_shape)
     write_mask(out, blur.content_mask)
     write_placement(out, blur.transform, blur.clip)
+    if matrix is Some(m) {
+      write_matrix_row(out, m.r)
+      write_matrix_row(out, m.g)
+      write_matrix_row(out, m.b)
+      write_matrix_row(out, m.a)
+      write_vec4(
+        out,
+        m.r.4 / 255.0,
+        m.g.4 / 255.0,
+        m.b.4 / 255.0,
+        m.a.4 / 255.0,
+      )
+    } else {
+      // params.w 为 0 时不读取矩阵槽位。
+      out.pos += 20
+    }
   }
 }

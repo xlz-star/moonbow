@@ -162,8 +162,10 @@ pub(all) struct Style {
   mut border_color : @scene.Rgba
   mut background : @scene.Background?
   mut corner_radii : @scene.Corners
+  mut corner_shape : @scene.CornerShape
   mut box_shadows : Array[BoxShadow]
   mut backdrop_blur : Float
+  mut backdrop_color_matrix : @scene.ColorMatrix?
   /// 整个元素（含子元素）的不透明度，0 到 1
   mut opacity : Float
   /// 绘制时的变换，以元素中心为原点，见 `Div::translate`
@@ -219,8 +221,10 @@ pub fn Style::new() -> Style {
     border_color: @scene.transparent,
     background: None,
     corner_radii: zero_corners,
+    corner_shape: Circular,
     box_shadows: [],
     backdrop_blur: 0.0,
+    backdrop_color_matrix: None,
     opacity: 1.0,
     transform: identity_transform,
     overflow_x: Visible,

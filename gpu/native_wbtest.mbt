@@ -193,3 +193,68 @@ test "非二次幂尺寸下开启背景模糊不改变区域外的单像素细�
     assert_eq(glass[start:end], plain[start:end])
   }
 }
+
+///|
+test "原生和 wgpu 的连续角、阴影、交替矩阵及普通模糊跨批次一致" {
+  guard @host.MACOS || @host.WINDOWS else { return }
+  let renderer = @native_gpu.Renderer::offscreen(257U, 129U)
+  defer renderer.release()
+  let atlas = @scene.Atlas::new(page_size=16)
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0x648296U)
+  let bounds = @scene.Bounds::new(12.0, 12.0, 232.0, 96.0)
+  let corners = @scene.Corners::all(30.0)
+  let matrix : @scene.ColorMatrix = {
+    r: (1.39, -0.56, -0.11, 0.0, 0.30),
+    g: (-0.32, 1.14, -0.11, 0.0, 0.30),
+    b: (-0.32, -0.56, 1.59, 0.0, 0.30),
+    a: (0.0, 0.0, 0.0, 1.0, 0.0),
+  }
+  scene.insert_shadow(
+    @scene.Shadow::new(
+      bounds,
+      @scene.rgb(0U),
+      corner_shape=Continuous,
+      corner_radii=corners,
+      blur_radius=4.0,
+    ),
+  )
+  scene.insert_quad(
+    @scene.Quad::new(
+      bounds,
+      background=Solid(bg),
+      corner_shape=Continuous,
+      corner_radii=corners,
+    ),
+  )
+  let mark = scene.mark()
+  scene.insert_backdrop_blur(
+    bounds,
+    30.0,
+    corner_radii=corners,
+    corner_shape=Continuous,
+    color_matrix=matrix,
+  )
+  let effect = scene.record_since(mark)
+  for i in 0..<2 {
+    if i == 1 {
+      scene.clear()
+      scene.replay(effect)
+      scene.insert_backdrop_blur(bounds, 3.0)
+    }
+    renderer.draw(scene, atlas, bg)
+    let actual = renderer.read_pixels()
+    let expected = render_offscreen(scene, atlas, bg, 257U, 129U)
+    for j in 0..<actual.length() {
+      if (actual[j].to_int() - expected[j].to_int()).abs() > 3 {
+        fail("frame=\{i} channel=\{j} native=\{actual[j]} wgpu=\{expected[j]}")
+      }
+    }
+    if i == 1 {
+      assert_eq(actual[0:4], b"\x64\x82\x96\xff"[:])
+      assert_true((actual[(64 * 257 + 128) * 4].to_int() - 50).abs() <= 1)
+    } else {
+      assert_true(actual[(110 * 257 + 128) * 4].to_int() < 90)
+    }
+  }
+}

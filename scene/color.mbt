@@ -42,3 +42,14 @@ pub fn rgba(hex : UInt32) -> Rgba {
 pub fn Rgba::opacity(self : Rgba, factor : Float) -> Rgba {
   { ..self, a: self.a * factor, }
 }
+
+///|
+/// 对非预乘 RGBA 施加的 4×5 矩阵。每行依次为 R、G、B、A 系数和偏移，
+/// 偏移以 255 为单位，与 Flutter ColorFilter.matrix 的第五列相同。
+#derive(Eq, Debug)
+pub(all) struct ColorMatrix {
+  r : (Float, Float, Float, Float, Float)
+  g : (Float, Float, Float, Float, Float)
+  b : (Float, Float, Float, Float, Float)
+  a : (Float, Float, Float, Float, Float)
+}

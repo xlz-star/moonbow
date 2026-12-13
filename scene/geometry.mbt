@@ -71,6 +71,14 @@ pub fn Bounds::dilate(self : Bounds, amount : Float) -> Bounds {
 }
 
 ///|
+/// Circular 为圆弧，Continuous 为与直边平滑衔接的圆角超椭圆。
+#derive(Eq, Debug)
+pub(all) enum CornerShape {
+  Circular
+  Continuous
+}
+
+///|
 /// 四个角的圆角半径。
 #derive(Eq, Debug)
 pub(all) struct Corners {
@@ -95,17 +103,21 @@ pub fn Corners::all(radius : Float) -> Corners {
 /// 半径（例如 9999）就得到正圆或胶囊。没有超出时返回自己。
 pub fn Corners::clamp_to(self : Corners, bounds : Bounds) -> Corners {
   let max = bounds.width.min(bounds.height).max(0.0) / 2.0
-  if self.top_left <= max &&
+  if self.top_left >= 0.0 &&
+    self.top_left <= max &&
+    self.top_right >= 0.0 &&
     self.top_right <= max &&
+    self.bottom_right >= 0.0 &&
     self.bottom_right <= max &&
+    self.bottom_left >= 0.0 &&
     self.bottom_left <= max {
     return self
   }
   {
-    top_left: self.top_left.min(max),
-    top_right: self.top_right.min(max),
-    bottom_right: self.bottom_right.min(max),
-    bottom_left: self.bottom_left.min(max),
+    top_left: self.top_left.max(0.0).min(max),
+    top_right: self.top_right.max(0.0).min(max),
+    bottom_right: self.bottom_right.max(0.0).min(max),
+    bottom_left: self.bottom_left.max(0.0).min(max),
   }
 }
 
@@ -130,14 +142,25 @@ pub fn Edges::all(width : Float) -> Edges {
 pub(all) struct ContentMask {
   bounds : Bounds
   corner_radii : Corners
+  /// 相交时每个角可能来自不同的遮罩。低四位从左上起按顺时针标记连续角。
+  continuous_corners : Int32
 }
 
 ///|
 pub fn ContentMask::new(
   bounds : Bounds,
   corner_radii~ : Corners = Corners::all(0.0),
+  corner_shape~ : CornerShape = Circular,
 ) -> ContentMask {
-  { bounds, corner_radii: corner_radii.clamp_to(bounds), }
+  {
+    bounds,
+    corner_radii: corner_radii.clamp_to(bounds),
+    continuous_corners: if corner_shape is Continuous {
+      15
+    } else {
+      0
+    },
+  }
 }
 
 ///|
@@ -145,6 +168,7 @@ pub fn ContentMask::new(
 pub let unmasked : ContentMask = {
   bounds: unbounded,
   corner_radii: Corners::all(0.0),
+  continuous_corners: 0,
 }
 
 ///|
@@ -155,15 +179,38 @@ pub fn ContentMask::intersect(
   self : ContentMask,
   other : ContentMask,
 ) -> ContentMask {
+  if physical_equal(self, unmasked) {
+    return other
+  }
+  if physical_equal(other, unmasked) {
+    return self
+  }
   let bounds = self.bounds.intersect(other.bounds)
   let a = self.bounds
   let b = other.bounds
   let ar = self.corner_radii
   let br = other.corner_radii
   let near = (u : Float, v : Float) => (u - v).abs() < 0.01
-  let corner = (a_hit : Bool, a_radius : Float, b_hit : Bool, b_radius : Float) => {
+  let mut continuous = 0
+  let corner = (
+    bit : Int32,
+    a_hit : Bool,
+    a_radius : Float,
+    b_hit : Bool,
+    b_radius : Float,
+  ) => {
     let from_a : Float = if a_hit { a_radius } else { 0.0 }
     let from_b : Float = if b_hit { b_radius } else { 0.0 }
+    if (
+        from_a >= from_b && from_a > 0.0 && (self.continuous_corners & bit) != 0
+      ) ||
+      (
+        from_b >= from_a &&
+        from_b > 0.0 &&
+        (other.continuous_corners & bit) != 0
+      ) {
+      continuous = continuous | bit
+    }
     from_a.max(from_b)
   }
   let left = bounds.x
@@ -172,31 +219,39 @@ pub fn ContentMask::intersect(
   let bottom = bounds.bottom()
   let radii : Corners = {
     top_left: corner(
+      1,
       near(a.x, left) && near(a.y, top),
       ar.top_left,
       near(b.x, left) && near(b.y, top),
       br.top_left,
     ),
     top_right: corner(
+      2,
       near(a.right(), right) && near(a.y, top),
       ar.top_right,
       near(b.right(), right) && near(b.y, top),
       br.top_right,
     ),
     bottom_right: corner(
+      4,
       near(a.right(), right) && near(a.bottom(), bottom),
       ar.bottom_right,
       near(b.right(), right) && near(b.bottom(), bottom),
       br.bottom_right,
     ),
     bottom_left: corner(
+      8,
       near(a.x, left) && near(a.bottom(), bottom),
       ar.bottom_left,
       near(b.x, left) && near(b.bottom(), bottom),
       br.bottom_left,
     ),
   }
-  { bounds, corner_radii: radii.clamp_to(bounds), }
+  {
+    bounds,
+    corner_radii: radii.clamp_to(bounds),
+    continuous_corners: continuous,
+  }
 }
 
 ///|
@@ -205,6 +260,7 @@ pub fn ContentMask::scale(self : ContentMask, factor : Float) -> ContentMask {
   let b = self.bounds
   let c = self.corner_radii
   {
+    continuous_corners: self.continuous_corners,
     bounds: {
       x: b.x * factor,
       y: b.y * factor,
@@ -358,12 +414,13 @@ pub fn Transform::map_bounds(self : Transform, bounds : Bounds) -> Bounds {
 pub fn Transform::map_mask(self : Transform, mask : ContentMask) -> ContentMask {
   let bounds = self.map_bounds(mask.bounds)
   if !self.is_axis_aligned() {
-    return { bounds, corner_radii: Corners::all(0.0), }
+    return ContentMask::new(bounds)
   }
   let factor = self.a.abs().min(self.d.abs())
   let c = mask.corner_radii
   {
     bounds,
+    continuous_corners: mask.continuous_corners,
     corner_radii: {
       top_left: c.top_left * factor,
       top_right: c.top_right * factor,

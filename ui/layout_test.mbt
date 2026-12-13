@@ -296,6 +296,42 @@ test "背景模糊使用设备像素，交互与普通元素都先画阴影再�
 }
 
 ///|
+test "连续圆角弹窗的前景裁剪按边框收缩，颜色矩阵不随屏幕倍率缩放" {
+  let matrix : @scene.ColorMatrix = {
+    r: (1.39, -0.56, -0.11, 0.0, 0.30),
+    g: (-0.32, 1.14, -0.11, 0.0, 0.30),
+    b: (-0.32, -0.56, 1.59, 0.0, 0.30),
+    a: (0.0, 0.0, 0.0, 1.0, 0.0),
+  }
+  let scene = draw(
+    @ui.div()
+    .size(80.0)
+    .rounded(13.0, shape=Continuous)
+    .shadow(color(1), blur=4.0)
+    .backdrop_blur(30.0, color_matrix=matrix)
+    .border(1.0)
+    .bg(color(2))
+    .overflow_hidden()
+    .child(@ui.div().size(90.0).bg(color(3))),
+    scale=3.0,
+  ).scene()
+  let blur = scene.backdrops()[0]
+  assert_eq(blur.color_matrix, Some(matrix))
+  assert_eq(blur.sigma, 90.0)
+  assert_eq(blur.corner_shape, Continuous)
+  assert_eq(scene.shadows()[0].corner_shape, Continuous)
+  assert_eq(scene.quads()[0].corner_shape, Continuous)
+  assert_eq(
+    scene.quads()[1].content_mask,
+    @scene.ContentMask::new(
+      @scene.Bounds::new(3.0, 3.0, 234.0, 234.0),
+      corner_radii=@scene.Corners::all(36.0),
+      corner_shape=Continuous,
+    ),
+  )
+}
+
+///|
 test "overflow_hidden：子元素的裁剪区域是父元素边框以内" {
   let window = draw(
     @ui.div()
@@ -652,10 +688,13 @@ test "圆角容器 overflow_hidden：子元素的遮罩带圆角，半径按边�
     .overflow_hidden()
     .child(@ui.div().w(300.0).h(10.0).bg(color(1))),
   )
-  assert_eq(quad_of(window, color(1)).content_mask, {
-    bounds: { x: 2.0, y: 2.0, width: 96.0, height: 46.0, },
-    corner_radii: @scene.Corners::all(8.0),
-  })
+  assert_eq(
+    quad_of(window, color(1)).content_mask,
+    @scene.ContentMask::new(
+      @scene.Bounds::new(2.0, 2.0, 96.0, 46.0),
+      corner_radii=@scene.Corners::all(8.0),
+    ),
+  )
 }
 
 ///|

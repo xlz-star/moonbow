@@ -373,7 +373,7 @@ pub(all) enum Display {
 type Div
 pub fn Div::absolute(Self) -> Self
 pub fn Div::active(Self, (StyleRefinement) -> StyleRefinement) -> Self
-pub fn Div::backdrop_blur(Self, Float) -> Self
+pub fn Div::backdrop_blur(Self, Float, color_matrix? : @scene.ColorMatrix) -> Self
 pub fn[B : @scene.IntoBackground] Div::bg(Self, B) -> Self
 pub fn Div::border(Self, Float) -> Self
 pub fn Div::border_b(Self, Float) -> Self
@@ -389,7 +389,7 @@ pub fn[T] Div::can_drop(Self, DragType[T], (T, Window, App) -> Bool) -> Self
 pub fn Div::capture_action(Self, Action, (Window, App) -> Unit) -> Self
 pub fn[E : IntoElement] Div::child(Self, E) -> Self
 pub fn[E : IntoElement] Div::children(Self, Array[E]) -> Self
-pub fn Div::corner_radii(Self, @scene.Corners) -> Self
+pub fn Div::corner_radii(Self, @scene.Corners, shape? : @scene.CornerShape) -> Self
 pub fn Div::cursor(Self, CursorStyle) -> Self
 pub fn Div::cursor_pointer(Self) -> Self
 pub fn[T] Div::drag_over(Self, DragType[T], (StyleRefinement, T, Window, App) -> StyleRefinement) -> Self
@@ -496,7 +496,7 @@ pub fn Div::py(Self, Float) -> Self
 pub fn Div::right(Self, Float) -> Self
 pub fn Div::right_relative(Self, Float) -> Self
 pub fn Div::rotate(Self, Float) -> Self
-pub fn Div::rounded(Self, Float) -> Self
+pub fn Div::rounded(Self, Float, shape? : @scene.CornerShape) -> Self
 pub fn Div::rounded_e(Self, Float, App) -> Self
 pub fn Div::rounded_l(Self, Float) -> Self
 pub fn Div::rounded_r(Self, Float) -> Self
@@ -658,7 +658,7 @@ pub fn Img::h(Self, Float) -> Self
 pub fn Img::into_any(Self) -> AnyElement
 pub fn[E : IntoElement] Img::loading(Self, E) -> Self
 pub fn Img::object_fit(Self, ObjectFit) -> Self
-pub fn Img::rounded(Self, Float) -> Self
+pub fn Img::rounded(Self, Float, shape? : @scene.CornerShape) -> Self
 pub fn Img::shrink_to_fit(Self) -> Self
 pub fn Img::size(Self, Float) -> Self
 pub fn Img::w(Self, Float) -> Self
@@ -1190,8 +1190,10 @@ pub(all) struct Style {
   mut border_color : @scene.Rgba
   mut background : @scene.Background?
   mut corner_radii : @scene.Corners
+  mut corner_shape : @scene.CornerShape
   mut box_shadows : Array[BoxShadow]
   mut backdrop_blur : Float
+  mut backdrop_color_matrix : @scene.ColorMatrix?
   mut opacity : Float
   mut transform : @scene.Transform
   mut overflow_x : Overflow
@@ -1405,11 +1407,11 @@ pub fn Window::on_focus_lost(Self, (Self, App) -> Unit) -> Subscription
 pub fn Window::on_focus_out(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_invalidate(Self, () -> Unit) -> Unit
 pub fn Window::on_mouse_event(Self, (MouseEvent, DispatchPhase, Self, App) -> Unit) -> Unit
-pub fn Window::paint_backdrop_blur(Self, @scene.Bounds, Float, corner_radii? : @scene.Corners) -> Unit
+pub fn Window::paint_backdrop_blur(Self, @scene.Bounds, Float, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape, color_matrix? : @scene.ColorMatrix) -> Unit
 pub fn Window::paint_image(Self, ImageSource, @scene.Bounds) -> Unit
 pub fn[B : @scene.IntoBackground] Window::paint_path(Self, @vector.Path, Float, Float, B, style? : @vector.PathStyle) -> Unit
-pub fn[B : @scene.IntoBackground] Window::paint_quad(Self, @scene.Bounds, background~ : B, border_color? : @scene.Rgba, border_widths? : @scene.Edges, corner_radii? : @scene.Corners) -> Unit
-pub fn Window::paint_shadow(Self, @scene.Bounds, @scene.Corners, BoxShadow) -> Unit
+pub fn[B : @scene.IntoBackground] Window::paint_quad(Self, @scene.Bounds, background~ : B, border_color? : @scene.Rgba, border_widths? : @scene.Edges, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape) -> Unit
+pub fn Window::paint_shadow(Self, @scene.Bounds, @scene.Corners, BoxShadow, corner_shape? : @scene.CornerShape) -> Unit
 pub fn Window::paint_svg(Self, String, @scene.Bounds, @scene.Rgba) -> Unit
 pub fn Window::paint_text(Self, @text.TextLayout, Float, Float, @scene.Rgba, run_colors? : Array[@scene.Rgba], align? : @text.TextAlign, box_width? : Float) -> Unit
 pub fn Window::paint_underline(Self, Float, Float, Float, @scene.Rgba, thickness? : Float, wavy? : Bool) -> Unit
@@ -1444,7 +1446,7 @@ pub fn[T : Animatable] Window::transition_with_status(Self, String, T, Transitio
 pub fn Window::use_focus_handle(Self, String) -> FocusHandle
 pub fn[T] Window::use_keyed_state(Self, KeyedState[T], String, () -> T) -> T
 pub fn Window::viewport_size(Self) -> (Float, Float)
-pub fn Window::with_content_mask(Self, @scene.Bounds, () -> Unit, corner_radii? : @scene.Corners) -> Unit
+pub fn Window::with_content_mask(Self, @scene.Bounds, () -> Unit, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape) -> Unit
 pub fn[T] Window::with_element_id(Self, String?, () -> T) -> T
 pub fn Window::with_opacity(Self, Float, () -> Unit) -> Unit
 pub fn Window::with_text_style(Self, TextRefinement, () -> Unit) -> Unit

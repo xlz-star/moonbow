@@ -416,6 +416,7 @@ fn Div::clip_mask(self : Div, bounds : @scene.Bounds) -> @scene.ContentMask? {
         bounds.width - b.left - b.right,
         bounds.height - b.top - b.bottom,
       ),
+      corner_shape=style.corner_shape,
       corner_radii={
         top_left: (r.top_left - b.top.max(b.left)).max(0.0),
         top_right: (r.top_right - b.top.max(b.right)).max(0.0),
@@ -628,11 +629,9 @@ fn Div::prepaint_clipped(
   match self.clip_mask(bounds) {
     None => self.prepaint_content(bounds, offset_x, offset_y, window)
     Some(mask) =>
-      window.with_content_mask(
-        mask.bounds,
-        () => self.prepaint_content(bounds, offset_x, offset_y, window),
-        corner_radii=mask.corner_radii,
-      )
+      window.with_mask(mask, () => {
+        self.prepaint_content(bounds, offset_x, offset_y, window)
+      })
   }
 }
 
@@ -818,13 +817,20 @@ fn Style::paint_surface(
   border_color : @scene.Rgba,
 ) -> Unit {
   for shadow in self.box_shadows {
-    window.paint_shadow(bounds, self.corner_radii, shadow)
+    window.paint_shadow(
+      bounds,
+      self.corner_radii,
+      shadow,
+      corner_shape=self.corner_shape,
+    )
   }
-  if self.backdrop_blur > 0.0 {
+  if self.backdrop_blur > 0.0 || self.backdrop_color_matrix is Some(_) {
     window.paint_backdrop_blur(
       bounds,
       self.backdrop_blur,
       corner_radii=self.corner_radii,
+      corner_shape=self.corner_shape,
+      color_matrix?=self.backdrop_color_matrix,
     )
   }
   let widths = self.border_widths
@@ -839,6 +845,7 @@ fn Style::paint_surface(
       border_color~,
       border_widths=widths,
       corner_radii=self.corner_radii,
+      corner_shape=self.corner_shape,
     )
   }
 }
@@ -853,11 +860,7 @@ fn Div::paint_children(
   match clip {
     None => self.paint_children_styled(window)
     Some(mask) =>
-      window.with_content_mask(
-        mask.bounds,
-        () => self.paint_children_styled(window),
-        corner_radii=mask.corner_radii,
-      )
+      window.with_mask(mask, () => self.paint_children_styled(window))
   }
 }
 

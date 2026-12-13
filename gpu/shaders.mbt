@@ -118,6 +118,7 @@ let shaders_wgsl : String =
   #|  limits: vec4<f32>,
   #|  // x 是缩小后的 sigma，y 是合成不透明度（负值表示中间步骤或呈现）
   #|  // z 为 1 时把完整帧逐像素呈现到同尺寸的目标
+  #|  // w 为 1 时逐像素变换，为 2 时先变换再对 2×2 像素取均值
   #|  params: vec4<f32>,
   #|  bounds: vec4<f32>,
   #|  corner_radii: vec4<f32>,
@@ -127,6 +128,11 @@ let shaders_wgsl : String =
   #|  translation: vec4<f32>,
   #|  clip: vec4<f32>,
   #|  clip_radii: vec4<f32>,
+  #|  color_r: vec4<f32>,
+  #|  color_g: vec4<f32>,
+  #|  color_b: vec4<f32>,
+  #|  color_a: vec4<f32>,
+  #|  bias: vec4<f32>,
   #|}
   #|
   #|@group(0) @binding(1) var<storage, read> b_quads: array<Quad>;
@@ -173,10 +179,87 @@ let shaders_wgsl : String =
   #|  return select(radii.y, radii.z, center_to_point.y >= 0.0);
   #|}
   #|
+  #|// 连续圆角。拟合参数来自 Flutter Impeller 的 round_superellipse_param.cc，
+  #|// Copyright 2013 The Flutter Authors. All rights reserved. 见 gpu/LICENSE.flutter。
+  #|// 每条边按相邻半径分段。a 为该角沿边的长度，返回超椭圆指数和接点离角的距离。
+  #|const RSE_FIT = array<vec2<f32>, 11>(
+  #|  vec2<f32>(2.0, 1.13276676), vec2<f32>(2.18349805, 1.20311921),
+  #|  vec2<f32>(2.33888662, 1.28698796), vec2<f32>(2.48660575, 1.36351941),
+  #|  vec2<f32>(2.62226596, 1.44717976), vec2<f32>(2.75148990, 1.53385819),
+  #|  vec2<f32>(3.36298265, 1.98288283), vec2<f32>(4.08649929, 2.23811846),
+  #|  vec2<f32>(4.85481134, 2.47563463), vec2<f32>(5.62945551, 2.72948597),
+  #|  vec2<f32>(6.43023796, 2.98020421));
+  #|const RSE_GAP: f32 = 0.29289321881;
+  #|
+  #|fn octant_fit(a: f32, radius: f32) -> vec2<f32> {
+  #|  let ratio = max(2.0, 2.0 * a / radius);
+  #|  var fit: vec2<f32>;
+  #|  if (ratio >= 5.0) {
+  #|    fit = RSE_FIT[10] + (ratio - 5.0) * vec2<f32>(1.559599389, 0.522807185);
+  #|  } else {
+  #|    let step = select((ratio - 2.0) * 10.0, 2.0 * ratio, ratio >= 2.5);
+  #|    let i = min(u32(step), 9u);
+  #|    fit = mix(RSE_FIT[i], RSE_FIT[i + 1u], step - f32(i));
+  #|  }
+  #|  return vec2<f32>(fit.x, a / fit.y);
+  #|}
+  #|
+  #|// 以角为原点，坐标沿边向内。超椭圆 x^n + y^n = a^n 在交换两轴后不变。
+  #|fn super_inset(u: f32, a: f32, n: f32) -> f32 {
+  #|  let base = saturate(1.0 - u / a);
+  #|  return a * (1.0 - pow(max(0.0, 1.0 - pow(base, n)), 1.0 / n));
+  #|}
+  #|
+  #|// 用接点切线确定弧半径，再用接点和对角线上的中点求圆心。w 为接点法向距离。
+  #|fn octant_arc(a: f32, radius: f32, fit: vec2<f32>) -> vec4<f32> {
+  #|  let u = fit.y;
+  #|  let v = super_inset(u, a, fit.x);
+  #|  let slope = pow((a - u) / (a - v), fit.x - 1.0);
+  #|  let mid = radius * RSE_GAP;
+  #|  let r = ((u - slope * v) / (1.0 - slope) - mid) * 1.41421356;
+  #|  let chord = vec2<f32>(u - mid, mid - v);
+  #|  let factor = sqrt(max(0.0, r * r / dot(chord, chord) - 0.25));
+  #|  let center = 0.5 * (vec2<f32>(u, v) + vec2<f32>(mid)) + chord.yx * factor;
+  #|  return vec4<f32>(center, r, v);
+  #|}
+  #|
+  #|fn continuous_distance(p: vec2<f32>, half_size: vec2<f32>, radii: vec4<f32>) -> f32 {
+  #|  let gap = half_size - abs(p);
+  #|  let horizontal = gap.y <= gap.x;
+  #|  let vertical_pair = select(radii.xw, radii.yz, p.x >= 0.0);
+  #|  let horizontal_pair = select(radii.xy, radii.wz, p.y >= 0.0);
+  #|  let pair = select(vertical_pair, horizontal_pair, horizontal);
+  #|  let half_edge = select(half_size.y, half_size.x, horizontal);
+  #|  let coord = select(p.y, p.x, horizontal);
+  #|  let v = min(gap.x, gap.y);
+  #|  let sum = abs(pair.x) + abs(pair.y);
+  #|  if (sum == 0.0) { return -v; }
+  #|  let split = 2.0 * half_edge * abs(pair.x) / sum;
+  #|  let first = coord + half_edge <= split;
+  #|  let u = select(half_edge - coord, half_edge + coord, first);
+  #|  let radius = select(pair.y, pair.x, first);
+  #|  if (radius >= 0.0) {
+  #|    if (u >= radius) { return -v; }
+  #|    return length(vec2<f32>(radius - u, radius - v)) - radius;
+  #|  }
+  #|  let a = select(2.0 * half_edge - split, split, first);
+  #|  let fit = octant_fit(a, -radius);
+  #|  if (u >= fit.y) {
+  #|    let inset = super_inset(u, a, fit.x);
+  #|    let slope = pow(max(0.0, a - u) / (a - inset), fit.x - 1.0);
+  #|    return (inset - v) * inverseSqrt(1.0 + slope * slope);
+  #|  }
+  #|  let arc = octant_arc(a, -radius, fit);
+  #|  return length(vec2<f32>(u, v) - arc.xy) - arc.z;
+  #|}
+  #|
   #|// 圆角矩形的有符号距离（内部为负）；bounds 为 (x, y, width, height)。
   #|fn rounded_rect_sdf(point: vec2<f32>, bounds: vec4<f32>, radii: vec4<f32>) -> f32 {
   #|  let half_size = bounds.zw * 0.5;
   #|  let center_to_point = point - (bounds.xy + half_size);
+  #|  if (any(radii < vec4<f32>(0.0))) {
+  #|    return continuous_distance(center_to_point, half_size, radii);
+  #|  }
   #|  let corner_radius = pick_corner_radius(center_to_point, radii);
   #|  let rounded_edge_to_point = abs(center_to_point) - half_size + corner_radius;
   #|  return length(max(vec2<f32>(0.0), rounded_edge_to_point))
@@ -355,7 +438,7 @@ let shaders_wgsl : String =
   #|  let unit = unit_vertex(vertex_id);
   #|  let quad = b_quads[instance_id];
   #|  // 圆角和边框的覆盖率在几何边界外还有半像素。普通直角填充保留像素中心规则。
-  #|  let has_edge = any(quad.corner_radii > vec4<f32>(0.0)) || any(quad.border_widths > vec4<f32>(0.0));
+  #|  let has_edge = any(quad.corner_radii != vec4<f32>(0.0)) || any(quad.border_widths > vec4<f32>(0.0));
   #|  let margin = max(edge_margin(quad.transform, quad.translation), select(0.0, 0.5, has_edge));
   #|  let bounds = vec4<f32>(quad.bounds.xy - vec2<f32>(margin), quad.bounds.zw + vec2<f32>(2.0 * margin));
   #|  let local = bounds.xy + unit * bounds.zw;
@@ -405,7 +488,7 @@ let shaders_wgsl : String =
   #|    if (inner_size.x > 0.0 && inner_size.y > 0.0) {
   #|      let inner_bounds = vec4<f32>(quad.bounds.xy + vec2<f32>(widths.w, widths.x), inner_size);
   #|      let r = quad.corner_radii;
-  #|      let inner_radii = max(vec4<f32>(0.0), r - vec4<f32>(
+  #|      let inner_radii = sign(r) * max(vec4<f32>(0.0), abs(r) - vec4<f32>(
   #|        max(widths.x, widths.w),
   #|        max(widths.x, widths.y),
   #|        max(widths.z, widths.y),
@@ -414,8 +497,13 @@ let shaders_wgsl : String =
   #|      let inner_distance = rounded_rect_sdf(point, inner_bounds, inner_radii);
   #|      border_coverage = saturate(0.5 + inner_distance * aa);
   #|    }
-  #|    // 边框叠在背景上，在内边界处按半像素抗锯齿过渡回背景。
-  #|    color = mix(background, over(background, quad.border_color), border_coverage);
+  #|    if (any(quad.corner_radii < vec4<f32>(0.0))) {
+  #|      // 连续角只让覆盖率作用于边框的 alpha，避免透明底上的内缘被重复衰减。
+  #|      color = over(background, vec4<f32>(quad.border_color.rgb, quad.border_color.a * border_coverage));
+  #|    } else {
+  #|      // 保持既有圆弧和直角边框的像素输出。
+  #|      color = mix(background, over(background, quad.border_color), border_coverage);
+  #|    }
   #|  }
   #|  return color * vec4<f32>(1.0, 1.0, 1.0, saturate(0.5 - distance * aa) * mask);
   #|}
@@ -444,10 +532,37 @@ let shaders_wgsl : String =
   #|  return radius - sqrt(max(0.0, radius * radius - delta * delta));
   #|}
   #|
+  #|// 阴影沿 x 积分需要边界的横坐标。接近顶边时反解水平段，否则使用垂直段。
+  #|fn continuous_inset(y: f32, half_size: vec2<f32>, side: vec2<f32>, across: vec2<f32>) -> f32 {
+  #|  let sum = side.x + side.y;
+  #|  if (sum == 0.0) { return 0.0; }
+  #|  let top = y + half_size.y <= 2.0 * half_size.y * side.x / sum;
+  #|  let r = select(side.y, side.x, top);
+  #|  if (r == 0.0) { return 0.0; }
+  #|  let d = select(half_size.y - y, half_size.y + y, top);
+  #|  let inverse = d < r * RSE_GAP;
+  #|  var a = 2.0 * half_size.y * r / sum;
+  #|  if (inverse) { a = 2.0 * half_size.x * r / (r + select(across.y, across.x, top)); }
+  #|  let fit = octant_fit(a, r);
+  #|  if (d >= fit.y) { return super_inset(d, a, fit.x); }
+  #|  let arc = octant_arc(a, r, fit);
+  #|  if (inverse && d <= arc.w) { return super_inset(d, a, fit.x); }
+  #|  let center = select(arc.xy, arc.yx, inverse);
+  #|  let delta = center.x - d;
+  #|  return center.y - sqrt(max(0.0, arc.z * arc.z - delta * delta));
+  #|}
+  #|
   #|fn blur_along_x(x: f32, y: f32, k: f32, radii: vec4<f32>, half_size: vec2<f32>) -> f32 {
-  #|  let corners = select(radii.xy, radii.wz, y >= 0.0);
-  #|  let left = inset_at_y(y, half_size.y, corners.x) - half_size.x;
-  #|  let right = half_size.x - inset_at_y(y, half_size.y, corners.y);
+  #|  var left: f32;
+  #|  var right: f32;
+  #|  if (any(radii < vec4<f32>(0.0))) {
+  #|    left = continuous_inset(y, half_size, -radii.xw, -radii.yz) - half_size.x;
+  #|    right = half_size.x - continuous_inset(y, half_size, -radii.yz, -radii.xw);
+  #|  } else {
+  #|    let corners = select(radii.xy, radii.wz, y >= 0.0);
+  #|    left = inset_at_y(y, half_size.y, corners.x) - half_size.x;
+  #|    right = half_size.x - inset_at_y(y, half_size.y, corners.y);
+  #|  }
   #|  let integral = erf((vec2<f32>(left, right) - vec2<f32>(x)) * k);
   #|  return 0.5 * (integral.y - integral.x);
   #|}
@@ -494,7 +609,7 @@ let shaders_wgsl : String =
   #|  let start = clamp(-3.0 * sigma, low, high);
   #|  let end = clamp(3.0 * sigma, low, high);
   #|  let r = shadow.corner_radii;
-  #|  let straight = center_to_point.y - end >= max(r.x, r.y) - half_size.y
+  #|  let straight = all(r >= vec4<f32>(0.0)) && center_to_point.y - end >= max(r.x, r.y) - half_size.y
   #|              && center_to_point.y - start <= half_size.y - max(r.z, r.w);
   #|  let n = select(8, 1, straight);
   #|  let step = (end - start) / f32(n);
@@ -723,6 +838,18 @@ let shaders_wgsl : String =
   #|  return textureSampleLevel(t_atlas, s_image, uv, 0.0);
   #|}
   #|
+  #|// 矩阵作用于非预乘 sRGB。逐个源像素截断，再预乘后参与降采样和高斯卷积。
+  #|fn filtered_texel(pos: vec2<i32>, b: Backdrop) -> vec4<f32> {
+  #|  let size = vec2<i32>(b.limits.xy);
+  #|  var p = clamp(pos, vec2<i32>(0), size - vec2<i32>(1));
+  #|  if (FLIP_BACKDROP) { p.y = size.y - 1 - p.y; }
+  #|  let pixel = textureLoad(t_atlas, p, 0);
+  #|  let c = vec4<f32>(pixel.rgb / max(pixel.a, 1.0e-7), pixel.a);
+  #|  let result = saturate(vec4<f32>(dot(b.color_r, c), dot(b.color_g, c),
+  #|                                  dot(b.color_b, c), dot(b.color_a, c)) + b.bias);
+  #|  return vec4<f32>(result.rgb * result.a, result.a);
+  #|}
+  #|
   #|@fragment
   #|fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
   #|  let b = b_backdrops[input.id];
@@ -732,6 +859,17 @@ let shaders_wgsl : String =
   #|    let pixel = vec2<i32>(i32(input.position.x), i32(input.position.y));
   #|    let frame = textureLoad(t_atlas, pixel, 0);
   #|    return vec4<f32>(frame.rgb / max(frame.a, 1.0e-7), frame.a);
+  #|  }
+  #|  if (b.params.w > 0.0) {
+  #|    let shrink = b.params.w > 1.0;
+  #|    let p = vec2<i32>(floor(input.texel - vec2<f32>(select(0.0, 0.5, shrink))));
+  #|    var c = filtered_texel(p, b);
+  #|    if (shrink) {
+  #|      c = 0.25 * (c + filtered_texel(p + vec2<i32>(1, 0), b)
+  #|                    + filtered_texel(p + vec2<i32>(0, 1), b)
+  #|                    + filtered_texel(p + vec2<i32>(1, 1), b));
+  #|    }
+  #|    return vec4<f32>(c.rgb / max(c.a, 1.0e-7), c.a);
   #|  }
   #|  var alpha = 1.0;
   #|  if (b.params.y >= 0.0) {

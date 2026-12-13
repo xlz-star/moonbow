@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub const BACKDROP_STRIDE : Int32 = 176
+pub const BACKDROP_STRIDE : Int32 = 256
 
 pub const IMAGE_STRIDE : Int32 = 128
 

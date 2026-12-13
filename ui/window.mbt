@@ -631,10 +631,18 @@ pub fn Window::with_content_mask(
   mask : @scene.Bounds,
   f : () -> Unit,
   corner_radii~ : @scene.Corners = @scene.Corners::all(0.0),
+  corner_shape~ : @scene.CornerShape = Circular,
 ) -> Unit {
-  self.content_masks.push(
-    self.content_mask().intersect(@scene.ContentMask::new(mask, corner_radii~)),
-  )
+  self.with_mask(@scene.ContentMask::new(mask, corner_radii~, corner_shape~), f)
+}
+
+///|
+fn Window::with_mask(
+  self : Window,
+  mask : @scene.ContentMask,
+  f : () -> Unit,
+) -> Unit {
+  self.content_masks.push(self.content_mask().intersect(mask))
   f()
   self.content_masks.pop() |> ignore
 }
@@ -759,6 +767,7 @@ pub fn[B : @scene.IntoBackground] Window::paint_quad(
   border_color~ : @scene.Rgba = @scene.transparent,
   border_widths~ : @scene.Edges = @scene.Edges::all(0.0),
   corner_radii~ : @scene.Corners = @scene.Corners::all(0.0),
+  corner_shape~ : @scene.CornerShape = Circular,
 ) -> Unit {
   let s = self.scale
   self.scene.insert_quad(
@@ -768,6 +777,7 @@ pub fn[B : @scene.IntoBackground] Window::paint_quad(
       background=background.into_background(),
       border_color~,
       corner_radii=self.device_corners(corner_radii),
+      corner_shape~,
       border_widths={
         top: border_widths.top * s,
         right: border_widths.right * s,
@@ -779,18 +789,22 @@ pub fn[B : @scene.IntoBackground] Window::paint_quad(
 }
 
 ///|
-/// 对当前背景做高斯模糊。区域、圆角和 sigma 都使用逻辑像素。
+/// 先对当前背景应用可选颜色矩阵，再做高斯模糊。区域、圆角和 sigma 都使用逻辑像素。
 pub fn Window::paint_backdrop_blur(
   self : Window,
   bounds : @scene.Bounds,
   sigma : Float,
   corner_radii~ : @scene.Corners = @scene.Corners::all(0.0),
+  corner_shape~ : @scene.CornerShape = Circular,
+  color_matrix? : @scene.ColorMatrix,
 ) -> Unit {
   self.scene.insert_backdrop_blur(
     self.device(bounds),
     sigma * self.scale,
     content_mask=self.device_mask(),
     corner_radii=self.device_corners(corner_radii),
+    corner_shape~,
+    color_matrix?,
   )
 }
 
@@ -801,6 +815,7 @@ pub fn Window::paint_shadow(
   bounds : @scene.Bounds,
   corner_radii : @scene.Corners,
   shadow : BoxShadow,
+  corner_shape~ : @scene.CornerShape = Circular,
 ) -> Unit {
   let shadow_bounds = @scene.Bounds::new(
     bounds.x + shadow.offset_x,
@@ -813,6 +828,7 @@ pub fn Window::paint_shadow(
       self.device(shadow_bounds),
       shadow.color,
       corner_radii=self.device_corners(corner_radii),
+      corner_shape~,
       content_mask=self.device_mask(),
       blur_radius=shadow.blur * self.scale,
     ),

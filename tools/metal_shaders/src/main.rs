@@ -102,7 +102,7 @@ fn gles(wgsl: &str) -> Result<String, Box<dyn std::error::Error>> {
         ..Default::default()
     };
     // ES 3.1 不保证顶点和片元阶段支持 SSBO。把只读实例数组改成定长 UBO，
-    // 每块 64 个实例，最大 64 × 208 字节，小于 ES 保证的 16 KiB；块首按 256 字节对齐。
+    // 每块 64 个实例，含颜色矩阵的背景滤镜正好占 ES 保证的 16 KiB；块首按 256 字节对齐。
     const INSTANCES: u32 = 64;
     let mut header = String::from(HEADER);
     writeln!(header, "enum {{ gpui_instances_per_block = {INSTANCES} }};")?;

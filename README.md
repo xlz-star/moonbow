@@ -682,6 +682,8 @@ fn member_card(
 - **边框颜色默认透明。** 只写 `border(1.0)` 什么也画不出来，要同时写 `border_color`。
 - **背景模糊需要透出底色。** 例如 `@ui.div().rounded(30.0).backdrop_blur(22.0).bg(@scene.rgba(0xffffffb3U))`。模糊从当前帧已画出的内容取样，结果只写入圆角和祖先裁剪的交集，之后再画填充、边框和子元素。若还要裁剪子元素，加上 `overflow_hidden()`。
 - `backdrop_blur(sigma)` 和 `shadow(..., blur=sigma)` 都使用逻辑像素表示的高斯标准差。前者传非正值时关闭。迁移 Flutter 的 `ImageFilter.blur` 可直接使用 sigma，`BoxShadow.blurRadius` 的正值需先换算成 `radius * 0.57735 + 0.5`。
+- `rounded(13.0, shape=Continuous)` 和 `corner_radii(radii, shape=Continuous)` 选用连续圆角。背景、阴影、边框及 `overflow_hidden()` 的子元素裁剪使用同一轮廓。省略 `shape` 时沿用圆弧。
+- `backdrop_blur(30.0, color_matrix=matrix)` 先变换背景颜色，再模糊。传 `0.0` 可只变换颜色。`@scene.ColorMatrix` 的 `r`、`g`、`b`、`a` 四行各为五元组，依次填写非预乘 RGBA 系数和偏移。与 Flutter `ColorFilter.matrix` 一样，偏移 `255.0` 表示增加一个完整通道值。
 - **flex 子项的最小尺寸默认是内容的尺寸。** 想让中间一列能缩窄、让文字截短，或者让一个子项在内部滚动，要给它加 `min_w(0.0)` 或 `min_h(0.0)`。
 - **文字在 flex 行里不会自己变窄。** 文字只在宽度已知或确定时折行，它的最小内容宽度就是排成一行的完整宽度。直接放在 `flex_row()` 里的文字、或者装着文字的容器，放不下时会伸到外面。想让它折行，给装它的容器加 `min_w(0.0)`（外层的 flex 子项也要能缩窄）。想截短成省略号用 `truncate()`，它带裁剪，所以能缩窄。纵向容器里的文字会被拉伸到容器宽度，照常按容器宽度折行。
 - **块级容器里的子元素会占满整行。** 按钮想按内容定宽时，把它放进 `flex_row()` 的容器里。
@@ -1296,7 +1298,7 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 
 **画布**：`@ui.canvas` 在布局给定的 `bounds` 里自己画，可以用 `window` 上的这些方法：
 
-- `paint_quad`（矩形，可带边框和圆角）、`paint_shadow`、`paint_backdrop_blur(bounds, sigma, corner_radii=...)`；
+- `paint_quad`、`paint_shadow`、`paint_backdrop_blur(bounds, sigma, corner_radii=..., color_matrix=...)` 和 `with_content_mask` 都支持 `corner_shape=Continuous`。
 - `paint_path`（填充或描边；填充色可以是纯色或渐变，渐变相对路径的包围盒）、`paint_svg`、`paint_image`；
 - `paint_text`、`paint_underline`（可以画波浪线）；
 - `with_content_mask`（裁剪）、`with_opacity`（不透明度）。

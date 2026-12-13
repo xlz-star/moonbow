@@ -287,8 +287,13 @@ pub fn Img::flex_none(self : Img) -> Img {
 
 ///|
 /// 圆角：图片（包括 `Cover` 超出元素的部分）裁剪到元素的圆角矩形以内。
-pub fn Img::rounded(self : Img, radius : Float) -> Img {
+pub fn Img::rounded(
+  self : Img,
+  radius : Float,
+  shape~ : @scene.CornerShape = Circular,
+) -> Img {
   self.style.corner_radii = @scene.Corners::all(radius)
+  self.style.corner_shape = shape
   self
 }
 
@@ -382,5 +387,6 @@ pub impl Element for Img with fn paint(self, bounds, window) {
     bounds,
     () => window.paint_image(self.source, self.fit.fit(bounds, width, height)),
     corner_radii=self.style.corner_radii,
+    corner_shape=self.style.corner_shape,
   )
 }

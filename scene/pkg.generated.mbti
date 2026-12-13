@@ -60,6 +60,8 @@ pub(all) struct AtlasTile {
 pub(all) struct BackdropBlur {
   bounds : Bounds
   corner_radii : Corners
+  corner_shape : CornerShape
+  color_matrix : ColorMatrix?
   content_mask : ContentMask
   sigma : Float
   opacity : Float
@@ -93,6 +95,14 @@ pub fn Bounds::new(Float, Float, Float, Float) -> Self
 pub fn Bounds::right(Self) -> Float
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ColorMatrix {
+  r : (Float, Float, Float, Float, Float)
+  g : (Float, Float, Float, Float, Float)
+  b : (Float, Float, Float, Float, Float)
+  a : (Float, Float, Float, Float, Float)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ColorSpace {
   Srgb
   Oklab
@@ -102,10 +112,17 @@ pub(all) enum ColorSpace {
 pub(all) struct ContentMask {
   bounds : Bounds
   corner_radii : Corners
+  continuous_corners : Int32
 }
 pub fn ContentMask::intersect(Self, Self) -> Self
-pub fn ContentMask::new(Bounds, corner_radii? : Corners) -> Self
+pub fn ContentMask::new(Bounds, corner_radii? : Corners, corner_shape? : CornerShape) -> Self
 pub fn ContentMask::scale(Self, Float) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CornerShape {
+  Circular
+  Continuous
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Corners {
@@ -209,11 +226,12 @@ pub(all) struct Quad {
   background : Background
   border_color : Rgba
   corner_radii : Corners
+  corner_shape : CornerShape
   border_widths : Edges
   transform : Transform
   clip : ContentMask
 }
-pub fn Quad::new(Bounds, background? : Background, border_color? : Rgba, corner_radii? : Corners, border_widths? : Edges, content_mask? : ContentMask) -> Self
+pub fn Quad::new(Bounds, background? : Background, border_color? : Rgba, corner_radii? : Corners, corner_shape? : CornerShape, border_widths? : Edges, content_mask? : ContentMask) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Rgba {
@@ -231,7 +249,7 @@ pub fn Scene::batches(Self) -> ArrayView[PrimitiveBatch]
 pub fn Scene::clear(Self) -> Unit
 pub fn Scene::clip(Self) -> ContentMask
 pub fn Scene::images(Self) -> ArrayView[ImageSprite]
-pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, content_mask? : ContentMask) -> Unit
+pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, content_mask? : ContentMask) -> Unit
 pub fn Scene::insert_image(Self, ImageSprite) -> Unit
 pub fn Scene::insert_path_sprite(Self, PathSprite) -> Unit
 pub fn Scene::insert_polychrome_sprite(Self, PolychromeSprite) -> Unit
@@ -260,13 +278,14 @@ type SceneRecording
 pub(all) struct Shadow {
   bounds : Bounds
   corner_radii : Corners
+  corner_shape : CornerShape
   content_mask : ContentMask
   color : Rgba
   blur_radius : Float
   transform : Transform
   clip : ContentMask
 }
-pub fn Shadow::new(Bounds, Rgba, blur_radius? : Float, corner_radii? : Corners, content_mask? : ContentMask) -> Self
+pub fn Shadow::new(Bounds, Rgba, blur_radius? : Float, corner_radii? : Corners, corner_shape? : CornerShape, content_mask? : ContentMask) -> Self
 pub fn Shadow::visible_bounds(Self) -> Bounds
 
 #derive(Eq, @debug.Debug)

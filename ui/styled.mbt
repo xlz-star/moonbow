@@ -543,23 +543,35 @@ pub fn Div::border_color(self : Div, color : @scene.Rgba) -> Div {
 }
 
 ///|
-pub fn Div::rounded(self : Div, radius : Float) -> Div {
-  let s = self.style
-  s.corner_radii = @scene.Corners::all(radius)
-  self
+pub fn Div::rounded(
+  self : Div,
+  radius : Float,
+  shape~ : @scene.CornerShape = Circular,
+) -> Div {
+  self.corner_radii(@scene.Corners::all(radius), shape~)
 }
 
 ///|
-pub fn Div::corner_radii(self : Div, radii : @scene.Corners) -> Div {
+pub fn Div::corner_radii(
+  self : Div,
+  radii : @scene.Corners,
+  shape~ : @scene.CornerShape = Circular,
+) -> Div {
   let s = self.style
   s.corner_radii = radii
+  s.corner_shape = shape
   self
 }
 
 ///|
-/// 模糊元素圆角范围内的背景，sigma 单位为逻辑像素。非正值关闭。
-pub fn Div::backdrop_blur(self : Div, sigma : Float) -> Div {
+/// 背景先做颜色变换，再按逻辑像素表示的 sigma 模糊。非正 sigma 仅关闭模糊。
+pub fn Div::backdrop_blur(
+  self : Div,
+  sigma : Float,
+  color_matrix? : @scene.ColorMatrix,
+) -> Div {
   self.style.backdrop_blur = sigma
+  self.style.backdrop_color_matrix = color_matrix
   self
 }
 
@@ -596,7 +608,7 @@ pub fn Div::shadow_lg(self : Div) -> Div {
 // ---- 溢出 ----
 
 ///|
-/// 裁剪超出边框的子元素（矩形裁剪，不跟随圆角）。
+/// 按边框内缘裁剪子元素，沿用元素的圆角形状。
 pub fn Div::overflow_hidden(self : Div) -> Div {
   let s = self.style
   s.overflow_x = Hidden

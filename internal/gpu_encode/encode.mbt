@@ -83,12 +83,54 @@ fn write_color(out : InstanceData, c : @scene.Rgba) -> Unit {
 ///|
 fn write_mask(out : InstanceData, m : @scene.ContentMask) -> Unit {
   write_bounds(out, m.bounds)
-  write_corners(out, m.corner_radii)
+  let c = m.corner_radii
+  let bits = m.continuous_corners
+  if bits == 0 {
+    write_corners(out, c)
+  } else {
+    write_vec4(
+      out,
+      if (bits & 1) != 0 {
+        -c.top_left
+      } else {
+        c.top_left
+      },
+      if (bits & 2) != 0 {
+        -c.top_right
+      } else {
+        c.top_right
+      },
+      if (bits & 4) != 0 {
+        -c.bottom_right
+      } else {
+        c.bottom_right
+      },
+      if (bits & 8) != 0 {
+        -c.bottom_left
+      } else {
+        c.bottom_left
+      },
+    )
+  }
 }
 
 ///|
 fn write_corners(out : InstanceData, c : @scene.Corners) -> Unit {
   write_vec4(out, c.top_left, c.top_right, c.bottom_right, c.bottom_left)
+}
+
+///|
+/// 只在实例缓冲中用半径的符号表示形状，普通矩形和精灵无需增加步长。
+fn write_shape(
+  out : InstanceData,
+  c : @scene.Corners,
+  shape : @scene.CornerShape,
+) -> Unit {
+  if shape is Continuous {
+    write_vec4(out, -c.top_left, -c.top_right, -c.bottom_right, -c.bottom_left)
+  } else {
+    write_corners(out, c)
+  }
 }
 
 ///|
@@ -145,7 +187,7 @@ pub fn encode_quads(out : InstanceData, quads : ArrayView[@scene.Quad]) -> Unit 
     write_mask(out, quad.content_mask)
     write_background(out, quad.background)
     write_color(out, quad.border_color)
-    write_corners(out, quad.corner_radii)
+    write_shape(out, quad.corner_radii, quad.corner_shape)
     let w = quad.border_widths
     write_vec4(out, w.top, w.right, w.bottom, w.left)
     write_placement(out, quad.transform, quad.clip)
@@ -160,7 +202,7 @@ pub fn encode_shadows(
 ) -> Unit {
   for shadow in shadows {
     write_bounds(out, shadow.bounds)
-    write_corners(out, shadow.corner_radii)
+    write_shape(out, shadow.corner_radii, shadow.corner_shape)
     write_mask(out, shadow.content_mask)
     write_color(out, shadow.color)
     write_vec4(out, shadow.blur_radius, 0.0, 0.0, 0.0)
