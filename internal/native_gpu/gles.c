@@ -54,6 +54,8 @@ typedef struct {
   EGLNativeWindowType window;
   uint32_t width, height;
   GLuint viewport;
+  GLint sample_buffers;
+  int opaque;
   Attachment *attachments;
   int capacity;
   Pipeline pipelines[sizeof(shaders) / sizeof(shaders[0])];
@@ -206,6 +208,7 @@ int32_t gpui_native_resize(Renderer *r, uint32_t width, uint32_t height) {
       goto fail;
     }
     glDisable(GL_DITHER);
+    glGetIntegerv(GL_SAMPLE_BUFFERS, &r->sample_buffers);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     // WGSL 输出非预乘颜色，RGB 在混合时乘一次源 alpha，alpha 本身不再相乘。
     glEnable(GL_BLEND);
@@ -391,6 +394,7 @@ int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float
     restore(&r->previous);
     return 0;
   }
+  r->opaque = alpha == 1.0f;
   glBindFramebuffer(GL_FRAMEBUFFER, bw ? r->attachments[0].fbo : 0);
   glClearColor(red, green, blue, alpha);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -427,6 +431,16 @@ void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_
   glBindFramebuffer(GL_FRAMEBUFFER, dst < 0 ? 0 : r->attachments[dst].fbo);
   // 工作纹理的有效区域从左上角开始，GL 视口从左下角计量。
   glViewport(0, dst < 0 ? 0 : r->attachments[dst].height - h, w, h);
+#ifdef __ANDROID__
+  // 根纹理和窗口同尺寸、同原点。不透明单采样窗口可逐像素复制，
+  // 不必在全屏片元着色器中解预乘再混合。透明组仍按原透明度合成。
+  if (src == 0 && dst < 0 && r->opaque && !r->sample_buffers) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, r->attachments[0].fbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    return;
+  }
+#endif
   if (!load) {
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);

@@ -130,6 +130,7 @@ struct Renderer {
   mut height : UInt32
   staging : @encode.InstanceData
   blur : @encode.BlurPlan
+  mut backdrop : BackdropCache?
   mut atlas : @scene.Atlas?
   pages : Array[NativePage]
   colors : Array[NativePage]
@@ -150,6 +151,7 @@ fn Renderer::create(
     height: 0U,
     staging: @encode.InstanceData::new(0),
     blur: @encode.BlurPlan::new(),
+    backdrop: None,
     atlas: None,
     pages: [],
     colors: [],
@@ -201,12 +203,16 @@ pub fn Renderer::resize(
   if width != 0U && height != 0U && !native_resize(self.ctx, width, height) {
     fail("调整 GPU 绘制区失败")
   }
+  if self.width != width || self.height != height {
+    self.backdrop = None
+  }
   self.width = width
   self.height = height
 }
 
 ///|
 fn Renderer::clear_textures(self : Renderer) -> Unit {
+  self.backdrop = None
   for pages in [self.pages, self.colors] {
     for page in pages {
       native_drop_texture(page.texture)
@@ -263,6 +269,7 @@ fn Renderer::sync_pages(
     if page == pages.length() {
       pages.push({ texture, version, })
     } else {
+      self.backdrop = None
       native_drop_texture(pages[page].texture)
       pages[page] = { texture, version, }
     }
@@ -281,6 +288,7 @@ fn Renderer::sync_images(
       .filter(id => atlas.image(id) is None)
       .to_array()
     for id in removed {
+      self.backdrop = None
       native_drop_texture(self.images.get(id).unwrap())
       self.images.remove(id)
     }
@@ -308,6 +316,7 @@ fn Renderer::sync_images(
       }
     }
     self.images.set(id, texture)
+    self.backdrop = None
   }
 }
 
@@ -383,15 +392,6 @@ pub fn Renderer::draw(
     @encode.encode_path_sprites,
   )
   let blur = self.blur
-  blur.prepare(scene, self.width, self.height)
-  if !blur.passes.is_empty() {
-    self.upload_instances(
-      7,
-      @encode.BACKDROP_STRIDE,
-      blur.passes[:],
-      @encode.encode_backdrops,
-    )
-  }
   if !(self.atlas is Some(prev) && physical_equal(prev, atlas)) {
     self.clear_textures()
     self.atlas = Some(atlas)
@@ -399,29 +399,80 @@ pub fn Renderer::draw(
   self.sync_pages(atlas, color=false)
   self.sync_pages(atlas, color=true)
   self.sync_images(scene, atlas)
-  guard native_begin(
-    ctx,
-    background.r,
-    background.g,
-    background.b,
-    background.a,
-    blur.width,
-    blur.height,
-    blur.layers,
-  ) else {
-    raise AcquireFailed
+  // Android 的不透明表面可以先呈现根纹理，再把不参与滤镜的前景直绘到窗口。
+  // 缓存只在成功提交后生效，失败时根纹理可能已被部分覆盖。
+  if !@host.ANDROID || background.a != 1.0 || scene.backdrops().is_empty() {
+    self.backdrop = None
+  } else if self.backdrop is None {
+    self.backdrop = Some(BackdropCache::new(background))
   }
+  errdefer {
+    self.backdrop = None
+  }
+  let reuse = match self.backdrop {
+    Some(cache) => cache.update(scene, background)
+    None => false
+  }
+  // GLES 的上下文已由 native_prepare 绑定。命中时沿用上一帧的滤镜计划、
+  // 第 7 个实例缓冲和根纹理，不能调用 native_begin 清掉根纹理。
+  if !reuse {
+    blur.prepare(scene, self.width, self.height)
+    if blur.width == 0 {
+      self.backdrop = None
+    }
+    if !blur.passes.is_empty() {
+      self.upload_instances(
+        7,
+        @encode.BACKDROP_STRIDE,
+        blur.passes[:],
+        @encode.encode_backdrops,
+      )
+    }
+    guard native_begin(
+      ctx,
+      background.r,
+      background.g,
+      background.b,
+      background.a,
+      blur.width,
+      blur.height,
+      blur.layers,
+    ) else {
+      raise AcquireFailed
+    }
+  }
+  let retain = self.backdrop is Some(_)
   let none = native_null()
+  fn present_root() {
+    let i = blur.passes.length() - 1
+    let p = blur.passes[i]
+    native_filter(ctx, p.source, p.target, p.width, p.height, i, p.load())
+  }
+
+  let mut drawing = !reuse
   @encode.draw_batches(scene, (kind, start, count) => {
+    // 命中时跳过此前所有图元和特效，最后一个特效之后只绘制前景。
     match kind {
+      BeginLayer | EndLayer(_) | BackdropBlur => {
+        if drawing {
+          for i in blur.offsets[start]..<blur.offsets[start + count] {
+            let p = blur.passes[i]
+            let dst = if p.target == 0 && blur.width == 0 {
+              -1
+            } else {
+              p.target
+            }
+            native_filter(ctx, p.source, dst, p.width, p.height, i, p.load())
+          }
+        }
+        if retain && start + count == blur.offsets.length() - 1 {
+          present_root()
+          drawing = true
+        }
+      }
+      _ if !drawing => ()
       Quad => native_draw(ctx, 1, none, start, count)
       Shadow => native_draw(ctx, 2, none, start, count)
-      BeginLayer | EndLayer(_) | BackdropBlur =>
-        for i in blur.offsets[start]..<blur.offsets[start + count] {
-          let p = blur.passes[i]
-          let dst = if p.target == 0 && blur.width == 0 { -1 } else { p.target }
-          native_filter(ctx, p.source, dst, p.width, p.height, i, p.load())
-        }
       MonochromeSprite(page) =>
         native_draw(ctx, 3, self.pages[page].texture, start, count)
       PolychromeSprite(page) =>
@@ -434,17 +485,8 @@ pub fn Renderer::draw(
         native_draw(ctx, 6, self.pages[page].texture, start, count)
     }
   })
-  if blur.width > 0 {
-    let p = blur.passes[blur.passes.length() - 1]
-    native_filter(
-      ctx,
-      p.source,
-      p.target,
-      p.width,
-      p.height,
-      blur.passes.length() - 1,
-      p.load(),
-    )
+  if blur.width > 0 && !retain {
+    present_root()
   }
   let status = native_end(ctx)
   guard status == 0U else { raise PresentFailed(status) }

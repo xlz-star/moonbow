@@ -1,5 +1,6 @@
 import {
   "xlz-star/gpui-mbt/internal/gpu_encode" @encode,
+  "xlz-star/gpui-mbt/internal/host",
   "xlz-star/gpui-mbt/scene",
   "moonbitlang/core/hashmap",
 }

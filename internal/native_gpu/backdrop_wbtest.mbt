@@ -1,0 +1,68 @@
+///|
+test "滑块移动和消失不改变玻璃背景，底色、遮挡和滤镜变化必须重画" {
+  let scene = @scene.Scene::new()
+  let red = @scene.rgb(0xff0000U)
+  let blue = @scene.rgb(0x0000ffU)
+  let cache = BackdropCache::new(red)
+  let glass = @scene.Bounds::new(0.0, 0.0, 80.0, 40.0)
+  fn frame(color : @scene.Rgba, sigma : Float, x : Float) {
+    scene.clear()
+    scene.insert_quad(@scene.Quad::new(glass, background=Solid(color)))
+    scene.insert_backdrop_blur(glass, sigma)
+    if x >= 0.0 {
+      let thumb = @scene.Bounds::new(x, 2.0, 28.0, 28.0)
+      scene.insert_quad(@scene.Quad::new(glass, background=Solid(red)))
+      scene.insert_shadow(@scene.Shadow::new(thumb, blue, blur_radius=2.0))
+      scene.insert_quad(@scene.Quad::new(thumb, background=Solid(blue)))
+    }
+  }
+
+  frame(blue, 30.0, 1.5)
+  assert_false(cache.update(scene, red))
+  frame(blue, 30.0, 21.5)
+  assert_true(cache.update(scene, red))
+  frame(blue, 30.0, -1.0)
+  assert_true(cache.update(scene, red))
+  frame(red, 30.0, 1.5)
+  assert_false(cache.update(scene, red))
+  frame(red, 12.0, 1.5)
+  assert_false(cache.update(scene, red))
+  assert_false(cache.update(scene, blue))
+  assert_true(cache.update(scene, blue))
+}
+
+///|
+test "相同图元换序、透明组内的变化和第二块玻璃下的内容都会使缓存失效" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let bounds = @scene.Bounds::new(0.0, 0.0, 16.0, 16.0)
+  let quad = @scene.Quad::new(bounds, background=Solid(bg))
+  let shadow = @scene.Shadow::new(bounds, @scene.rgb(0U), blur_radius=1.0)
+  fn frame(above : Bool, opacity : Float, color : @scene.Rgba) {
+    scene.clear()
+    if !above {
+      scene.insert_shadow(shadow)
+    }
+    scene.insert_quad(quad)
+    if above {
+      scene.insert_shadow(shadow)
+    }
+    scene.insert_backdrop_blur(bounds, 1.0)
+    scene.with_group_opacity(opacity, () => {
+      scene.insert_quad(@scene.Quad::new(bounds, background=Solid(color)))
+      scene.insert_backdrop_blur(bounds, 2.0)
+    })
+  }
+
+  frame(false, 0.5, bg)
+  assert_false(cache.update(scene, bg))
+  frame(true, 0.5, bg)
+  assert_false(cache.update(scene, bg))
+  frame(true, 0.25, bg)
+  assert_false(cache.update(scene, bg))
+  frame(true, 0.25, @scene.rgb(0U))
+  assert_false(cache.update(scene, bg))
+  scene.insert_quad(quad)
+  assert_true(cache.update(scene, bg))
+}
