@@ -1060,6 +1060,16 @@ impl @ui.Render for Editor with fn render(self, window, cx) {
 - 外观用 `TextInputStyle` 定制，例如 `{ ..@ui.TextInputStyle::default(), corner_radius: 10.0 }`，在创建时传进去，或者之后调用 `set_style`。
 - `set_key_context` 给输入框本身再加一个按键上下文，适合让菜单的上下键在输入框里也能生效。
 
+Android 和 iOS 的单行数字输入框可以这样创建。
+
+```moonbit
+let code = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Number, return_key=Done, one_time_code=true))
+```
+
+这三个参数可以独立使用。普通数字字段省略 `one_time_code`。一次性码提示使用 Android `smsOTPCode` 和 iOS `.oneTimeCode`，是否推荐取决于系统和自动填充服务。键盘布局不会过滤粘贴或硬件输入，字符范围和长度由应用校验。
+
+`return_key=Done` 在 iPhone 数字键盘上提供工具栏完成按钮，其他键盘使用系统完成键。完成时先分发 `enter`，未被处理时自动失焦。外层若用 `on_action` 消费回车，可在校验通过后调用 `window.blur()` 收键盘。默认回车保持原有分发方式。自绘编辑器可以在 `window.handle_input` 传 `keyboard`，类型为 `@ui.KeyboardOptions`。
+
 ### 6. 键盘：动作、按键绑定和焦点
 
 上一节的 `Editor` 用到了键盘的全部机制：

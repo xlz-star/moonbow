@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -15,6 +16,7 @@ import android.text.InputType;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
 import android.text.method.TextKeyListener;
+import android.util.SparseArray;
 import android.view.Choreographer;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -25,8 +27,11 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.Window;
+import android.view.ViewStructure;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.autofill.AutofillManager;
+import android.view.autofill.AutofillValue;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
@@ -74,7 +79,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
             @Override public InputConnection onCreateInputConnection(EditorInfo info) {
                 if (text == null) return null;
-                info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+                info.inputType = editorInputType();
                 info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN
                         | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
                 info.initialSelStart = Selection.getSelectionStart(text);
@@ -82,6 +87,35 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 if (Build.VERSION.SDK_INT >= 30) info.setInitialSurroundingText(text);
                 connection = new Connection();
                 return connection;
+            }
+
+            // 一个 SurfaceView 承载多个字段。虚拟 ID 将迟到的自动填充限制在原字段。
+            @Override public void onProvideAutofillVirtualStructure(ViewStructure structure, int flags) {
+                if ((options & ONE_TIME_CODE) == 0) return;
+                ViewStructure field = structure.newChild(structure.addChildCount(1));
+                field.setAutofillId(getAutofillId(), focus);
+                field.setClassName("android.widget.EditText");
+                field.setAutofillType(AUTOFILL_TYPE_TEXT);
+                field.setAutofillHints(new String[]{"smsOTPCode"});
+                field.setInputType(editorInputType());
+                field.setDataIsSensitive(true);
+                field.setFocused(true);
+                field.setDimens(Math.round(caretX * scale), Math.round(caretY * scale), 0, 0,
+                        1, Math.max(1, Math.round(caretHeight * scale)));
+                field.setAutofillValue(AutofillValue.forText(text));
+            }
+
+            @Override public void autofill(SparseArray<AutofillValue> values) {
+                if ((options & ONE_TIME_CODE) == 0) return;
+                AutofillValue value = values.get(focus);
+                if (value == null || !value.isText()) return;
+                connection = null;
+                text = new SpannableStringBuilder(value.getTextValue());
+                Selection.setSelection(text, text.length());
+                dirty = true;
+                flushEdits();
+                ime.restartInput(this);
+                wake();
             }
 
             @Override public boolean onTouchEvent(MotionEvent event) {
@@ -342,6 +376,37 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
     }
 
+    // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。
+    private static final int NUMBER = 1, DONE = 2, ONE_TIME_CODE = 4;
+    private int options;
+
+    private int editorInputType() {
+        if ((options & NUMBER) != 0) return InputType.TYPE_CLASS_NUMBER;
+        // 默认保留原来的换行和候选词行为。显式完成键需要单行编辑器。
+        return (options & DONE) != 0 ? InputType.TYPE_CLASS_TEXT
+                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+    }
+
+    private void enterCodeField() {
+        AutofillManager manager = getSystemService(AutofillManager.class);
+        if (manager == null || !manager.isEnabled()) return;
+        int[] origin = new int[2];
+        // SurfaceView 没有原生编辑子视图，AUTO 会让系统跳过整棵虚拟结构。
+        view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        view.getLocationOnScreen(origin);
+        int x = origin[0] + Math.round(caretX * scale);
+        int y = origin[1] + Math.round(caretY * scale);
+        manager.notifyViewEntered(view, focus, new Rect(x, y, x + 1,
+                y + Math.max(1, Math.round(caretHeight * scale))));
+    }
+
+    private void exitCodeField() {
+        if ((options & ONE_TIME_CODE) == 0) return;
+        AutofillManager manager = getSystemService(AutofillManager.class);
+        if (manager != null) manager.notifyViewExited(view, focus);
+        view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_AUTO);
+    }
+
     private InputMethodManager ime;
     private final TextKeyListener keys = TextKeyListener.getInstance(false, TextKeyListener.Capitalize.NONE);
     private Editable text;
@@ -352,14 +417,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     // 框架写回时直接更新 Editable，只有输入法和物理键盘的编辑才置 dirty，避免回调重入。
     private void syncEditor(int id, String value, int start, int end, boolean reset,
-                            float x, float y, float height) {
+                            int nextOptions, float x, float y, float height) {
         if (id < 0) {
             closeEditor();
             return;
         }
         boolean show = id != focus || showOnTap;
+        boolean fieldChanged = id != focus || options != nextOptions;
+        if (fieldChanged) exitCodeField();
         focus = id;
-        boolean restart = reset || value != null;
+        options = nextOptions;
+        boolean restart = fieldChanged || reset || value != null;
         if (restart) {
             connection = null;
             if (value != null) text = new SpannableStringBuilder(value);
@@ -375,6 +443,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (restart) ime.restartInput(view);
         else if (moved) updateSelection();
         else if (caretMoved && connection != null && connection.monitorCursor) connection.updateCursor();
+        if (fieldChanged && (options & ONE_TIME_CODE) != 0) enterCodeField();
         if (show) {
             if (active) ime.showSoftInput(view, 0);
             else showOnTap = true;
@@ -382,6 +451,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     private void closeEditor() {
+        exitCodeField();
+        options = 0;
         focus = -1;
         connection = null;
         text = null;

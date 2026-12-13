@@ -7,10 +7,20 @@ extern "C" fn sync_editor(
   start : Int32,
   end : Int32,
   reset : Bool,
+  options : Int32,
   x : Float,
   y : Float,
   height : Float,
 ) -> Unit = "gpui_mobile_sync_editor"
+
+///|
+// 和 GPUIActivity、GPUIEditor 共用。每帧只传一个整数，文字仍然按需同步。
+fn keyboard_flags(options : @ui.KeyboardOptions) -> Int32 {
+  let number = if options.keyboard_type is Number { 1 } else { 0 }
+  let done = if options.return_key is Done { 2 } else { 0 }
+  let code = if options.one_time_code { 4 } else { 0 }
+  number | done | code
+}
 
 ///|
 fn Host::sync_input(self : Host) -> Unit {
@@ -22,7 +32,7 @@ fn Host::sync_input(self : Host) -> Unit {
       self.editing = None
       self.marked = None
       self.last_text = None
-      sync_editor(-1, "", true, 0, 0, true, 0.0, 0.0, 0.0)
+      sync_editor(-1, "", true, 0, 0, true, 0, 0.0, 0.0, 0.0)
     }
     return
   }
@@ -47,6 +57,7 @@ fn Host::sync_input(self : Host) -> Unit {
     start,
     end,
     reset,
+    keyboard_flags(window.keyboard_options().unwrap()),
     caret.x,
     caret.y,
     caret.height,
@@ -57,6 +68,19 @@ fn Host::sync_input(self : Host) -> Unit {
 pub fn key(name : String, flags : Int32) -> Bool {
   let host = running.val.unwrap()
   let window = host.window
+  let handled = dispatch_key(window, name, flags)
+  // 下一个输入事件可能早于下一帧，必须先交还 Ctrl+A、退格等操作后的选区。
+  if (@host.ANDROID || @host.OHOS) && handled && host.editing is Some(_) {
+    host.sync_input()
+  }
+  handled
+}
+
+///|
+fn dispatch_key(window : @ui.Window, name : String, flags : Int32) -> Bool {
+  let done = flags == 0 &&
+    name == "enter" &&
+    window.keyboard_options() is Some({ return_key: Done, .. })
   let modifiers : @ui.Modifiers = {
     control: (flags & 1) != 0,
     alt: (flags & 2) != 0,
@@ -68,11 +92,11 @@ pub fn key(name : String, flags : Int32) -> Bool {
     keystroke: { modifiers, key: name, key_char: None, },
     is_held: false,
   })
-  // 下一个输入事件可能早于下一帧，必须先交还 Ctrl+A、退格等操作后的选区。
-  if (@host.ANDROID || @host.OHOS) && handled && host.editing is Some(_) {
-    host.sync_input()
+  // 外层提交动作可以保留焦点（例如校验未通过）或把焦点交给下一项。
+  if done && !handled && window.accepts_text_input() {
+    window.blur()
   }
-  handled
+  handled || done
 }
 
 ///|

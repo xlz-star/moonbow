@@ -18,9 +18,35 @@ pub(all) struct InputHandler {
 }
 
 ///|
+/// 移动端软键盘布局。键盘类型不限制粘贴、自动填充或硬件键盘输入。
+#derive(Eq, Debug)
+pub(all) enum KeyboardType {
+  Text
+  Number
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum ReturnKey {
+  Default
+  /// 先向焦点路径发送 Enter，未被处理时结束编辑。
+  Done
+}
+
+///|
+/// 系统输入法提示。一次性码提示与数字键盘可以独立使用。
+#derive(Eq, Debug)
+pub(all) struct KeyboardOptions {
+  keyboard_type : KeyboardType
+  return_key : ReturnKey
+  one_time_code : Bool
+}
+
+///|
 priv struct RegisteredInput {
   focus : Int32
   handler : InputHandler
+  keyboard : KeyboardOptions
   set_selection : (((Int32, Int32)) -> Unit)?
 }
 
@@ -31,6 +57,11 @@ pub fn Window::handle_input(
   focus : FocusHandle,
   handler : InputHandler,
   set_selection? : ((Int32, Int32)) -> Unit,
+  keyboard~ : KeyboardOptions = {
+    keyboard_type: Text,
+    return_key: Default,
+    one_time_code: false,
+  },
 ) -> Unit {
   if focus.is_focused(self) {
     let handler = if self.transform.is_identity() {
@@ -45,7 +76,12 @@ pub fn Window::handle_input(
         },
       }
     }
-    self.next_input_handler = Some({ focus: focus.id, handler, set_selection, })
+    self.next_input_handler = Some({
+      focus: focus.id,
+      handler,
+      keyboard,
+      set_selection,
+    })
   }
 }
 
@@ -54,6 +90,15 @@ pub fn Window::handle_input(
 pub fn Window::active_input_handler(self : Window) -> InputHandler? {
   match self.input_handler {
     Some(input) if self.focused == Some(input.focus) => Some(input.handler)
+    _ => None
+  }
+}
+
+///|
+/// 当前获得焦点的编辑器的键盘提示，失焦后立即失效。
+pub fn Window::keyboard_options(self : Window) -> KeyboardOptions? {
+  match self.input_handler {
+    Some(input) if self.focused == Some(input.focus) => Some(input.keyboard)
     _ => None
   }
 }

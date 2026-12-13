@@ -220,6 +220,7 @@ struct TextInput {
   focus : FocusHandle
   /// 多行：Shift+Enter 换行，按宽度折行，高度随行数增加
   multiline : Bool
+  keyboard : KeyboardOptions
   /// 代码输入框：源码在任何布局方向下都是从左往右，左右方向键不随布局方向镜像
   code_editor : Bool
   /// 多行时最多显示几行，再多就在框内滚动
@@ -286,6 +287,8 @@ let caret_blink_interval : Double = 500.0
 /// `multiline` 为真时是多行输入框：Shift+Enter（或 Option+Enter）换行，按宽度
 /// 折行，高度随行数增加，超过 `max_lines` 行后在框内滚动，上下方向键在行间
 /// 移动光标。回车不归输入框管，交给外层元素（比如发送）。
+/// Android 和 iOS 可用 `keyboard_type=Number` 请求数字键盘，`return_key=Done`
+/// 请求完成键，`one_time_code=true` 单独开启一次性码自动填充提示。
 pub fn TextInput::new(
   cx : Context[TextInput],
   placeholder~ : String = "",
@@ -293,6 +296,9 @@ pub fn TextInput::new(
   multiline~ : Bool = false,
   max_lines~ : Int32 = 8,
   code_editor~ : Bool = false,
+  keyboard_type~ : KeyboardType = Text,
+  return_key~ : ReturnKey = Default,
+  one_time_code~ : Bool = false,
 ) -> TextInput {
   {
     content: "",
@@ -304,6 +310,7 @@ pub fn TextInput::new(
     marked: None,
     focus: cx.focus_handle().tab_stop(true),
     multiline,
+    keyboard: { keyboard_type, return_key, one_time_code, },
     max_lines: max_lines.max(1),
     extra_context: "",
     goal_x: None,
@@ -1371,6 +1378,7 @@ impl Element for TextInputElement with fn paint(self, bounds, window) {
       text: () => input.read(app).content,
       selected_range: () => input.read(app).selected,
     },
+    keyboard=state.keyboard,
     set_selection=range => {
       input.update(app, (this, cx) => {
         let selection = this.clamp_range(range)

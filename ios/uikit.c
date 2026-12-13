@@ -45,6 +45,8 @@ void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
 @interface GPUIEditor : UITextView
 @property(nonatomic) BOOL syncing;
 @property(nonatomic) BOOL changed;
+@property(nonatomic) int32_t keyboardOptions;
+- (void)configureKeyboard:(int32_t)options;
 - (void)flushEdits;
 @end
 
@@ -118,10 +120,41 @@ void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString
     [current wake];
   }
 }
+
+- (void)finishInput {
+  if (!self.isFirstResponder || self != current.editor) return;
+  if (self.markedTextRange) [self unmarkText];
+  [self flushEdits];
+  key(to_moon(@"enter"), 0);
+  [current wake];
+}
+
+- (void)configureKeyboard:(int32_t)options {
+  // 与 internal/mobile/input.mbt 的 keyboard_flags 对应。系统数字键盘没有回车键。
+  enum { Number = 1, Done = 2, OneTimeCode = 4 };
+  if (options == _keyboardOptions) return;
+  _keyboardOptions = options;
+  self.keyboardType = (options & Number) ? UIKeyboardTypeNumberPad : UIKeyboardTypeDefault;
+  self.returnKeyType = (options & Done) ? UIReturnKeyDone : UIReturnKeyDefault;
+  self.textContentType = (options & OneTimeCode) ? UITextContentTypeOneTimeCode : nil;
+  if ((options & (Number | Done)) == (Number | Done)) {
+    if (!self.inputAccessoryView) {
+      UIToolbar *bar = [[UIToolbar alloc] init];
+      bar.items = @[[UIBarButtonItem flexibleSpaceItem],
+                    [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                                  target:self action:@selector(finishInput)]];
+      [bar sizeToFit];
+      self.inputAccessoryView = bar;
+    }
+  } else {
+    self.inputAccessoryView = nil;
+  }
+  if (self.isFirstResponder) [self reloadInputViews];
+}
 @end
 
 void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t changed,
-                             int32_t start, int32_t end, int32_t reset,
+                             int32_t start, int32_t end, int32_t reset, int32_t options,
                              float x, float y, float height) {
   GPUIEditor *editor = current.editor;
   editor.syncing = YES;
@@ -129,11 +162,13 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   if (focus < 0) {
     [editor resignFirstResponder];
     editor.text = @"";
+    [editor configureKeyboard:0];
   } else {
     if (changed) editor.text = from_moon(text);
     NSRange selection = NSMakeRange(start, end - start);
     if (!NSEqualRanges(editor.selectedRange, selection)) editor.selectedRange = selection;
     editor.frame = [current.surface convertRect:CGRectMake(x, y, 2, MAX(1, height)) toView:editor.superview];
+    [editor configureKeyboard:options];
     if (!editor.isFirstResponder) [editor becomeFirstResponder];
   }
   editor.syncing = NO;

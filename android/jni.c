@@ -74,7 +74,7 @@ JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeStart(JNIEnv *env, jclas
   receive = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, bus), "receive",
                                 "(IJLjava/lang/String;Ljava/lang/String;[B)V");
   wake = (*env)->GetMethodID(env, cls, "wake", "()V");
-  sync_editor = (*env)->GetMethodID(env, cls, "syncEditor", "(ILjava/lang/String;IIZFFF)V");
+  sync_editor = (*env)->GetMethodID(env, cls, "syncEditor", "(ILjava/lang/String;IIZIFFF)V");
   clipboard_text = (*env)->GetMethodID(env, cls, "clipboardText", "()Ljava/lang/String;");
   set_clipboard_text = (*env)->GetMethodID(env, cls, "setClipboardText", "(Ljava/lang/String;)V");
   ALooper *looper = ALooper_forThread();
@@ -183,11 +183,11 @@ JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeKey(JNIEnv *env, jcl
 }
 
 void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t changed,
-                             int32_t start, int32_t end, int32_t reset,
+                             int32_t start, int32_t end, int32_t reset, int32_t options,
                              float x, float y, float height) {
   JNIEnv *env = main_env;
   jstring value = changed ? from_moon(text) : NULL;
-  (*env)->CallVoidMethod(env, activity, sync_editor, focus, value, start, end, reset, x, y, height);
+  (*env)->CallVoidMethod(env, activity, sync_editor, focus, value, start, end, reset, options, x, y, height);
   if (value) (*env)->DeleteLocalRef(env, value);
 }
 

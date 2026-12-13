@@ -746,6 +746,19 @@ pub(all) struct KeyDownEvent {
   is_held : Bool
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct KeyboardOptions {
+  keyboard_type : KeyboardType
+  return_key : ReturnKey
+  one_time_code : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum KeyboardType {
+  Text
+  Number
+}
+
 pub struct KeyedState[T] {
   // private fields
 }
@@ -1051,6 +1064,12 @@ pub(all) struct ResolvedText {
   align : @text.TextAlign
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ReturnKey {
+  Default
+  Done
+}
+
 type ScrollHandle
 pub fn ScrollHandle::is_dragging(Self) -> Bool
 pub fn ScrollHandle::is_dragging_x(Self) -> Bool
@@ -1244,7 +1263,7 @@ pub impl IntoElement for Text
 type TextInput
 pub fn TextInput::focus_handle(Self) -> FocusHandle
 pub fn TextInput::marked_range(Self) -> (Int32, Int32)?
-pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, max_lines? : Int32, code_editor? : Bool) -> Self
+pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, max_lines? : Int32, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
 pub fn TextInput::placeholder(Self) -> String
 pub fn TextInput::redo(Self, Context[Self]) -> Unit
 pub fn TextInput::replace_and_mark_text_in_range(Self, (Int32, Int32)?, String, (Int32, Int32)?, Context[Self]) -> Unit
@@ -1382,7 +1401,7 @@ pub fn Window::focused_handle(Self) -> FocusHandle?
 pub fn Window::focused_id(Self) -> Int32?
 pub fn Window::frame_count(Self) -> Int32
 pub fn Window::global_element_id(Self) -> String
-pub fn Window::handle_input(Self, FocusHandle, InputHandler, set_selection? : ((Int32, Int32)) -> Unit) -> Unit
+pub fn Window::handle_input(Self, FocusHandle, InputHandler, set_selection? : ((Int32, Int32)) -> Unit, keyboard? : KeyboardOptions) -> Unit
 pub fn Window::image_error(Self, ImageSource) -> String?
 pub fn Window::image_size(Self, ImageSource) -> (Int32, Int32)?
 pub fn Window::ime_cursor_bounds(Self) -> @scene.Bounds?
@@ -1394,6 +1413,7 @@ pub fn Window::is_focus_rendered(Self, Int32) -> Bool
 pub fn Window::is_group_active(Self, String) -> Bool
 pub fn Window::is_group_hovered(Self, String) -> Bool
 pub fn Window::is_hovered(Self, HitboxId) -> Bool
+pub fn Window::keyboard_options(Self) -> KeyboardOptions?
 pub fn Window::last_input_was_keyboard(Self) -> Bool
 pub fn Window::modifiers(Self) -> Modifiers
 pub fn Window::mouse_exited(Self) -> Unit
