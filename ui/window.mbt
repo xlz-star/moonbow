@@ -334,7 +334,7 @@ pub fn Window::viewport_size(self : Window) -> (Float, Float) {
 }
 
 ///|
-/// 在 `f` 里绘制的图元整体乘上不透明度 `opacity`（0 到 1），与外层的相乘。
+/// 在 `f` 里绘制的每个图元分别乘上不透明度 `opacity`（0 到 1），与外层的相乘。
 pub fn Window::with_opacity(
   self : Window,
   opacity : Float,
@@ -344,6 +344,16 @@ pub fn Window::with_opacity(
   self.scene.set_opacity(outer * opacity)
   f()
   self.scene.set_opacity(outer)
+}
+
+///|
+/// 先合成 `f` 绘制的所有图元，再将结果按 `opacity` 混合到父层。可以嵌套。
+pub fn Window::with_group_opacity(
+  self : Window,
+  opacity : Float,
+  f : () -> Unit,
+) -> Unit {
+  self.scene.with_group_opacity(opacity, f)
 }
 
 ///|

@@ -166,8 +166,10 @@ pub(all) struct Style {
   mut box_shadows : Array[BoxShadow]
   mut backdrop_blur : Float
   mut backdrop_color_matrix : @scene.ColorMatrix?
-  /// 整个元素（含子元素）的不透明度，0 到 1
+  /// 单独乘到每个图元的不透明度，0 到 1
   mut opacity : Float
+  /// 合成整棵子树后应用的不透明度，0 到 1
+  mut group_opacity : Float
   /// 绘制时的变换，以元素中心为原点，见 `Div::translate`
   mut transform : @scene.Transform
   mut overflow_x : Overflow
@@ -226,6 +228,7 @@ pub fn Style::new() -> Style {
     backdrop_blur: 0.0,
     backdrop_color_matrix: None,
     opacity: 1.0,
+    group_opacity: 1.0,
     transform: identity_transform,
     overflow_x: Visible,
     overflow_y: Visible,

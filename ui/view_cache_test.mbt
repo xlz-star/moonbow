@@ -261,6 +261,46 @@ test "缓存视图：外层的不透明度变了时重画" {
 }
 
 ///|
+test "透明组内的缓存视图能隐藏再恢复，完全透明仍接收点击" {
+  let app = @ui.App::new()
+  let window = @ui.Window::new(app)
+  let clicks = []
+  let (cached, _) = panel(app, (shade, _) => {
+    @ui.div()
+    .id("switch")
+    .size_full()
+    .group_opacity(0.5)
+    .bg(color(shade))
+    .on_click((_, _, _) => clicks.push(shade))
+  })
+  let alpha : Ref[Float] = Ref(1.0)
+  let (root, _) = host(app, window, () => {
+    @ui.div().group_opacity(alpha.val).child(@ui.cached_view(cached, box100()))
+  })
+  render(window)
+  for value in [0.5F, 0.0F, 0.5F, 1.0F] {
+    alpha.val = value
+    root.notify(app)
+    render(window)
+    let scene = window.scene()
+    if value == 0.0 {
+      assert_true(scene.batches().is_empty())
+      press_at(window, 50.0, 50.0)
+      release_at(window, 50.0, 50.0)
+      assert_eq(clicks, [1])
+    } else {
+      assert_eq(quad_of(window, color(1)).bounds.width, 100.0)
+      let batches = scene.batches()
+      let depth = if value == 1.0 { 1 } else { 2 }
+      assert_eq(batches[0].kind, BeginLayer)
+      assert_eq(batches[0].len, depth)
+      assert_eq(batches[2].kind, EndLayer(0.5))
+      assert_eq(batches[2].len, depth)
+    }
+  }
+}
+
+///|
 test "缓存视图：上层盖住了重放的悬停区域时，所在的视图下一帧重画" {
   let app = @ui.App::new()
   let window = @ui.Window::new(app)

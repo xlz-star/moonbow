@@ -608,7 +608,12 @@ fn Div::prepaint_opacity(
   offset_y : Float,
   window : Window,
 ) -> Unit {
-  let opacity = self.style.opacity
+  // 组内图元保持原色，只有透明度为零时会整组剔除，缓存要与绘制阶段一致。
+  let opacity = if self.style.group_opacity <= 0.0 {
+    0.0F
+  } else {
+    self.style.opacity
+  }
   if opacity < 1.0 {
     window.with_opacity(opacity, () => {
       self.prepaint_clipped(bounds, offset_x, offset_y, window)
@@ -765,6 +770,20 @@ pub impl Element for Div with fn paint(self, bounds, window) {
 
 ///|
 fn Div::paint_opacity(
+  self : Div,
+  bounds : @scene.Bounds,
+  window : Window,
+) -> Unit {
+  let group = self.style.group_opacity
+  if group < 1.0 {
+    window.with_group_opacity(group, () => self.paint_primitives(bounds, window))
+  } else {
+    self.paint_primitives(bounds, window)
+  }
+}
+
+///|
+fn Div::paint_primitives(
   self : Div,
   bounds : @scene.Bounds,
   window : Window,

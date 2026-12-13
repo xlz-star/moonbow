@@ -54,7 +54,8 @@ typedef struct {
   int window;
   uint32_t width, height;
   GLuint viewport;
-  Attachment blur[3];
+  Attachment *attachments;
+  int capacity;
   Pipeline pipelines[sizeof(shaders) / sizeof(shaders[0])];
 } Renderer;
 
@@ -109,6 +110,7 @@ void gpui_native_release(Renderer *r) {
   if (r->surface) eglDestroySurface(r->display, r->surface);
   if (r->context) eglDestroyContext(r->display, r->context);
   eglTerminate(r->display);
+  free(r->attachments);
   free(r);
 }
 
@@ -331,7 +333,9 @@ void gpui_native_drop_texture(Texture *t) {
   free(t);
 }
 
-static int prepare_attachment(Attachment *a, GLsizei w, GLsizei h, int exact) {
+static int prepare_attachment(Renderer *r, int i, GLsizei w, GLsizei h) {
+  Attachment *a = &r->attachments[i];
+  int exact = i != 1 && i != 2;
   if (a->fbo && (exact ? a->width == w && a->height == h : a->width >= w && a->height >= h))
     return 1;
   if (!a->fbo) glGenFramebuffers(1, &a->fbo);
@@ -354,16 +358,16 @@ static int prepare_attachment(Attachment *a, GLsizei w, GLsizei h, int exact) {
   return 1;
 }
 
+#include "attachments.h"
+
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
-                          int32_t bw, int32_t bh) {
-  if (bw && (!prepare_attachment(&r->blur[0], r->width, r->height, 1) ||
-             !prepare_attachment(&r->blur[1], bw, bh, 0) ||
-             !prepare_attachment(&r->blur[2], bw, bh, 0))) {
+                          int32_t bw, int32_t bh, int32_t layers) {
+  if (!prepare_attachments(r, r->width, r->height, bw, bh, layers)) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     restore(&r->previous);
     return 0;
   }
-  glBindFramebuffer(GL_FRAMEBUFFER, bw ? r->blur[0].fbo : 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, bw ? r->attachments[0].fbo : 0);
   glClearColor(red, green, blue, alpha);
   glClear(GL_COLOR_BUFFER_BIT);
   if (!gl_error("clear")) return 1;
@@ -394,15 +398,17 @@ void gpui_native_draw(Renderer *r, int32_t binding, Texture *texture, int32_t st
   }
 }
 
-void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h, int32_t index) {
-  glBindFramebuffer(GL_FRAMEBUFFER, dst < 0 ? 0 : r->blur[dst].fbo);
+void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h,
+                        int32_t index, int32_t load) {
+  glBindFramebuffer(GL_FRAMEBUFFER, dst < 0 ? 0 : r->attachments[dst].fbo);
   // 工作纹理的有效区域从左上角开始，GL 视口从左下角计量。
-  glViewport(0, dst < 0 ? 0 : r->blur[dst].height - h, w, h);
-  if (dst != 0) {
+  glViewport(0, dst < 0 ? 0 : r->attachments[dst].height - h, w, h);
+  if (!load) {
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
   }
-  glBindTexture(GL_TEXTURE_2D, r->blur[src].name);
+  if (src < 0) return;
+  glBindTexture(GL_TEXTURE_2D, r->attachments[src].name);
   gpui_native_draw(r, 7, NULL, index, 1);
 }
 

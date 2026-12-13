@@ -117,7 +117,7 @@ let shaders_wgsl : String =
   #|  // xy 是有效源区域的右下角，zw 是卷积方向
   #|  limits: vec4<f32>,
   #|  // x 是缩小后的 sigma，y 是合成不透明度（负值表示中间步骤或呈现）
-  #|  // z 为 1 时把完整帧逐像素呈现到同尺寸的目标
+  #|  // z 为正时逐像素合成同尺寸图层，值为整层不透明度，呈现帧时为 1
   #|  // w 为 1 时逐像素变换，为 2 时先变换再对 2×2 像素取均值
   #|  params: vec4<f32>,
   #|  bounds: vec4<f32>,
@@ -858,7 +858,7 @@ let shaders_wgsl : String =
   #|    // 屏幕和整帧附件的原点相同，包括 GLES。直接读纹素，避免线性采样改变字形边缘。
   #|    let pixel = vec2<i32>(i32(input.position.x), i32(input.position.y));
   #|    let frame = textureLoad(t_atlas, pixel, 0);
-  #|    return vec4<f32>(frame.rgb / max(frame.a, 1.0e-7), frame.a);
+  #|    return vec4<f32>(frame.rgb / max(frame.a, 1.0e-7), frame.a * b.params.z);
   #|  }
   #|  if (b.params.w > 0.0) {
   #|    let shrink = b.params.w > 1.0;

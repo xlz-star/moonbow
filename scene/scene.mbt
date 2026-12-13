@@ -209,6 +209,9 @@ pub(all) struct BackdropBlur {
 pub(all) enum PrimitiveKind {
   Shadow
   BackdropBlur
+  /// 图层边界，连续同类边界按批次长度重复执行。
+  BeginLayer
+  EndLayer(Float)
   Quad
   /// 参数是精灵所用的图集页；不同页的精灵不能合批。
   MonochromeSprite(Int32)
@@ -245,6 +248,7 @@ struct Scene {
   polychrome_sprites : Array[PolychromeSprite]
   images : Array[ImageSprite]
   batches : Array[PrimitiveBatch]
+  mut has_layers : Bool
   /// 最后一批尚未写入 len 的图元数。连续插入字形时不用逐字重建批次。
   mut pending : Int32
   /// 之后插入的图元整体乘上的不透明度，见 `Scene::set_opacity`
@@ -265,6 +269,7 @@ pub fn Scene::new() -> Scene {
     path_sprites: [],
     images: [],
     batches: [],
+    has_layers: false,
     opacity: 1.0,
     transform: Transform::identity(),
     clip: unmasked,
@@ -284,10 +289,40 @@ pub fn Scene::clear(self : Scene) -> Unit {
   self.polychrome_sprites.clear()
   self.images.clear()
   self.batches.clear()
+  self.has_layers = false
   self.pending = 0
   self.opacity = 1.0
   self.transform = Transform::identity()
   self.clip = unmasked
+}
+
+///|
+pub fn Scene::has_layers(self : Scene) -> Bool {
+  self.has_layers
+}
+
+///|
+/// 在透明层上按原顺序绘制，再将结果一次性混合到父层。完全透明时仍执行
+/// 回调以保留事件登记等副作用，沿用图元剔除路径。
+pub fn Scene::with_group_opacity(
+  self : Scene,
+  opacity : Float,
+  paint : () -> Unit,
+) -> Unit {
+  if opacity >= 1.0 || self.opacity <= 0.0 {
+    return paint()
+  }
+  if opacity <= 0.0 {
+    let outer = self.opacity
+    self.opacity = 0.0
+    paint()
+    self.opacity = outer
+    return
+  }
+  self.has_layers = true
+  self.push_batch(BeginLayer, 0)
+  paint()
+  self.push_batch(EndLayer(opacity), 0)
 }
 
 ///|

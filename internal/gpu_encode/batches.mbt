@@ -75,6 +75,7 @@ pub fn draw_batches(
 ) -> Unit {
   let batches = scene.batches()
   let mut i = 0
+  let mut effect = 0
   while i < batches.length() {
     let batch = batches[i]
     i += 1
@@ -90,6 +91,13 @@ pub fn draw_batches(
         continue
       }
     }
-    draw(batch.kind, batch.start, batch.len)
+    match batch.kind {
+      BeginLayer | EndLayer(_) | BackdropBlur => {
+        // 与 BlurPlan 的 offsets 共用顺序。图层边界不能与两侧的绘制合批。
+        draw(batch.kind, effect, batch.len)
+        effect += batch.len
+      }
+      _ => draw(batch.kind, batch.start, batch.len)
+    }
   }
 }

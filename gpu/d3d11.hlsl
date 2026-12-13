@@ -1239,38 +1239,38 @@ float4 fs_backdrop(FragmentInput_fs_backdrop fragmentinput_fs_backdrop) : SV_Tar
     if ((b_2.params.z > 0.0)) {
         int2 pixel_1 = int2(naga_f2i32(input_6.position.x), naga_f2i32(input_6.position.y));
         float4 frame = t_atlas.Load(int3(pixel_1, int(0)));
-        return float4((frame.xyz / (max(frame.w, 1e-7)).xxx), frame.w);
+        return float4((frame.xyz / (max(frame.w, 1e-7)).xxx), (frame.w * b_2.params.z));
     }
     if ((b_2.params.w > 0.0)) {
         bool shrink = (b_2.params.w > 1.0);
         int2 p_5 = naga_f2i32(floor((input_6.texel - ((shrink ? 0.5 : 0.0)).xx)));
-        const float4 _e45 = filtered_texel(p_5, b_2);
-        c = _e45;
+        const float4 _e48 = filtered_texel(p_5, b_2);
+        c = _e48;
         if (shrink) {
-            float4 _e47 = c;
-            const float4 _e52 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(1), int(0)))), b_2);
-            const float4 _e58 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(0), int(1)))), b_2);
-            const float4 _e64 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(1), int(1)))), b_2);
-            c = (0.25 * (((_e47 + _e52) + _e58) + _e64));
+            float4 _e50 = c;
+            const float4 _e55 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(1), int(0)))), b_2);
+            const float4 _e61 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(0), int(1)))), b_2);
+            const float4 _e67 = filtered_texel(asint(asuint(p_5) + asuint(int2(int(1), int(1)))), b_2);
+            c = (0.25 * (((_e50 + _e55) + _e61) + _e67));
         }
-        float4 _e68 = c;
-        float _e71 = c.w;
-        float _e77 = c.w;
-        return float4((_e68.xyz / (max(_e71, 1e-7)).xxx), _e77);
+        float4 _e71 = c;
+        float _e74 = c.w;
+        float _e80 = c.w;
+        return float4((_e71.xyz / (max(_e74, 1e-7)).xxx), _e80);
     }
     if ((b_2.params.y >= 0.0)) {
-        const float _e92 = coverage(input_6.local, b_2.content_mask, b_2.mask_radii, _e6, input_6.position.xy, b_2.clip_, b_2.clip_radii);
-        const float _e99 = mask_coverage(input_6.local, b_2.bounds, b_2.corner_radii, _e6);
-        alpha_1 = ((b_2.params.y * _e92) * _e99);
-        float _e101 = alpha_1;
-        if ((_e101 <= 0.0)) {
+        const float _e95 = coverage(input_6.local, b_2.content_mask, b_2.mask_radii, _e6, input_6.position.xy, b_2.clip_, b_2.clip_radii);
+        const float _e102 = mask_coverage(input_6.local, b_2.bounds, b_2.corner_radii, _e6);
+        alpha_1 = ((b_2.params.y * _e95) * _e102);
+        float _e104 = alpha_1;
+        if ((_e104 <= 0.0)) {
             return (0.0).xxxx;
         }
     }
     float2 inv_1 = ((1.0).xx / float2(NagaMipDimensions2D(t_atlas, int(0))));
     float2 limit_1 = b_2.limits.xy;
-    const float4 _e116 = backdrop_sample(input_6.texel, limit_1, inv_1);
-    color_1 = _e116;
+    const float4 _e119 = backdrop_sample(input_6.texel, limit_1, inv_1);
+    color_1 = _e119;
     float sigma_1 = b_2.params.x;
     if ((sigma_1 > 0.0)) {
         float k_2 = (-0.5 / (sigma_1 * sigma_1));
@@ -1280,38 +1280,38 @@ float4 fs_backdrop(FragmentInput_fs_backdrop fragmentinput_fs_backdrop) : SV_Tar
             if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
             loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
             if (!loop_init_1) {
-                float _e168 = i_1;
-                i_1 = (_e168 + 2.0);
+                float _e171 = i_1;
+                i_1 = (_e171 + 2.0);
             }
             loop_init_1 = false;
-            float _e129 = i_1;
-            if ((_e129 <= ceil((3.0 * sigma_1)))) {
+            float _e132 = i_1;
+            if ((_e132 <= ceil((3.0 * sigma_1)))) {
             } else {
                 break;
             }
             {
-                float _e134 = i_1;
-                float _e135 = i_1;
-                float2 pair_1 = float2(_e134, (_e135 + 1.0));
+                float _e137 = i_1;
+                float _e138 = i_1;
+                float2 pair_1 = float2(_e137, (_e138 + 1.0));
                 float2 weight = exp(((pair_1 * pair_1) * k_2));
                 float sum_2 = (weight.x + weight.y);
-                float _e147 = i_1;
-                float2 delta_2 = (b_2.limits.zw * (_e147 + (weight.y / max(sum_2, 1e-20))));
-                float4 _e154 = color_1;
-                const float4 _e157 = backdrop_sample((input_6.texel - delta_2), limit_1, inv_1);
-                const float4 _e160 = backdrop_sample((input_6.texel + delta_2), limit_1, inv_1);
-                color_1 = (_e154 + (sum_2 * (_e157 + _e160)));
-                float _e164 = total;
-                total = (_e164 + (2.0 * sum_2));
+                float _e150 = i_1;
+                float2 delta_2 = (b_2.limits.zw * (_e150 + (weight.y / max(sum_2, 1e-20))));
+                float4 _e157 = color_1;
+                const float4 _e160 = backdrop_sample((input_6.texel - delta_2), limit_1, inv_1);
+                const float4 _e163 = backdrop_sample((input_6.texel + delta_2), limit_1, inv_1);
+                color_1 = (_e157 + (sum_2 * (_e160 + _e163)));
+                float _e167 = total;
+                total = (_e167 + (2.0 * sum_2));
             }
         }
-        float4 _e171 = color_1;
-        float _e172 = total;
-        color_1 = (_e171 / (_e172).xxxx);
+        float4 _e174 = color_1;
+        float _e175 = total;
+        color_1 = (_e174 / (_e175).xxxx);
     }
-    float4 _e175 = color_1;
-    float _e178 = color_1.w;
-    float _e184 = color_1.w;
-    float _e185 = alpha_1;
-    return float4((_e175.xyz / (max(_e178, 1e-7)).xxx), (_e184 * _e185));
+    float4 _e178 = color_1;
+    float _e181 = color_1.w;
+    float _e187 = color_1.w;
+    float _e188 = alpha_1;
+    return float4((_e178.xyz / (max(_e181, 1e-7)).xxx), (_e187 * _e188));
 }

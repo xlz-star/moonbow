@@ -1,6 +1,6 @@
 ///|
-/// 0 是本帧的颜色纹理，1、2 交替读写，-1 是最终呈现目标。
-/// 采样和写入始终分属不同纹理。工作纹理只使用左上角的 width × height。
+/// 0 是根绘制目标，1、2 是交替使用的滤镜纹理，3 起按嵌套深度复用透明图层。
+/// 源为 -1 时只清空新层，目标为 -1 时将根纹理呈现到窗口。
 pub struct BlurPass {
   source : Int32
   target : Int32
@@ -12,7 +12,14 @@ pub struct BlurPass {
   priv dx : Float
   priv dy : Float
   priv sigma : Float
-  priv shape : @scene.BackdropBlur
+  priv shape : @scene.BackdropBlur?
+  priv copy_opacity : Float
+}
+
+///|
+/// 返回父层或写回滤镜结果时保留已有内容。
+pub fn BlurPass::load(self : BlurPass) -> Bool {
+  self.source >= 0 && (self.target == 0 || self.target >= 3)
 }
 
 ///|
@@ -21,11 +28,12 @@ pub struct BlurPlan {
   offsets : Array[Int32]
   mut width : Int32
   mut height : Int32
+  mut layers : Int32
 }
 
 ///|
 pub fn BlurPlan::new() -> BlurPlan {
-  { passes: [], offsets: [], width: 0, height: 0, }
+  { passes: [], offsets: [], width: 0, height: 0, layers: 0, }
 }
 
 ///|
@@ -35,6 +43,7 @@ fn BlurPlan::add(
   self : BlurPlan,
   blur : @scene.BackdropBlur,
   screen : @scene.Bounds,
+  layer : Int32,
 ) -> Unit {
   let t = blur.transform
   let visible = t
@@ -56,7 +65,7 @@ fn BlurPlan::add(
   let mut w = ((padded.right().min(screen.width) - x) / factor).ceil() * factor
   let mut h = ((padded.bottom().min(screen.height) - y) / factor).ceil() *
     factor
-  let mut src = 0
+  let mut src = layer
   let mut limit_x = screen.width
   let mut limit_y = screen.height
   let mut scale : Float = 1.0
@@ -68,12 +77,12 @@ fn BlurPlan::add(
   let mut color_only = factor == 1.0 && blur.color_matrix is Some(_)
   while color_only || (sigma > 0.0 && axis < 2) {
     let region = @scene.Bounds::new(
-      if src == 0 {
+      if src == layer {
         x
       } else {
         0.0
       },
-      if src == 0 {
+      if src == layer {
         y
       } else {
         0.0
@@ -113,7 +122,8 @@ fn BlurPlan::add(
       } else {
         reduced
       },
-      shape: blur,
+      shape: Some(blur),
+      copy_opacity: 0.0,
     })
     src = target
     limit_x = w
@@ -126,7 +136,7 @@ fn BlurPlan::add(
   }
   self.passes.push({
     source: src,
-    target: 0,
+    target: layer,
     width: screen.width.to_int(),
     height: screen.height.to_int(),
     region: @scene.Bounds::new(x, y, 1.0 / factor, 1.0 / factor),
@@ -135,15 +145,49 @@ fn BlurPlan::add(
     dx: 0.0,
     dy: 0.0,
     sigma: 0.0,
-    shape: blur,
+    shape: Some(blur),
+    copy_opacity: 0.0,
   })
 }
 
 ///|
-/// 每个图元占 offsets[i] 到 offsets[i+1] 之前的若干遍。最后一遍将整帧呈现到窗口。
+fn BlurPlan::transfer(
+  self : BlurPlan,
+  screen : @scene.Bounds,
+  source : Int32,
+  target : Int32,
+  opacity : Float,
+) -> Unit {
+  self.passes.push({
+    source,
+    target,
+    width: screen.width.to_int(),
+    height: screen.height.to_int(),
+    region: screen,
+    limit_x: screen.width,
+    limit_y: screen.height,
+    dx: 0.0,
+    dy: 0.0,
+    sigma: 0.0,
+    shape: None,
+    copy_opacity: opacity,
+  })
+}
+
+///|
+fn layer_target(depth : Int32) -> Int32 {
+  if depth == 0 {
+    0
+  } else {
+    depth + 2
+  }
+}
+
+///|
+/// offsets 按绘制顺序索引背景滤镜和图层边界，保持连续多层进入或退出时的顺序。
 pub fn BlurPlan::prepare(
   self : BlurPlan,
-  blurs : ArrayView[@scene.BackdropBlur],
+  scene : @scene.Scene,
   width : UInt32,
   height : UInt32,
 ) -> Unit {
@@ -151,7 +195,9 @@ pub fn BlurPlan::prepare(
   self.offsets.clear()
   self.width = 0
   self.height = 0
-  if blurs.is_empty() {
+  self.layers = 0
+  let blurs = scene.backdrops()
+  if blurs.is_empty() && !scene.has_layers() {
     return
   }
   let screen = @scene.Bounds::new(
@@ -161,24 +207,45 @@ pub fn BlurPlan::prepare(
     Float::from_uint(height),
   )
   self.offsets.push(0)
-  for blur in blurs {
-    self.add(blur, screen)
-    self.offsets.push(self.passes.length())
+  if scene.has_layers() {
+    let mut depth = 0
+    for batch in scene.batches() {
+      match batch.kind {
+        BeginLayer =>
+          for _ in 0..<batch.len {
+            depth += 1
+            self.layers = self.layers.max(depth)
+            self.transfer(screen, -1, layer_target(depth), 0.0)
+            self.offsets.push(self.passes.length())
+          }
+        EndLayer(opacity) =>
+          for _ in 0..<batch.len {
+            self.transfer(
+              screen,
+              layer_target(depth),
+              layer_target(depth - 1),
+              opacity,
+            )
+            depth -= 1
+            self.offsets.push(self.passes.length())
+          }
+        BackdropBlur =>
+          for i in batch.start..<(batch.start + batch.len) {
+            self.add(blurs[i], screen, layer_target(depth))
+            self.offsets.push(self.passes.length())
+          }
+        _ => ()
+      }
+    }
+  } else {
+    for blur in blurs {
+      self.add(blur, screen, 0)
+      self.offsets.push(self.passes.length())
+    }
   }
-  if !self.passes.is_empty() {
-    self.passes.push({
-      source: 0,
-      target: -1,
-      width: width.reinterpret_as_int(),
-      height: height.reinterpret_as_int(),
-      region: screen,
-      limit_x: screen.width,
-      limit_y: screen.height,
-      dx: 0.0,
-      dy: 0.0,
-      sigma: 0.0,
-      shape: blurs[0],
-    })
+  // 仅有透明组时，直接合成到窗口，不额外复制根纹理。
+  if self.width > 0 {
+    self.transfer(screen, 0, -1, 1.0)
   }
 }
 
@@ -199,8 +266,14 @@ pub fn encode_backdrops(
   passes : ArrayView[BlurPass],
 ) -> Unit {
   for pass in passes {
-    let blur = pass.shape
-    let matrix = if pass.source == 0 && pass.target > 0 {
+    guard pass.shape is Some(blur) else {
+      // 清层不绘制。整层合成与逐像素呈现只读取 params。
+      out.pos += 8
+      write_vec4(out, 0.0, -1.0, pass.copy_opacity, 0.0)
+      out.pos += BACKDROP_STRIDE / 4 - 12
+      continue
+    }
+    let matrix = if pass.source == 0 || pass.source >= 3 {
       blur.color_matrix
     } else {
       None
@@ -210,16 +283,12 @@ pub fn encode_backdrops(
     write_vec4(
       out,
       pass.sigma,
-      if pass.target == 0 {
+      if pass.load() {
         blur.opacity
       } else {
         -1.0
       },
-      if pass.target < 0 {
-        1.0
-      } else {
-        0.0
-      },
+      0.0,
       if matrix is None {
         0.0
       } else if pass.region.width > Float::from_int(pass.width) {

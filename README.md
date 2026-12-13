@@ -671,7 +671,7 @@ fn member_card(
 | 尺寸 | `w`、`h`、`size`、`w_full`、`h_full`、`size_full`、`w_relative` / `h_relative`（父元素的比例），`min_w`、`min_h`、`max_w`、`max_h` |
 | 间距 | `p`、`px`、`py`、`pt`、`pr`、`pb`、`pl`，`m`、`mx`、`my`、`mt`、`mb`、`ml_auto`、`mx_auto`，`gap`、`gap_x`、`gap_y` |
 | 定位 | `absolute()` 加上 `top`、`right`、`bottom`、`left`、`left_relative` / `right_relative`、`top_full` / `bottom_full`，相对父元素定位 |
-| 外观 | `bg`，`backdrop_blur`，`border`、`border_t` / `border_r` / `border_b` / `border_l`，`border_color`，`rounded`、`corner_radii`（超过短边一半时按一半画，给很大的值得到胶囊或正圆），`shadow_sm` / `shadow_md` / `shadow_lg`、`shadow`，`opacity` |
+| 外观 | `bg`，`backdrop_blur`，`border`、`border_t` / `border_r` / `border_b` / `border_l`，`border_color`，`rounded`、`corner_radii`（超过短边一半时按一半画，给很大的值得到胶囊或正圆），`shadow_sm` / `shadow_md` / `shadow_lg`、`shadow`，`opacity`、`group_opacity` |
 | 文字（子元素继承） | `text_size`、`text_color`、`font_weight`、`font_family`、`line_height`、`letter_spacing`、`italic`、`underline`、`line_through`、`truncate` |
 | 溢出 | `overflow_hidden`、`overflow_y_scroll(scroll)` |
 | 交互状态 | `hover`、`active`、`focus`、`drag_over`：可以改 `bg`、`border_color` 和 `text_color`（文字颜色传给里面没自己设颜色的文字和图标）；`group(名字)` 加 `group_hover` / `group_active`，鼠标在组里任何位置都算；`on_hover` 在鼠标进出时回调 |
@@ -680,6 +680,7 @@ fn member_card(
 几个容易踩的地方：
 
 - **边框颜色默认透明。** 只写 `border(1.0)` 什么也画不出来，要同时写 `border_color`。
+- `opacity(0.5)` 让每个图元分别变成半透明。开关、卡片等有重叠内容的控件可以用 `group_opacity(0.5)`，先画好整个子树再淡出，白色滑块仍能遮住轨道。两者都保留布局和命中。整体透明度在 0 和 1 之间时，每个嵌套深度复用一张视口大小的透明纹理，组内背景滤镜只采样本组已画出的内容。
 - **背景模糊需要透出底色。** 例如 `@ui.div().rounded(30.0).backdrop_blur(22.0).bg(@scene.rgba(0xffffffb3U))`。模糊从当前帧已画出的内容取样，结果只写入圆角和祖先裁剪的交集，之后再画填充、边框和子元素。若还要裁剪子元素，加上 `overflow_hidden()`。
 - `backdrop_blur(sigma)` 和 `shadow(..., blur=sigma)` 都使用逻辑像素表示的高斯标准差。前者传非正值时关闭。迁移 Flutter 的 `ImageFilter.blur` 可直接使用 sigma，`BoxShadow.blurRadius` 的正值需先换算成 `radius * 0.57735 + 0.5`。
 - `rounded(13.0, shape=Continuous)` 和 `corner_radii(radii, shape=Continuous)` 选用连续圆角。背景、阴影、边框及 `overflow_hidden()` 的子元素裁剪使用同一轮廓。省略 `shape` 时沿用圆弧。
@@ -1301,7 +1302,7 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 - `paint_quad`、`paint_shadow`、`paint_backdrop_blur(bounds, sigma, corner_radii=..., color_matrix=...)` 和 `with_content_mask` 都支持 `corner_shape=Continuous`。
 - `paint_path`（填充或描边；填充色可以是纯色或渐变，渐变相对路径的包围盒）、`paint_svg`、`paint_image`；
 - `paint_text`、`paint_underline`（可以画波浪线）；
-- `with_content_mask`（裁剪）、`with_opacity`（不透明度）。
+- `with_content_mask`（裁剪）、`with_opacity`（逐图元透明度）、`with_group_opacity`（整体透明度）。
 
 ### 9. 动画与定时器
 

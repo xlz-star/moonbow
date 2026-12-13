@@ -256,6 +256,7 @@ priv struct SceneRenderer {
   mut backdrops : InstanceBuffer?
   blur : @encode.BlurPlan
   targets : Array[ImageTexture]
+  layers : Array[ImageTexture]
   mut width : UInt32
   mut height : UInt32
   mut work_width : Int32
@@ -298,6 +299,7 @@ fn SceneRenderer::new(
     backdrops: None,
     blur: @encode.BlurPlan::new(),
     targets: [],
+    layers: [],
     width: 0U,
     height: 0U,
     work_width: 0,
@@ -498,6 +500,10 @@ fn SceneRenderer::release_targets(self : SceneRenderer) -> Unit {
     texture.release()
   }
   self.targets.clear()
+  for texture in self.layers {
+    texture.release()
+  }
+  self.layers.clear()
 }
 
 ///|
@@ -507,7 +513,7 @@ fn SceneRenderer::prepare_blur(
   scene : @scene.Scene,
 ) -> Unit raise {
   let blur = self.blur
-  blur.prepare(scene.backdrops(), self.width, self.height)
+  blur.prepare(scene, self.width, self.height)
   let n = blur.passes.length()
   guard n > 0 else { return }
   let buf = self.prepare(
@@ -521,40 +527,69 @@ fn SceneRenderer::prepare_blur(
   self.staging.reset(n, buf.stride)
   @encode.encode_backdrops(self.staging, blur.passes[:])
   buf.upload(self.device, self.queue, self.globals, self.staging, n)
-  if !self.targets.is_empty() &&
-    self.work_width >= blur.width &&
-    self.work_height >= blur.height {
+  while self.layers.length() < blur.layers {
+    self.layers.push(self.new_target(buf, self.width, self.height))
+  }
+  if blur.width == 0 {
     return
   }
-  self.release_targets()
+  if self.targets.is_empty() {
+    self.targets.push(self.new_target(buf, self.width, self.height))
+  } else if self.work_width >= blur.width && self.work_height >= blur.height {
+    return
+  } else {
+    // 扩大模糊工作区时，保留分辨率未变的根纹理和图层。
+    self.targets.pop().unwrap().release()
+    self.targets.pop().unwrap().release()
+  }
   self.work_width = blur.width
   self.work_height = blur.height
-  for i in 0..<3 {
-    let texture = self.device.create_texture_u32(
-      if i == 0 {
-        self.width
-      } else {
-        blur.width.reinterpret_as_uint()
-      },
-      if i == 0 {
-        self.height
-      } else {
-        blur.height.reinterpret_as_uint()
-      },
-      1U,
-      @wgpu.TextureUsage::from_u64(
-        @wgpu.TEXTURE_USAGE_TEXTURE_BINDING |
-        @wgpu.TEXTURE_USAGE_RENDER_ATTACHMENT,
+  for _ in 0..<2 {
+    self.targets.push(
+      self.new_target(
+        buf,
+        blur.width.reinterpret_as_uint(),
+        blur.height.reinterpret_as_uint(),
       ),
-      @wgpu.TextureDimension::from_u32(@wgpu.TEXTURE_DIMENSION_2D),
-      self.format,
     )
-    let view = texture.create_view()
-    let builder = @wgpu.BindGroupBuilder::new(max_entries=2UL)
-    builder.add_texture_view(0U, view) |> ignore
-    builder.add_sampler(1U, self.sampler()) |> ignore
-    let bind_group = builder.finish(self.device, buf.texture_layout())
-    self.targets.push({ texture, view, bind_group, })
+  }
+}
+
+///|
+fn SceneRenderer::new_target(
+  self : SceneRenderer,
+  buf : InstanceBuffer,
+  width : UInt32,
+  height : UInt32,
+) -> ImageTexture {
+  let texture = self.device.create_texture_u32(
+    width,
+    height,
+    1U,
+    @wgpu.TextureUsage::from_u64(
+      @wgpu.TEXTURE_USAGE_TEXTURE_BINDING |
+      @wgpu.TEXTURE_USAGE_RENDER_ATTACHMENT,
+    ),
+    @wgpu.TextureDimension::from_u32(@wgpu.TEXTURE_DIMENSION_2D),
+    self.format,
+  )
+  let view = texture.create_view()
+  let builder = @wgpu.BindGroupBuilder::new(max_entries=2UL)
+  builder.add_texture_view(0U, view) |> ignore
+  builder.add_sampler(1U, self.sampler()) |> ignore
+  let bind_group = builder.finish(self.device, buf.texture_layout())
+  { texture, view, bind_group, }
+}
+
+///|
+fn SceneRenderer::attachment(
+  self : SceneRenderer,
+  index : Int32,
+) -> ImageTexture {
+  if index >= 3 {
+    self.layers[index - 3]
+  } else {
+    self.targets[index]
   }
 }
 
@@ -675,8 +710,12 @@ fn SceneRenderer::filter_pass(
   index : Int32,
 ) -> @wgpu.RenderPass {
   let p = self.blur.passes[index]
-  let dest = if p.target < 0 { target } else { self.targets[p.target].view }
-  let pass = if p.target == 0 {
+  let dest = if p.target < 0 || (p.target == 0 && self.blur.width == 0) {
+    target
+  } else {
+    self.attachment(p.target).view
+  }
+  let pass = if p.load() {
     encoder.begin_render_pass_color_load(dest)
   } else {
     encoder.begin_render_pass_color_clear(dest, 0.0, 0.0, 0.0, 0.0)
@@ -689,8 +728,15 @@ fn SceneRenderer::filter_pass(
     0.0,
     1.0,
   )
+  if p.source < 0 {
+    return pass
+  }
   self.backdrops.unwrap().bind(pass)
-  pass.set_bind_group(1U, self.targets[p.source].bind_group, no_dynamic_offsets)
+  pass.set_bind_group(
+    1U,
+    self.attachment(p.source).bind_group,
+    no_dynamic_offsets,
+  )
   draw_instances(pass, index, 1)
   pass
 }
@@ -704,7 +750,7 @@ fn SceneRenderer::encode(
   background : @scene.Rgba,
 ) -> Unit {
   let blur = self.blur
-  let active = !blur.passes.is_empty()
+  let active = blur.width > 0
   let mut pass = encoder.begin_render_pass_color_clear(
     if active {
       self.targets[0].view
@@ -720,7 +766,7 @@ fn SceneRenderer::encode(
     match kind {
       Quad => self.quads.unwrap().bind(pass)
       Shadow => self.shadows.unwrap().bind(pass)
-      BackdropBlur => {
+      BeginLayer | EndLayer(_) | BackdropBlur => {
         for i in blur.offsets[start]..<blur.offsets[start + count] {
           pass.end()
           pass.release()

@@ -90,6 +90,10 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
   for run in recording.runs {
     let (kind, n) = run
     match kind {
+      BeginLayer | EndLayer(_) => {
+        self.has_layers = true
+        self.push_run(kind, 0, n)
+      }
       Quad => {
         self.push_run(kind, self.quads.length(), n)
         for i in quad..<(quad + n) {

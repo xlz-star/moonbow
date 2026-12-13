@@ -59,7 +59,8 @@ typedef struct {
   UINT width, height;
   ID3D11Buffer *viewport, *batch;
   UINT first_instance;
-  Attachment blur[3];
+  Attachment *attachments;
+  int capacity;
   Pipeline pipelines[ARRAYSIZE(shaders)];
 } Renderer;
 
@@ -80,10 +81,11 @@ void gpui_native_release(Renderer *r) {
     DROP(p->vs);
     DROP(p->ps);
   }
-  for (int i = 0; i < 3; i++) {
-    DROP(r->blur[i].target);
-    DROP(r->blur[i].view);
+  for (int i = 0; i < r->capacity; i++) {
+    DROP(r->attachments[i].target);
+    DROP(r->attachments[i].view);
   }
+  free(r->attachments);
   DROP(r->batch);
   DROP(r->viewport);
   DROP(r->target);
@@ -326,8 +328,8 @@ int32_t gpui_native_write(Renderer *r, ID3D11ShaderResourceView *view, int32_t l
 void gpui_native_drop_texture(ID3D11ShaderResourceView *view) { DROP(view); }
 
 static int prepare_attachment(Renderer *r, int i, UINT w, UINT h) {
-  Attachment *a = &r->blur[i];
-  if (i ? a->width >= w && a->height >= h : a->width == w && a->height == h) return 1;
+  Attachment *a = &r->attachments[i];
+  if ((i == 1 || i == 2) ? a->width >= w && a->height >= h : a->width == w && a->height == h) return 1;
   D3D11_TEXTURE2D_DESC desc = {0};
   desc.Width = w;
   desc.Height = h;
@@ -352,11 +354,12 @@ static int prepare_attachment(Renderer *r, int i, UINT w, UINT h) {
   return 1;
 }
 
+#include "attachments.h"
+
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
-                          int32_t bw, int32_t bh) {
-  if (bw && (!prepare_attachment(r, 0, r->width, r->height) ||
-             !prepare_attachment(r, 1, bw, bh) || !prepare_attachment(r, 2, bw, bh))) return 0;
-  ID3D11RenderTargetView *output = bw ? r->blur[0].target : r->target;
+                          int32_t bw, int32_t bh, int32_t layers) {
+  if (!prepare_attachments(r, r->width, r->height, bw, bh, layers)) return 0;
+  ID3D11RenderTargetView *output = bw ? r->attachments[0].target : r->target;
   const float color[] = {red, green, blue, alpha};
   // Flip 模式每次 Present 都会解除后台缓冲的绑定。
   ID3D11DeviceContext_OMSetRenderTargets(r->context, 1, &output, NULL);
@@ -380,19 +383,20 @@ void gpui_native_draw(Renderer *r, int32_t binding, ID3D11ShaderResourceView *te
   ID3D11DeviceContext_DrawInstanced(c, 4, count, 0, 0);
 }
 
-void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h, int32_t index) {
+void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h,
+                        int32_t index, int32_t load) {
   ID3D11DeviceContext *c = r->context;
   ID3D11ShaderResourceView *none = NULL;
   ID3D11DeviceContext_PSSetShaderResources(c, 0, 1, &none);
-  ID3D11RenderTargetView *output = dst < 0 ? r->target : r->blur[dst].target;
+  ID3D11RenderTargetView *output = dst < 0 ? r->target : r->attachments[dst].target;
   ID3D11DeviceContext_OMSetRenderTargets(c, 1, &output, NULL);
   const D3D11_VIEWPORT viewport = {0, 0, (float)w, (float)h, 0, 1};
   ID3D11DeviceContext_RSSetViewports(c, 1, &viewport);
-  if (dst != 0) {
+  if (!load) {
     const float clear[4] = {0};
     ID3D11DeviceContext_ClearRenderTargetView(c, output, clear);
   }
-  gpui_native_draw(r, 7, r->blur[src].view, index, 1);
+  if (src >= 0) gpui_native_draw(r, 7, r->attachments[src].view, index, 1);
 }
 
 uint32_t gpui_native_end(Renderer *r) {

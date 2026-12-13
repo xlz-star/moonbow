@@ -48,15 +48,17 @@ pub struct BlurPass {
   height : Int32
   // private fields
 }
+pub fn BlurPass::load(Self) -> Bool
 
 pub struct BlurPlan {
   passes : Array[BlurPass]
   offsets : Array[Int32]
   mut width : Int32
   mut height : Int32
+  mut layers : Int32
 }
 pub fn BlurPlan::new() -> Self
-pub fn BlurPlan::prepare(Self, ArrayView[@scene.BackdropBlur], UInt32, UInt32) -> Unit
+pub fn BlurPlan::prepare(Self, @scene.Scene, UInt32, UInt32) -> Unit
 
 pub struct InstanceData {
   mut data : FixedArray[Float]

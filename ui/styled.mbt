@@ -448,11 +448,19 @@ pub fn[B : @scene.IntoBackground] Div::bg(self : Div, color : B) -> Div {
 }
 
 ///|
-/// 整个元素（含阴影和子元素）的不透明度，0 到 1，嵌套时相乘。只影响绘制，
-/// 布局和鼠标命中不变。
+/// 每个图元（含阴影和子元素）分别乘上不透明度，0 到 1。重叠处会透出底层。
+/// 只影响绘制，布局和鼠标命中不变。
 pub fn Div::opacity(self : Div, opacity : Float) -> Div {
   let s = self.style
   s.opacity = opacity
+  self
+}
+
+///|
+/// 先绘制整个元素（含阴影和子元素），再整体应用一次不透明度，0 到 1。
+/// 中间值使用可复用的离屏图层。组内背景滤镜只读取当前层内已绘制的内容。
+pub fn Div::group_opacity(self : Div, opacity : Float) -> Div {
+  self.style.group_opacity = opacity
   self
 }
 

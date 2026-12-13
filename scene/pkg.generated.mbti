@@ -212,6 +212,8 @@ pub(all) struct PrimitiveBatch {
 pub(all) enum PrimitiveKind {
   Shadow
   BackdropBlur
+  BeginLayer
+  EndLayer(Float)
   Quad
   MonochromeSprite(Int32)
   PathSprite(Int32)
@@ -248,6 +250,7 @@ pub fn Scene::backdrops(Self) -> ArrayView[BackdropBlur]
 pub fn Scene::batches(Self) -> ArrayView[PrimitiveBatch]
 pub fn Scene::clear(Self) -> Unit
 pub fn Scene::clip(Self) -> ContentMask
+pub fn Scene::has_layers(Self) -> Bool
 pub fn Scene::images(Self) -> ArrayView[ImageSprite]
 pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, content_mask? : ContentMask) -> Unit
 pub fn Scene::insert_image(Self, ImageSprite) -> Unit
@@ -269,6 +272,7 @@ pub fn Scene::set_transform(Self, Transform, ContentMask) -> Unit
 pub fn Scene::shadows(Self) -> ArrayView[Shadow]
 pub fn Scene::sprites(Self) -> ArrayView[MonochromeSprite]
 pub fn Scene::transform(Self) -> Transform
+pub fn Scene::with_group_opacity(Self, Float, () -> Unit) -> Unit
 
 type SceneMark
 

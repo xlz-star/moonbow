@@ -414,6 +414,7 @@ pub fn Div::group(Self, String) -> Self
 pub fn Div::group_active(Self, String, (StyleRefinement) -> StyleRefinement) -> Self
 pub fn[T] Div::group_drag_over(Self, DragType[T], String, (StyleRefinement) -> StyleRefinement) -> Self
 pub fn Div::group_hover(Self, String, (StyleRefinement) -> StyleRefinement) -> Self
+pub fn Div::group_opacity(Self, Float) -> Self
 pub fn Div::h(Self, Float) -> Self
 pub fn Div::h_full(Self) -> Self
 pub fn Div::h_relative(Self, Float) -> Self
@@ -1195,6 +1196,7 @@ pub(all) struct Style {
   mut backdrop_blur : Float
   mut backdrop_color_matrix : @scene.ColorMatrix?
   mut opacity : Float
+  mut group_opacity : Float
   mut transform : @scene.Transform
   mut overflow_x : Overflow
   mut overflow_y : Overflow
@@ -1448,6 +1450,7 @@ pub fn[T] Window::use_keyed_state(Self, KeyedState[T], String, () -> T) -> T
 pub fn Window::viewport_size(Self) -> (Float, Float)
 pub fn Window::with_content_mask(Self, @scene.Bounds, () -> Unit, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape) -> Unit
 pub fn[T] Window::with_element_id(Self, String?, () -> T) -> T
+pub fn Window::with_group_opacity(Self, Float, () -> Unit) -> Unit
 pub fn Window::with_opacity(Self, Float, () -> Unit) -> Unit
 pub fn Window::with_text_style(Self, TextRefinement, () -> Unit) -> Unit
 pub fn Window::with_transform(Self, @scene.Transform, () -> Unit) -> Unit

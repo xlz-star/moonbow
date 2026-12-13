@@ -24,6 +24,8 @@ typedef struct {
   uint32_t sizes[kKinds];
 } Frame;
 
+typedef id<MTLTexture> Attachment;
+
 typedef struct {
   id<MTLDevice> device;
   id<MTLCommandQueue> queue;
@@ -33,7 +35,8 @@ typedef struct {
   PlatformView *view;
   CAMetalLayer *layer;
   id<MTLTexture> offscreen;
-  id<MTLTexture> blur[3];
+  Attachment *attachments;
+  int capacity;
   Frame frames[kFrames];
   unsigned current;
   // 仅在 begin 到 end 之间使用，自动释放池包含 drawable 和编码器。
@@ -47,7 +50,8 @@ void gpui_native_release(Renderer *r) {
   [r->layer release];
   [r->view release];
   [r->offscreen release];
-  for (int i = 0; i < 3; i++) [r->blur[i] release];
+  for (int i = 0; i < r->capacity; i++) [r->attachments[i] release];
+  free(r->attachments);
   for (int i = 0; i < kFrames; i++) {
     // 已提交的命令缓冲会自行保留 GPU 使用中的资源。
     [r->frames[i].pending release];
@@ -264,9 +268,10 @@ int32_t gpui_native_write(Renderer *r, id<MTLTexture> texture, int32_t level, mo
 
 void gpui_native_drop_texture(id<MTLTexture> texture) { [texture release]; }
 
-static BOOL prepare_attachment(Renderer *r, int i, MTLPixelFormat format, NSUInteger w, NSUInteger h) {
-  id<MTLTexture> old = r->blur[i];
-  if (i ? old.width >= w && old.height >= h : old.width == w && old.height == h) return YES;
+static BOOL prepare_attachment(Renderer *r, int i, NSUInteger w, NSUInteger h) {
+  id<MTLTexture> old = r->attachments[i];
+  if ((i == 1 || i == 2) ? old.width >= w && old.height >= h : old.width == w && old.height == h) return YES;
+  MTLPixelFormat format = r->layer ? r->drawable.texture.pixelFormat : r->offscreen.pixelFormat;
   MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
       width:w height:h mipmapped:NO];
   desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
@@ -274,9 +279,11 @@ static BOOL prepare_attachment(Renderer *r, int i, MTLPixelFormat format, NSUInt
   id<MTLTexture> next = [r->device newTextureWithDescriptor:desc];
   if (!next) return NO;
   [old release];
-  r->blur[i] = next;
+  r->attachments[i] = next;
   return YES;
 }
+
+#include "attachments.h"
 
 static void bind_frame(Renderer *r, NSUInteger width, NSUInteger height) {
   Frame *frame = &r->frames[r->current];
@@ -288,18 +295,16 @@ static void bind_frame(Renderer *r, NSUInteger width, NSUInteger height) {
 }
 
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
-                          int32_t bw, int32_t bh) {
+                          int32_t bw, int32_t bh, int32_t layers) {
   r->pool = [[NSAutoreleasePool alloc] init];
   r->drawable = [r->layer nextDrawable];
   id<MTLTexture> target = r->layer ? r->drawable.texture : r->offscreen;
-  if (!target || (bw && (!prepare_attachment(r, 0, target.pixelFormat, target.width, target.height) ||
-                         !prepare_attachment(r, 1, target.pixelFormat, bw, bh) ||
-                         !prepare_attachment(r, 2, target.pixelFormat, bw, bh)))) {
+  if (!target || !prepare_attachments(r, target.width, target.height, bw, bh, layers)) {
     [r->pool drain];
     return 0;
   }
   MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-  pass.colorAttachments[0].texture = bw ? r->blur[0] : target;
+  pass.colorAttachments[0].texture = bw ? r->attachments[0] : target;
   pass.colorAttachments[0].loadAction = MTLLoadActionClear;
   pass.colorAttachments[0].clearColor = MTLClearColorMake(red, green, blue, alpha);
   pass.colorAttachments[0].storeAction = MTLStoreActionStore;
@@ -326,17 +331,19 @@ void gpui_native_draw(Renderer *r, int32_t binding, id<MTLTexture> texture, int3
               instanceCount:count baseInstance:start];
 }
 
-void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h, int32_t index) {
+void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h,
+                        int32_t index, int32_t load) {
   [r->encoder endEncoding];
   MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-  pass.colorAttachments[0].texture = dst < 0 ? (r->layer ? r->drawable.texture : r->offscreen) : r->blur[dst];
-  pass.colorAttachments[0].loadAction = dst == 0 ? MTLLoadActionLoad : MTLLoadActionClear;
+  id<MTLTexture> target = r->layer ? r->drawable.texture : r->offscreen;
+  pass.colorAttachments[0].texture = dst < 0 ? target : r->attachments[dst];
+  pass.colorAttachments[0].loadAction = load ? MTLLoadActionLoad : MTLLoadActionClear;
   pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
   pass.colorAttachments[0].storeAction = MTLStoreActionStore;
   r->encoder = [r->frames[r->current].pending renderCommandEncoderWithDescriptor:pass];
   [r->encoder setViewport:(MTLViewport){0, 0, w, h, 0, 1}];
-  bind_frame(r, r->blur[0].width, r->blur[0].height);
-  gpui_native_draw(r, 7, r->blur[src], index, 1);
+  bind_frame(r, target.width, target.height);
+  if (src >= 0) gpui_native_draw(r, 7, r->attachments[src], index, 1);
 }
 
 uint32_t gpui_native_end(Renderer *r) {

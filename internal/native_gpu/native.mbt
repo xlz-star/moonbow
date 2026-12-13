@@ -75,6 +75,7 @@ extern "C" fn native_begin(
   a : Float,
   blur_width : Int32,
   blur_height : Int32,
+  layers : Int32,
 ) -> Bool = "gpui_native_begin"
 
 ///|
@@ -94,6 +95,7 @@ extern "C" fn native_filter(
   width : Int32,
   height : Int32,
   index : Int32,
+  load : Bool,
 ) = "gpui_native_filter"
 
 ///|
@@ -381,7 +383,7 @@ pub fn Renderer::draw(
     @encode.encode_path_sprites,
   )
   let blur = self.blur
-  blur.prepare(scene.backdrops(), self.width, self.height)
+  blur.prepare(scene, self.width, self.height)
   if !blur.passes.is_empty() {
     self.upload_instances(
       7,
@@ -405,6 +407,7 @@ pub fn Renderer::draw(
     background.a,
     blur.width,
     blur.height,
+    blur.layers,
   ) else {
     raise AcquireFailed
   }
@@ -413,10 +416,11 @@ pub fn Renderer::draw(
     match kind {
       Quad => native_draw(ctx, 1, none, start, count)
       Shadow => native_draw(ctx, 2, none, start, count)
-      BackdropBlur =>
+      BeginLayer | EndLayer(_) | BackdropBlur =>
         for i in blur.offsets[start]..<blur.offsets[start + count] {
           let p = blur.passes[i]
-          native_filter(ctx, p.source, p.target, p.width, p.height, i)
+          let dst = if p.target == 0 && blur.width == 0 { -1 } else { p.target }
+          native_filter(ctx, p.source, dst, p.width, p.height, i, p.load())
         }
       MonochromeSprite(page) =>
         native_draw(ctx, 3, self.pages[page].texture, start, count)
@@ -430,7 +434,8 @@ pub fn Renderer::draw(
         native_draw(ctx, 6, self.pages[page].texture, start, count)
     }
   })
-  if blur.passes.last() is Some(p) {
+  if blur.width > 0 {
+    let p = blur.passes[blur.passes.length() - 1]
     native_filter(
       ctx,
       p.source,
@@ -438,6 +443,7 @@ pub fn Renderer::draw(
       p.width,
       p.height,
       blur.passes.length() - 1,
+      p.load(),
     )
   }
   let status = native_end(ctx)

@@ -258,3 +258,113 @@ test "原生和 wgpu 的连续角、阴影、交替矩阵及普通模糊跨批�
     }
   }
 }
+
+///|
+test "51×31 开关整体半透明，28 像素白色滑块遮住灰色和绿色轨道" {
+  let scene = @scene.Scene::new()
+  let white = @scene.rgb(0xffffffU)
+  let atlas = @scene.Atlas::new(page_size=16)
+  for i, track in [@scene.rgba(0x78788052U), @scene.rgb(0x34c759U)] {
+    let x = if i == 0 { 0.0F } else { 60.0F }
+    let thumb = @scene.Bounds::new(
+      if i == 0 {
+        1.5
+      } else {
+        81.5
+      },
+      1.5,
+      28.0,
+      28.0,
+    )
+    let radii = @scene.Corners::all(14.0)
+    scene.with_group_opacity(0.5, () => {
+      scene.insert_quad(
+        @scene.Quad::new(
+          @scene.Bounds::new(x, 0.0, 51.0, 31.0),
+          background=Solid(track),
+          corner_radii=@scene.Corners::all(15.5),
+        ),
+      )
+      scene.insert_shadow(
+        @scene.Shadow::new(
+          thumb,
+          @scene.rgba(0x00000040U),
+          corner_radii=radii,
+          blur_radius=2.0,
+        ),
+      )
+      scene.insert_quad(
+        @scene.Quad::new(thumb, background=Solid(white), corner_radii=radii),
+      )
+    })
+  }
+  let check = (pixels : Bytes) => {
+    for
+      (x, expected) in [
+        (15, [255, 255, 255]),
+        (40, [233, 233, 235]),
+        (70, [154, 227, 172]),
+        (95, [255, 255, 255]),
+      ] {
+      let offset = (15 * 111 + x) * 4
+      for c, value in expected {
+        assert_true((pixels[offset + c].to_int() - value).abs() <= 1)
+      }
+      assert_eq(pixels[offset + 3], b'\xFF')
+    }
+  }
+  check(render_offscreen(scene, atlas, white, 111U, 31U))
+  if @host.MACOS || @host.WINDOWS {
+    let renderer = @native_gpu.Renderer::offscreen(111U, 31U)
+    defer renderer.release()
+    renderer.draw(scene, atlas, white)
+    check(renderer.read_pixels())
+  }
+}
+
+///|
+test "同透明度图层嵌套重放，组内背景变换和模糊只读取当前层" {
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new(page_size=16)
+  let blue = @scene.rgb(0x0000ffU)
+  let red = @scene.rgb(0xff0000U)
+  let bounds = @scene.Bounds::new(2.0, 2.0, 28.0, 28.0)
+  let mark = scene.mark()
+  scene.with_group_opacity(0.5, () => {
+    scene.with_group_opacity(0.5, () => {
+      scene.insert_quad(@scene.Quad::new(bounds, background=Solid(red)))
+      scene.insert_backdrop_blur(bounds, 1.0, color_matrix={
+        r: (0.0, 1.0, 0.0, 0.0, 0.0),
+        g: (1.0, 0.0, 0.0, 0.0, 0.0),
+        b: (0.0, 0.0, 1.0, 0.0, 0.0),
+        a: (0.0, 0.0, 0.0, 1.0, 0.0),
+      })
+    })
+  })
+  let group = scene.record_since(mark)
+  scene.clear()
+  scene.replay(group)
+  scene.insert_quad(
+    @scene.Quad::new(
+      @scene.Bounds::new(4.0, 4.0, 4.0, 4.0),
+      background=Solid(red),
+    ),
+  )
+  let pixels = render_offscreen(scene, atlas, blue, 32U, 32U)
+  let center = (16 * 32 + 16) * 4
+  assert_eq(pixels[center], b'\x00')
+  assert_true((pixels[center + 1].to_int() - 64).abs() <= 1)
+  assert_true((pixels[center + 2].to_int() - 191).abs() <= 1)
+  let front = (6 * 32 + 6) * 4
+  assert_eq(pixels[front:front + 4], b"\xFF\x00\x00\xFF"[:])
+  assert_eq(pixels[0:4], b"\x00\x00\xFF\xFF"[:])
+  if @host.MACOS || @host.WINDOWS {
+    let renderer = @native_gpu.Renderer::offscreen(32U, 32U)
+    defer renderer.release()
+    renderer.draw(scene, atlas, blue)
+    let native = renderer.read_pixels()
+    for i in 0..<pixels.length() {
+      assert_true((native[i].to_int() - pixels[i].to_int()).abs() <= 2)
+    }
+  }
+}
