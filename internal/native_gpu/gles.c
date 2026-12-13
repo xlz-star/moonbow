@@ -51,7 +51,7 @@ typedef struct {
   EGLContext context;
   EGLSurface surface;
   Current previous;
-  int window;
+  EGLNativeWindowType window;
   uint32_t width, height;
   GLuint viewport;
   Attachment *attachments;
@@ -114,6 +114,13 @@ void gpui_native_release(Renderer *r) {
   free(r);
 }
 
+static int create_window_surface(Renderer *r) {
+  r->surface = eglCreateWindowSurface(r->display, r->config, r->window, NULL);
+  if (r->surface) return 1;
+  egl_error("eglCreateWindowSurface");
+  return 0;
+}
+
 // 宿主持有原生窗口直到 EGLSurface 销毁。句柄为 0 时创建离屏表面。
 Renderer *gpui_native_new(uint64_t handle) {
   Renderer *r = calloc(1, sizeof(*r));
@@ -124,7 +131,7 @@ Renderer *gpui_native_new(uint64_t handle) {
     free(r);
     return NULL;
   }
-  r->window = handle != 0;
+  r->window = (EGLNativeWindowType)(uintptr_t)handle;
   const EGLint attrs[] = {
       EGL_SURFACE_TYPE, r->window ? EGL_WINDOW_BIT : EGL_PBUFFER_BIT,
       EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
@@ -141,14 +148,7 @@ Renderer *gpui_native_new(uint64_t handle) {
     egl_error("eglCreateContext ES 3.1");
     goto fail;
   }
-  if (r->window) {
-    EGLNativeWindowType window = (EGLNativeWindowType)(uintptr_t)handle;
-    r->surface = eglCreateWindowSurface(r->display, r->config, window, NULL);
-    if (!r->surface) {
-      egl_error("eglCreateWindowSurface");
-      goto fail;
-    }
-  }
+  if (r->window && !create_window_surface(r)) goto fail;
   return r;
 fail:
   gpui_native_release(r);
@@ -158,6 +158,30 @@ fail:
 int32_t gpui_native_resize(Renderer *r, uint32_t width, uint32_t height) {
   if (r->width == width && r->height == height) return 1;
   if (width > INT32_MAX || height > INT32_MAX) return 0;
+#ifdef __ANDROID__
+  // SurfaceView 改变尺寸后，部分驱动到下一次 swap 才换掉旧缓冲。失焦后可能
+  // 不再有下一帧。只在尺寸滞后时重建窗口表面，保留上下文、管线和纹理。
+  if (r->window && r->width) {
+    EGLint w, h;
+    if (!eglQuerySurface(r->display, r->surface, EGL_WIDTH, &w) ||
+        !eglQuerySurface(r->display, r->surface, EGL_HEIGHT, &h)) {
+      egl_error("eglQuerySurface");
+      return 0;
+    }
+    if (w != (EGLint)width || h != (EGLint)height) {
+      if (eglGetCurrentContext() == r->context &&
+          !eglMakeCurrent(r->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        egl_error("eglMakeCurrent");
+        return 0;
+      }
+      if (!eglDestroySurface(r->display, r->surface)) {
+        egl_error("eglDestroySurface");
+        return 0;
+      }
+      if (!create_window_surface(r)) return 0;
+    }
+  }
+#endif
   // 窗口缓冲随平台视图的布局调整，不能在这里固定尺寸。
   EGLSurface target = r->surface;
   if (!r->window) {
