@@ -1058,6 +1058,7 @@ impl @ui.Render for Editor with fn render(self, window, cx) {
 
 在 `main` 里先调用 `bind_editor_keys(app)` 登记按键，再打开窗口。
 
+- 单行输入框继承父元素的 `.text_left()`、`.text_center()` 和 `.text_right()`。数字字段可以用 `@ui.div().flex_1().min_w(0.0).text_right().child(input)` 占满行内剩余宽度。正文和占位符靠右，点击数字左侧的空白会把光标放到数字开头。文字放不下时，输入框会随光标水平滚动。
 - `multiline=true` 时，输入框按宽度折行，高度随行数增加；超过 `max_lines` 行以后在框内滚动。
 - 默认每行等高。用 `@ui.TextInput::new(cx, multiline=true, auto_line_height=true)` 可以让正文和占位符逐行适应回退字体。每行取最大上伸与最大下伸之和，四舍五入到逻辑像素，至少为父元素设置的行高。空行保留父元素的行高。用 `text_system.layout(text, style, auto_line_height=true)` 测量时，`layout.line_metrics(i)` 返回第 `i` 行的行顶和实际高度，行号从 0 开始。
 - 需要预留编辑区时，在多行输入框上设置 `min_lines=8, max_lines=16`。最小高度按 8 行样式行高计算，正文或占位符可以把输入框撑高。占位符更高时，预留编辑区垂直居中，空光标和占位符一起下移，最多用到下内边距。不设置 `min_lines` 时保持顶部对齐。

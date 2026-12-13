@@ -244,6 +244,106 @@ test "输入框：内容比输入框宽时滚动，光标保持可见" {
 }
 
 ///|
+test "单行输入框继承右对齐，空白点击、拖选、预编辑和候选框跟随正文" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => @ui.TextInput::new(cx, placeholder="3600"))
+  let style = { ..@ui.default_text.style, letter_spacing: Some(-0.41), }
+  let render = () => {
+    frame(
+      window,
+      @ui.div().w(300.0).text_right().letter_spacing(-0.41).child(input),
+    )
+  }
+  // 文字区从 11 到 289，行尾留出 2 像素的光标。
+  render()
+  let hint = text_align_extent(
+    window,
+    input.read(app).style().placeholder_color,
+  )
+  assert_true((hint.1 - 287.0).abs() < 3.0)
+  press_at(window, 120.0, 15.0)
+  release_at(window, 120.0, 15.0)
+  render()
+  assert_eq(window.ime_cursor_bounds().unwrap().right(), 289.0)
+  window.dispatch_ime_commit("3600")
+  render()
+  let layout = app.text_system().layout("3600", style)
+  let start : Float = 287.0 - layout.width()
+  assert_eq(window.scene().sprites()[0].bounds.x, hint.0)
+  assert_true((window.ime_cursor_bounds().unwrap().x - 287.0).abs() < 0.01)
+  press_at(window, 180.0, 15.0)
+  render()
+  assert_eq(input.read(app).selected_range(), (0, 0))
+  let leading = window.ime_cursor_bounds().unwrap()
+  assert_true((leading.right() - start).abs() < 0.01)
+  assert_eq(bounds_of(window, input.read(app).style().caret_color), leading)
+  let mid = start + layout.position_for_index(2).0
+  move_to(window, mid, 15.0)
+  release_at(window, mid, 15.0)
+  render()
+  assert_eq(input.read(app).selected_range(), (0, 2))
+  let selection = bounds_of(window, input.read(app).style().selection_color)
+  assert_true((selection.x - start).abs() <= 0.5)
+  assert_true((selection.right() - mid).abs() <= 0.5)
+  window.dispatch_ime_preedit("12", None)
+  render()
+  assert_eq(input.read(app).text(), "1200")
+  let marked = app.text_system().layout("1200", style)
+  let ime = window.ime_cursor_bounds().unwrap()
+  assert_true((ime.right() + marked.width() - 287.0).abs() < 0.01)
+  let caret = bounds_of(window, input.read(app).style().caret_color)
+  assert_true(
+    (caret.x - ime.right() - marked.position_for_index(2).0).abs() <= 0.5,
+  )
+}
+
+///|
+test "单行右对齐在溢出时跟随光标滚动，收短和改宽后重新对齐，行尾空格可编辑" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => @ui.TextInput::new(cx))
+  let render = (width : Float) => {
+    frame(window, @ui.div().w(width).text_right().child(input))
+  }
+  let cursor = () => window.ime_cursor_bounds().unwrap().x
+  render(100.0)
+  input.read(app).focus_handle().focus(window)
+  render(100.0)
+  let long = "0123456789".repeat(10)
+  window.dispatch_ime_commit(long)
+  render(100.0)
+  assert_true((cursor() - 87.0).abs() < 0.01)
+  let layout = app.text_system().layout(long, @ui.default_text.style)
+  let x : Float = 87.0 - layout.width() + layout.position_for_index(98).0
+  press_at(window, x, 15.0)
+  release_at(window, x, 15.0)
+  assert_eq(input.read(app).selected_range(), (98, 98))
+  press_keys(window, "home")
+  render(100.0)
+  assert_eq(cursor(), 11.0)
+  press_keys(window, "end")
+  render(100.0)
+  assert_true((cursor() - 87.0).abs() < 0.01)
+  input.update(app, (state, cx) => state.set_text("12 ", cx))
+  render(100.0)
+  assert_true((cursor() - 87.0).abs() < 0.01)
+  let first = window.scene().sprites()[0].bounds.x
+  press_keys(window, "left")
+  render(100.0)
+  assert_true(cursor() < 87.0)
+  assert_eq(window.scene().sprites()[0].bounds.x, first)
+  let before = cursor()
+  render(300.0)
+  assert_true((cursor() - before - 200.0).abs() < 0.01)
+  frame(window, @ui.div().w(300.0).text_center().child(input))
+  press_keys(window, "cmd-a")
+  press_keys(window, "backspace")
+  frame(window, @ui.div().w(300.0).text_center().child(input))
+  assert_eq(cursor(), 149.0)
+}
+
+///|
 /// 本帧画出的光标（蓝色、2 像素宽的矩形）。
 fn caret_visible(window : @ui.Window) -> Bool {
   window

@@ -239,8 +239,8 @@ struct TextInput {
   mut layout : @text.TextLayout?
   /// 文字区域在窗口中的位置
   mut bounds : @scene.Bounds
-  /// 内容比输入框宽时向左滚动的距离
-  mut scroll_x : Float
+  /// 单行正文相对编辑区左边的位移。短文本按对齐方式右移，长文本随光标向左滚动。
+  mut offset_x : Float
   /// 多行时内容比输入框高，向上滚动的距离
   mut scroll_y : Float
   mut max_scroll_y : Float
@@ -329,7 +329,7 @@ pub fn TextInput::new(
     selecting: false,
     layout: None,
     bounds: @scene.Bounds::new(0.0, 0.0, 0.0, 0.0),
-    scroll_x: 0.0,
+    offset_x: 0.0,
     scroll_y: 0.0,
     max_scroll_y: 0.0,
     autoscroll: false,
@@ -968,12 +968,49 @@ fn TextInput::select_word_at(
 }
 
 ///|
+/// 行尾给光标留出宽度，空光标和占位符按同一可用宽度对齐。
+fn TextInput::visible_width(self : TextInput) -> Float {
+  (self.bounds.width - cursor_width).max(0.0)
+}
+
+///|
+fn TextInput::single_line_offset(
+  self : TextInput,
+  layout : @text.TextLayout,
+  caret : Float,
+  align : TextAlign,
+) -> Float {
+  let visible = self.visible_width()
+  let mut left = 0.0F
+  let mut right = layout.width()
+  // 排版宽度不计行尾空白。编辑时要保留这些位置，包括从右往左的行末。
+  let end = self.content.length()
+  if self.content.get_char(end - 1) is Some(ch) && ch.is_whitespace() {
+    let tail = if self.cursor_offset() == end {
+      caret
+    } else {
+      layout.position_for_index(end).0
+    }
+    left = left.min(tail)
+    right = right.max(tail)
+  }
+  if right - left <= visible {
+    @text.line_align_offset(right - left, visible, align) - left
+  } else {
+    // 保留上次滚动位置，先消除两端留白，再让光标留在可见范围。
+    self.offset_x
+    .clamp(min=visible - right, max=-left)
+    .clamp(min=-caret, max=visible - caret)
+  }
+}
+
+///|
 /// 鼠标位置（窗口坐标）对应的文本偏移。
 fn TextInput::index_for_mouse(self : TextInput, position : Point) -> Int32 {
   match self.layout {
     Some(layout) =>
       layout.index_for_position(
-        position.x - self.bounds.x + self.scroll_x,
+        position.x - (self.bounds.x + self.offset_x),
         position.y - self.bounds.y + self.scroll_y,
       )
     None => 0
@@ -990,8 +1027,14 @@ fn TextInput::caret_bounds(self : TextInput, index : Int32) -> @scene.Bounds {
     }
     None => (0.0, 0.0, self.line_height)
   }
+  // 行首左边有空位时把光标放在首字形之前，不能盖住笔画或越过裁剪区。
+  let offset = if self.layout is Some(_) && x == 0.0 && self.offset_x > 0.0 {
+    (self.offset_x - cursor_width).max(0.0)
+  } else {
+    self.offset_x
+  }
   @scene.Bounds::new(
-    self.bounds.x - self.scroll_x + x,
+    self.bounds.x + offset + x,
     self.bounds.y - self.scroll_y + y,
     cursor_width,
     height,
@@ -1283,14 +1326,18 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
   state.bounds = bounds
   state.line_height = style.line_height
   let wrap_width : Float? = if state.multiline {
-    Some((bounds.width - cursor_width).max(0.0))
+    Some(state.visible_width())
   } else {
     None
   }
   let auto_line_height = state.auto_line_height
   if state.content.is_empty() {
     state.layout = None
-    state.scroll_x = 0.0
+    state.offset_x = if state.multiline {
+      0.0
+    } else {
+      @text.line_align_offset(0.0, state.visible_width(), self.text_style.align)
+    }
     state.scroll_y = 0.0
     state.max_scroll_y = 0.0
     self.display = if state.placeholder.is_empty() {
@@ -1341,18 +1388,10 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
       }
       state.scroll_y = scroll.clamp(min=0.0, max=state.max_scroll_y)
     } else {
-      // 让光标留在可见范围内
-      let visible = bounds.width - cursor_width
-      let mut scroll = state.scroll_x
-      if x - scroll > visible {
-        scroll = x - visible
-      }
-      if x < scroll {
-        scroll = x
-      }
-      state.scroll_x = scroll.clamp(
-        min=0.0,
-        max=(layout.width() - visible).max(0.0),
+      state.offset_x = state.single_line_offset(
+        layout,
+        x,
+        self.text_style.align,
       )
     }
   }
@@ -1369,7 +1408,7 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
   let focused = state.focus.is_focused(window)
   window.with_content_mask(bounds, () => {
     let (start, end) = state.selected
-    let origin_x = bounds.x - state.scroll_x
+    let origin_x = bounds.x + state.offset_x
     let origin_y = bounds.y - state.scroll_y
     if focused && start != end && state.layout is Some(layout) {
       for rect in layout.range_bounds(start, end) {
@@ -1385,12 +1424,18 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
       }
     }
     if self.display is Some(layout) {
-      let color = if state.content.is_empty() {
-        state.style.placeholder_color
+      if state.content.is_empty() {
+        // 占位符按自己的宽度对齐，空光标仍留在插入点。字距和正文一样处理。
+        let x = if state.multiline {
+          bounds.x
+        } else {
+          bounds.x +
+          layout.align_offset(0, state.visible_width(), self.text_style.align)
+        }
+        window.paint_text(layout, x, origin_y, state.style.placeholder_color)
       } else {
-        self.text_style.color
+        window.paint_text(layout, origin_x, origin_y, self.text_style.color)
       }
-      window.paint_text(layout, origin_x, origin_y, color)
     }
     if state.marked is Some((m0, m1)) && state.layout is Some(layout) {
       for rect in layout.range_bounds(m0, m1) {
