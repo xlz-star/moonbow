@@ -8,6 +8,65 @@ fn system_text() -> @text.TextSystem {
 }
 
 ///|
+test "自动行高：空行保留最小高度，选区和点击以实际行界为准，固定行高缓存互不干扰" {
+  let text = system_text()
+  let style = @text.TextStyle::new(font_size=24.0, line_height=8.0)
+  let content = "A中\r\n\r\nB"
+  let fixed = text.layout(content, style, wrap_width=200.0)
+  assert_eq(fixed.height(), 24.0)
+  let layout = text.layout(
+    content,
+    style,
+    wrap_width=200.0,
+    auto_line_height=true,
+  )
+  let (top, first) = layout.line_metrics(0)
+  assert_eq(top, 0.0)
+  assert_true(first > 8.0)
+  assert_eq(layout.line_metrics(1), (first, 8.0))
+  let (last_y, last_h) = layout.line_metrics(2)
+  assert_eq(last_y, first + 8.0)
+  assert_eq(layout.height(), last_y + last_h)
+  assert_eq(layout.position_for_index(6).1, last_y)
+  assert_eq(layout.line_at(-1.0), 0)
+  assert_eq(layout.line_at(first - 0.25), 0)
+  assert_eq(layout.index_for_position(0.0, first), 4)
+  assert_eq(layout.index_for_position(0.0, last_y), 6)
+  assert_eq(layout.line_at(layout.height() + 1.0), 2)
+  let rects = layout.range_bounds(0, content.length())
+  assert_eq(rects.length(), 2)
+  assert_eq(rects[0].height, first)
+  assert_eq(rects[1].y, last_y)
+  assert_eq(rects[1].height, last_h)
+  assert_eq(text.layout(content, style, wrap_width=300.0).height(), 24.0)
+}
+
+///|
+test "自动行高：同一段折行后逐行计算，增宽时恢复原来的高度" {
+  let text = system_text()
+  let style = @text.TextStyle::new(font_size=24.0, line_height=8.0)
+  let content = "中文中文"
+  let wide = text.layout(content, style, auto_line_height=true)
+  let narrow = text.layout(
+    content,
+    style,
+    wrap_width=wide.width() * 0.6,
+    auto_line_height=true,
+  )
+  assert_eq(narrow.line_count(), 2)
+  assert_eq(narrow.height(), 2.0 * wide.height())
+  assert_eq(narrow.index_for_position(0.0, wide.height()), 2)
+  assert_eq(narrow.position_for_index(2).1, wide.height())
+  let wider = text.layout(
+    content,
+    style,
+    wrap_width=wide.width() + 50.0,
+    auto_line_height=true,
+  )
+  assert_eq(wider.height(), wide.height())
+}
+
+///|
 test "富文本：各部分按自己的样式塑形，跨段落的部分按段落切开，绘制时按部分上色" {
   let text = system_text()
   let style = @text.TextStyle::new(font_size=14.0, line_height=20.0)

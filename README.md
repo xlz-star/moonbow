@@ -1059,6 +1059,8 @@ impl @ui.Render for Editor with fn render(self, window, cx) {
 在 `main` 里先调用 `bind_editor_keys(app)` 登记按键，再打开窗口。
 
 - `multiline=true` 时，输入框按宽度折行，高度随行数增加；超过 `max_lines` 行以后在框内滚动。
+- 默认每行等高。用 `@ui.TextInput::new(cx, multiline=true, auto_line_height=true)` 可以让正文和占位符逐行适应回退字体。每行取最大上伸与最大下伸之和，四舍五入到逻辑像素，至少为父元素设置的行高。空行保留父元素的行高。用 `text_system.layout(text, style, auto_line_height=true)` 测量时，`layout.line_metrics(i)` 返回第 `i` 行的行顶和实际高度，行号从 0 开始。
+- 需要预留编辑区时，在多行输入框上设置 `min_lines=8, max_lines=16`。最小高度按 8 行样式行高计算，正文或占位符可以把输入框撑高。占位符更高时，预留编辑区垂直居中，空光标和占位符一起下移，最多用到下内边距。不设置 `min_lines` 时保持顶部对齐。
 - 外观用 `TextInputStyle` 定制，例如 `{ ..@ui.TextInputStyle::default(), corner_radius: 10.0 }`，在创建时传进去，或者之后调用 `set_style`。
 - `set_key_context` 给输入框本身再加一个按键上下文，适合让菜单的上下键在输入框里也能生效。
 

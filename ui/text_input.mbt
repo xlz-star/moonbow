@@ -220,9 +220,12 @@ struct TextInput {
   focus : FocusHandle
   /// 多行：Shift+Enter 换行，按宽度折行，高度随行数增加
   multiline : Bool
+  auto_line_height : Bool
   keyboard : KeyboardOptions
   /// 代码输入框：源码在任何布局方向下都是从左往右，左右方向键不随布局方向镜像
   code_editor : Bool
+  /// 显式预留的空编辑区。未指定时按占位符本身布局。
+  min_lines : Int32?
   /// 多行时最多显示几行，再多就在框内滚动
   max_lines : Int32
   /// 拥有者加的按键上下文，见 `TextInput::set_key_context`
@@ -243,7 +246,7 @@ struct TextInput {
   mut max_scroll_y : Float
   /// 下一帧把光标滚到可见范围（编辑、移动光标后）；滚轮滚动不设置
   mut autoscroll : Bool
-  /// 行高（逻辑像素），取自继承的文字样式
+  /// 单行输入或内容为空时的光标高度。
   mut line_height : Float
   // ---- 光标闪烁 ----
   /// 闪烁的起点：最近一次编辑、移动光标或获得焦点的时间，之后先亮半个周期
@@ -288,6 +291,9 @@ let caret_blink_interval : Double = 500.0
 /// `multiline` 为真时是多行输入框：Shift+Enter（或 Option+Enter）换行，按宽度
 /// 折行，高度随行数增加，超过 `max_lines` 行后在框内滚动，上下方向键在行间
 /// 移动光标。回车不归输入框管，交给外层元素（比如发送）。
+/// 多行时可设 `auto_line_height=true`，让正文和占位符按各行实际字体增高。
+/// `min_lines` 按样式行高预留编辑区，最多 `max_lines` 行。占位符撑高输入框时，
+/// 预留编辑区垂直居中，占位符与空光标共用首行起点。
 /// Android 和 iOS 可用 `keyboard_type=Number` 请求数字键盘，`return_key=Done`
 /// 请求完成键，`one_time_code=true` 单独开启一次性码自动填充提示。
 pub fn TextInput::new(
@@ -295,12 +301,15 @@ pub fn TextInput::new(
   placeholder~ : String = "",
   style~ : TextInputStyle = TextInputStyle::default(),
   multiline~ : Bool = false,
+  min_lines? : Int32,
   max_lines~ : Int32 = 8,
+  auto_line_height~ : Bool = false,
   code_editor~ : Bool = false,
   keyboard_type~ : KeyboardType = Text,
   return_key~ : ReturnKey = Default,
   one_time_code~ : Bool = false,
 ) -> TextInput {
+  let max_lines = max_lines.max(1)
   {
     content: "",
     placeholder,
@@ -311,8 +320,10 @@ pub fn TextInput::new(
     marked: None,
     focus: cx.focus_handle().tab_stop(true),
     multiline,
+    auto_line_height: multiline && auto_line_height,
     keyboard: { keyboard_type, return_key, one_time_code, },
-    max_lines: max_lines.max(1),
+    min_lines: min_lines.map(n => n.clamp(min=1, max=max_lines)),
+    max_lines,
     extra_context: "",
     goal_x: None,
     selecting: false,
@@ -781,14 +792,14 @@ fn TextInput::vertical_target(
   }
   let (x, y) = layout.position_for_index(cursor)
   let goal = self.goal_x.unwrap_or(x)
-  let line_height = layout.line_height()
-  let target_y = y + Float::from_int(delta) * line_height + line_height / 2.0
-  let target = if target_y < 0.0 {
+  let row = layout.line_at(y + layout.line_height() / 2.0) + delta
+  let target = if row < 0 {
     0
-  } else if target_y >= layout.height() {
+  } else if row >= layout.line_count() {
     self.content.length()
   } else {
-    layout.index_for_position(goal, target_y)
+    let (top, height) = layout.line_metrics(row)
+    layout.index_for_position(goal, top + height / 2.0)
   }
   (target, goal)
 }
@@ -970,16 +981,21 @@ fn TextInput::index_for_mouse(self : TextInput, position : Point) -> Int32 {
 }
 
 ///|
-/// 文本偏移在窗口中的位置：(x, 所在行的行顶 y)。
-fn TextInput::point_for_index(
-  self : TextInput,
-  index : Int32,
-) -> (Float, Float) {
-  let (x, y) = match self.layout {
-    Some(layout) => layout.position_for_index(index)
-    None => (0.0, 0.0)
+/// 光标和输入法候选框使用同一行的几何信息。占位符不能被选中。
+fn TextInput::caret_bounds(self : TextInput, index : Int32) -> @scene.Bounds {
+  let (x, y, height) = match self.layout {
+    Some(layout) => {
+      let (x, y) = layout.position_for_index(index)
+      (x, y, layout.line_metrics(layout.line_at(y)).1)
+    }
+    None => (0.0, 0.0, self.line_height)
   }
-  (self.bounds.x - self.scroll_x + x, self.bounds.y - self.scroll_y + y)
+  @scene.Bounds::new(
+    self.bounds.x - self.scroll_x + x,
+    self.bounds.y - self.scroll_y + y,
+    cursor_width,
+    height,
+  )
 }
 
 ///|
@@ -989,8 +1005,7 @@ fn TextInput::cursor_bounds(self : TextInput) -> @scene.Bounds {
     Some((start, _)) => start
     None => self.cursor_offset()
   }
-  let (x, y) = self.point_for_index(index)
-  @scene.Bounds::new(x, y, cursor_width, self.line_height)
+  self.caret_bounds(index)
 }
 
 ///|
@@ -1225,8 +1240,7 @@ impl Element for TextInputElement with fn request_layout(self, window) {
       [],
     )
   }
-  // 多行：按宽度折行（给行尾的光标留出宽度），高度是行数乘行高，至少一行、
-  // 最多 `max_lines` 行
+  // 给行尾的光标留出宽度，只测量前 max_lines 个视觉行的总高度。
   let text_system = window.text_system()
   let text = if state.content.is_empty() {
     state.placeholder
@@ -1234,6 +1248,9 @@ impl Element for TextInputElement with fn request_layout(self, window) {
     state.content
   }
   let max_lines = state.max_lines
+  let min_lines = state.min_lines.unwrap_or(1)
+  let min_height = Float::from_int(min_lines) * style.line_height
+  let auto_line_height = state.auto_line_height
   let rounding = window.layout_state.rounding
   window.request_measured_layout(
     { ..Style::new(), width: Fraction(1.0), },
@@ -1244,15 +1261,17 @@ impl Element for TextInputElement with fn request_layout(self, window) {
       let layout = text_system.layout(
         text,
         style,
+        auto_line_height~,
         wrap_width?=wrap.map(w => (w - cursor_width).max(0.0)),
       )
-      let lines = layout.line_count().clamp(min=1, max=max_lines)
+      let height = layout.line_metrics(max_lines).0.max(min_height)
       (
         wrap.unwrap_or(text_extent(layout.width(), rounding) + cursor_width),
-        Float::from_int(lines) * style.line_height,
+        height,
       )
     },
-    key="\{max_lines}\u{2}" + text_measure_key(text, style),
+    key="\{min_lines}\u{2}\{max_lines}\u{2}\{auto_line_height}\u{2}" +
+      text_measure_key(text, style),
   )
 }
 
@@ -1268,6 +1287,7 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
   } else {
     None
   }
+  let auto_line_height = state.auto_line_height
   if state.content.is_empty() {
     state.layout = None
     state.scroll_x = 0.0
@@ -1276,10 +1296,33 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
     self.display = if state.placeholder.is_empty() {
       None
     } else {
-      Some(text_system.layout(state.placeholder, style, wrap_width?))
+      let layout = text_system.layout(
+        state.placeholder,
+        style,
+        wrap_width?,
+        auto_line_height~,
+      )
+      state.line_height = layout.line_metrics(0).1
+      if state.multiline && state.min_lines is Some(reserved) {
+        // 空编辑区按正文行高居中。首行对齐时一并移动裁剪区，最多使用下内边距，
+        // 避免裁掉末行的下伸部分，也不让占位文字越过输入框的边界。
+        let empty_height = Float::from_int(reserved) * style.line_height
+        let extra = layout.line_metrics(state.max_lines).0.min(bounds.height) -
+          empty_height
+        if extra > 0.0 {
+          let dy = (extra * 0.5).min(state.style.padding_y)
+          state.bounds = { ..bounds, y: bounds.y + dy, }
+        }
+      }
+      Some(layout)
     }
   } else {
-    let layout = text_system.layout(state.content, style, wrap_width?)
+    let layout = text_system.layout(
+      state.content,
+      style,
+      wrap_width?,
+      auto_line_height~,
+    )
     state.layout = Some(layout)
     self.display = Some(layout)
     let (x, y) = layout.position_for_index(state.cursor_offset())
@@ -1291,8 +1334,9 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
         if y < scroll {
           scroll = y
         }
-        if y + style.line_height > scroll + bounds.height {
-          scroll = y + style.line_height - bounds.height
+        let bottom = y + layout.line_metrics(layout.line_at(y)).1
+        if bottom > scroll + bounds.height {
+          scroll = bottom - bounds.height
         }
       }
       state.scroll_y = scroll.clamp(min=0.0, max=state.max_scroll_y)
@@ -1313,14 +1357,15 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
     }
   }
   state.autoscroll = false
-  self.hitbox = Some(window.insert_hitbox(bounds, cursor=Text))
+  self.hitbox = Some(window.insert_hitbox(state.bounds, cursor=Text))
 }
 
 ///|
-impl Element for TextInputElement with fn paint(self, bounds, window) {
+impl Element for TextInputElement with fn paint(self, _bounds, window) {
   let app = window.app()
   let input = self.input
   let state = input.read(app)
+  let bounds = state.bounds
   let focused = state.focus.is_focused(window)
   window.with_content_mask(bounds, () => {
     let (start, end) = state.selected
@@ -1368,9 +1413,8 @@ impl Element for TextInputElement with fn paint(self, bounds, window) {
       }
       let phase = ((now - state.blink_epoch) / caret_blink_interval).floor()
       if phase.to_int() % 2 == 0 {
-        let (x, y) = state.point_for_index(state.cursor_offset())
         window.paint_quad(
-          @scene.Bounds::new(x, y, cursor_width, state.line_height),
+          state.caret_bounds(state.cursor_offset()),
           background=state.style.caret_color,
         )
       }

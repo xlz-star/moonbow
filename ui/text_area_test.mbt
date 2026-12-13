@@ -52,6 +52,97 @@ fn area_height(window : @ui.Window) -> Float {
 }
 
 ///|
+test "预留多行编辑区：占位符撑高时空光标居中，输入或清空后恢复预留高度" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(cx, multiline=true, min_lines=2, max_lines=3, style={
+      ..@ui.TextInputStyle::default(),
+      padding_y: 12.0,
+    })
+  })
+  window.set_root(app.new_entity(_ => Area::{ input, log: [], }))
+  redraw_form(window)
+  input.read(app).focus_handle().focus(window)
+  redraw_form(window)
+  let empty = window.ime_cursor_bounds().unwrap()
+  let height = area_height(window)
+  assert_eq(height, empty.y * 2.0 + 40.0)
+  input.update(app, (state, cx) => {
+    state.set_placeholder("one\ntwo\nthree\nfour", cx)
+  })
+  redraw_form(window)
+  assert_eq(area_height(window), height + 20.0)
+  assert_eq(window.ime_cursor_bounds().unwrap().y, empty.y + 10.0)
+  type_text(window, "x")
+  redraw_form(window)
+  assert_eq(area_height(window), height)
+  assert_eq(window.ime_cursor_bounds().unwrap().y, empty.y)
+  input.update(app, (state, cx) => {
+    state.set_placeholder("short", cx)
+    state.set_text("", cx)
+  })
+  redraw_form(window)
+  assert_eq(area_height(window), height)
+  assert_eq(window.ime_cursor_bounds().unwrap(), empty)
+}
+
+///|
+test "自动行高输入框：占位符和正文等高，点击、上下键与候选框都跟随实际行界" {
+  let app = fonts()
+  let window = @ui.Window::new(app)
+  let content = "A中\n\nB"
+  let input = app.new_entity(cx => {
+    @ui.TextInput::new(
+      cx,
+      multiline=true,
+      auto_line_height=true,
+      placeholder=content,
+      max_lines=2,
+    )
+  })
+  let redraw = () => {
+    frame(
+      window,
+      @ui.div().w(300.0).text_size(24.0).line_height(8.0).child(input),
+    )
+  }
+  redraw()
+  input.read(app).focus_handle().focus(window)
+  redraw()
+  let placeholder = window.ime_cursor_bounds().unwrap()
+  assert_true(placeholder.height > 8.0)
+  let field = area_height(window)
+  assert_eq(field, placeholder.height + 8.0 + 2.0 * placeholder.y)
+  input.update(app, (state, cx) => state.set_text(content, cx))
+  redraw()
+  assert_eq(area_height(window), field)
+  let end = window.ime_cursor_bounds().unwrap()
+  assert_true(end.height > 8.0)
+  assert_eq(end.bottom(), field - placeholder.y)
+  press_keys(window, "cmd-up")
+  redraw()
+  assert_eq(window.ime_cursor_bounds().unwrap(), placeholder)
+  let x = placeholder.x + 1.0
+  let y = placeholder.bottom() - 1.0
+  press_at(window, x, y)
+  release_at(window, x, y)
+  assert_eq(input.read(app).selected_range(), (0, 0))
+  press_keys(window, "down")
+  redraw()
+  assert_eq(input.read(app).selected_range(), (3, 3))
+  let blank = window.ime_cursor_bounds().unwrap()
+  assert_eq(blank.y, placeholder.bottom())
+  assert_eq(blank.height, 8.0)
+  press_keys(window, "down")
+  redraw()
+  assert_eq(input.read(app).selected_range(), (4, 4))
+  assert_eq(window.ime_cursor_bounds().unwrap().bottom(), end.bottom())
+  press_keys(window, "up")
+  assert_eq(input.read(app).selected_range(), (3, 3))
+}
+
+///|
 test "多行输入框：Shift+Enter 换行，回车交给外层；高度随行数增加，最多 3 行" {
   let (app, window, input, log) = area_window()
   let one_line = area_height(window)

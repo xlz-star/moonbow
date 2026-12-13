@@ -75,17 +75,19 @@ priv struct LayoutKey {
   style : TextStyle
   runs : Array[TextRun]
   wrap_width : Float
+  auto_line_height : Bool
 }
 
 ///|
 priv struct LaidLine {
   /// 行顶相对文本块顶部的距离（逻辑像素）。
   top : Float
+  height : Float
   /// 基线相对文本块顶部的距离（逻辑像素）。
   baseline : Float
   /// 绘制时字形 x 要减去的量：从左到右的行贴左边缘，从右到左的行贴右边缘
   /// （有折行宽度时取折行宽度，即容器宽度；否则取最宽一行）。
-  x : Float
+  mut x : Float
   /// 左对齐时的字形起点修正，不改变行宽或光标位置。
   first_letter_inset : Float
   /// 所在段落从右到左（段落方向由第一个强方向字符决定）。
@@ -110,6 +112,7 @@ struct TextLayout {
   width : Float
   height : Float
   line_height : Float
+  auto_line_height : Bool
   /// 折行宽度不小于它时，这份排版不变（每段文字都是从左到右的一行、放得下），
   /// 可以直接复用；无法保证相同的字形顺序和折行时为无穷大。
   fit_width : Float
@@ -135,7 +138,7 @@ pub fn TextLayout::can_reuse_at_width(self : TextLayout, width : Float) -> Bool 
 }
 
 ///|
-/// 行数乘行高。
+/// 所有视觉行的高度之和。
 pub fn TextLayout::height(self : TextLayout) -> Float {
   self.height
 }
@@ -193,16 +196,46 @@ pub fn TextLayout::align_offset(
 /// 最后一行。
 pub fn TextLayout::line_at(self : TextLayout, y : Float) -> Int32 {
   let last = self.lines.length() - 1
-  if last < 0 {
+  if last <= 0 {
     return 0
   }
-  (y / self.line_height).floor().to_int().clamp(min=0, max=last)
+  if !self.auto_line_height {
+    return (y / self.line_height).floor().to_int().clamp(min=0, max=last)
+  }
+  // 找到行顶不超过 y 的最后一行，边界上的点属于下一行。
+  let mut lo = 0
+  let mut hi = last
+  while lo < hi {
+    let mid = lo + (hi - lo + 1) / 2
+    if self.lines[mid].top <= y {
+      lo = mid
+    } else {
+      hi = mid - 1
+    }
+  }
+  lo
 }
 
 ///|
-/// 行高。
+/// 样式指定的行高。开启 `auto_line_height` 时为最小行高。
 pub fn TextLayout::line_height(self : TextLayout) -> Float {
   self.line_height
+}
+
+///|
+/// 第 `line` 个视觉行的 (行顶, 实际高度)，从 0 开始。越过末行返回 (总高, 0)。
+pub fn TextLayout::line_metrics(
+  self : TextLayout,
+  line : Int32,
+) -> (Float, Float) {
+  if line < 0 {
+    (0.0, 0.0)
+  } else if line >= self.lines.length() {
+    (self.height, 0.0)
+  } else {
+    let row = self.lines[line]
+    (row.top, row.height)
+  }
 }
 
 ///|
@@ -274,12 +307,7 @@ pub fn TextLayout::index_for_position(
   y : Float,
 ) -> Int32 {
   guard !self.lines.is_empty() else { return 0 }
-  let row = if self.line_height > 0.0 {
-    (y / self.line_height).floor().to_int()
-  } else {
-    0
-  }
-  let line = self.lines[row.clamp(min=0, max=self.lines.length() - 1)]
+  let line = self.lines[self.line_at(y)]
   guard !line.glyphs.is_empty() else { return line.start }
   let mut best = line.glyphs[0]
   let mut best_distance = @float.infinity
@@ -323,12 +351,7 @@ pub fn TextLayout::range_bounds(
     }
     if right > left {
       out.push(
-        @scene.Bounds::new(
-          left - line.x,
-          line.top,
-          right - left,
-          self.line_height,
-        ),
+        @scene.Bounds::new(left - line.x, line.top, right - left, line.height),
       )
     }
   }
@@ -531,6 +554,9 @@ fn TextSystem::attrs(
 /// `runs` 非空时是富文本：各部分按自己的样式塑形，字形带上所在部分的序号
 /// （从 1 开始），`paint` 按序号取颜色；没覆盖到的末尾用 `style`。
 ///
+/// `auto_line_height=true` 时各行独立取字体上伸与下伸之和，四舍五入到逻辑像素，
+/// 不低于样式行高。空行仍使用样式行高。
+///
 /// 同一帧或上一帧排过的相同文本直接复用；只有宽度变了时复用塑形结果，只重新折行。
 pub fn TextSystem::layout(
   self : TextSystem,
@@ -538,8 +564,15 @@ pub fn TextSystem::layout(
   style : TextStyle,
   wrap_width? : Float,
   runs~ : Array[TextRun] = [],
+  auto_line_height~ : Bool = false,
 ) -> TextLayout {
-  let key = { text, style, runs, wrap_width: wrap_width.unwrap_or(-1.0), }
+  let key = {
+    text,
+    style,
+    runs,
+    wrap_width: wrap_width.unwrap_or(-1.0),
+    auto_line_height,
+  }
   self.usage.push(key)
   self.layouts.get_or_insert(key, () => {
     let shaped = self.shapes.get_or_insert({ text, style, runs, }, () => {
@@ -549,7 +582,8 @@ pub fn TextSystem::layout(
     // 宽度变了，但这段文本在原来的宽度下就是不折行的单行、新宽度也放得下：
     // 折行结果不会变，不必重新排版
     match (wrap_width, shaped.fit) {
-      (Some(w), Some(fit)) if fit.can_reuse_at_width(w) => fit
+      (Some(w), Some(fit)) if fit.auto_line_height == auto_line_height &&
+        fit.can_reuse_at_width(w) => fit
       _ => {
         let laid = self.lay_out(shaped.buffer, key, wrap_width)
         if laid.fit_width < @float.infinity {
@@ -777,8 +811,7 @@ fn skip_line_ending(text : String, i : Int32) -> Int32 {
 }
 
 ///|
-/// 按 `wrap_width` 折行并排成行；所有行等高。从左到右的行贴左边缘，从右到左
-/// 的行贴右边缘：有折行宽度时是容器的右边缘，否则是最宽一行的右边缘。
+/// 直接使用折行结果里的字体度量。每段的字形偏移都从 0 开始，段间跳过原文的换行符。
 fn TextSystem::lay_out(
   self : TextSystem,
   shaped : @cosmic.Buffer,
@@ -790,109 +823,104 @@ fn TextSystem::lay_out(
   // 不限宽时排版引擎按塑形顺序放字形，给出宽度时则按双向级别重排。
   // 纯左到右、字形前进量非负的短行，宽度足够时两条路径的结果相同。
   let mut single = true
-  let runs = shaped
+  let buffer = shaped
     .set_size(wrap_width, None)
     .layout_all_with_font_system(self.font_system)
-    .layout_runs()
-    .to_array()
-  // 先求每行的范围和可见宽度（行尾空格不算），最宽的一行决定右边缘
+  let lines : Array[LaidLine] = Array(capacity=buffer.lines.length())
   let mut natural : Float = 0.0
-  let extents : Array[(Float, Float)] = Array(capacity=runs.length())
-  let widths : Array[Float] = Array(capacity=runs.length())
   let mut width : Float = 0.0
-  for run in runs {
-    if run.rtl || run.glyphs.length() > 512 {
+  let mut height : Float = 0.0
+  let mut offset = 0
+  let mut has_rtl = false
+  for paragraph in buffer.lines {
+    let rtl = paragraph.shape_opt().unwrap().rtl
+    let rows = paragraph.layout_opt().unwrap()
+    let content = paragraph.text()
+    if rtl || rows.length() > 1 {
       single = false
     }
-    let mut left = @float.infinity
-    let mut right = -@float.infinity
-    let mut visible_left = @float.infinity
-    let mut visible_right = -@float.infinity
-    for g in run.glyphs {
-      if g.level != 0 || g.w < 0.0 {
+    has_rtl = has_rtl || rtl
+    for row in rows {
+      let glyphs = row.glyphs
+      if glyphs.length() > 512 {
         single = false
       }
-      left = left.min(g.x)
-      right = right.max(g.x + g.w)
-      if !is_blank_unit(run.text, g.start) {
-        visible_left = visible_left.min(g.x)
-        visible_right = visible_right.max(g.x + g.w)
+      let mut start = if glyphs.is_empty() { 0 } else { content.length() }
+      let mut left = @float.infinity
+      let mut right = -@float.infinity
+      let mut visible_left = @float.infinity
+      let mut visible_right = -@float.infinity
+      for g in glyphs {
+        if g.level != 0 || g.w < 0.0 {
+          single = false
+        }
+        start = start.min(g.start)
+        left = left.min(g.x)
+        right = right.max(g.x + g.w)
+        if !is_blank_unit(content, g.start) {
+          visible_left = visible_left.min(g.x)
+          visible_right = visible_right.max(g.x + g.w)
+        }
       }
-    }
-    let line_width : Float = if visible_right < visible_left {
-      0.0
-    } else if run.rtl {
-      right - visible_left
-    } else {
-      visible_right - left
-    }
-    width = width.max(line_width)
-    extents.push((left, right))
-    if !run.glyphs.is_empty() {
+      let line_width : Float = if visible_right < visible_left {
+        0.0
+      } else if rtl {
+        right - visible_left
+      } else {
+        visible_right - left
+      }
+      width = width.max(line_width)
       natural = natural.max(right)
-    }
-    widths.push(line_width)
-  }
-  // 文本元素按自己的宽度折行，从右到左的行要贴元素的右边缘，而不是最宽
-  // 一行的右边缘；只求最小内容宽度（折行宽度 0）时退回最宽一行
-  let right_edge = match wrap_width {
-    Some(w) => w.max(width)
-    None => width
-  }
-  let lines = Array(capacity=runs.length())
-  // 段落之间隔着换行符；按顺序在原文里找出每个段落的起点
-  let mut paragraph = -1
-  let mut paragraph_len = 0
-  let mut offset = 0
-  for i, run in runs {
-    if run.line_i != paragraph {
-      if paragraph >= 0 {
-        offset = skip_line_ending(text, offset + paragraph_len)
+      let x : Float = if glyphs.is_empty() {
+        0.0
+      } else if rtl {
+        right
+      } else {
+        left
       }
-      paragraph = run.line_i
-      paragraph_len = run.text.length()
-    } else {
-      // 同一段落占了不止一行：折过行
-      single = false
+      // 显式字距已计入前进宽度，仅在行首分一半给左侧。
+      let first_letter_inset = if rtl || glyphs.is_empty() {
+        0.0F
+      } else {
+        let span = glyphs[0].metadata
+        let style = if span == 0 { key.style } else { key.runs[span - 1].style }
+        style.letter_spacing.unwrap_or(0.0) * 0.5F
+      }
+      let glyph_height = row.max_ascent + row.max_descent
+      let h = if key.auto_line_height {
+        line_height.max(glyph_height.round())
+      } else {
+        line_height
+      }
+      lines.push({
+        top: height,
+        height: h,
+        baseline: height + (h - glyph_height) * 0.5 + row.max_ascent,
+        x,
+        first_letter_inset,
+        width: line_width,
+        rtl,
+        offset,
+        start: offset + start,
+        glyphs: glyphs[:],
+        decorations: row.decorations,
+      })
+      height = if key.auto_line_height {
+        height + h
+      } else {
+        Float::from_int(lines.length()) * line_height
+      }
     }
-    let top = Float::from_int(i) * line_height
-    let (left, right) = extents[i]
-    let x : Float = if run.glyphs.is_empty() {
-      0.0
-    } else if run.rtl {
-      right - right_edge
-    } else {
-      left
+    offset = skip_line_ending(text, offset + content.length())
+  }
+  // 从右到左的行贴容器右边缘。不限宽时到这里才知道最宽行的宽度。
+  if has_rtl {
+    let edge = wrap_width.unwrap_or(width).max(width)
+    for line in lines {
+      if line.rtl && !line.glyphs.is_empty() {
+        line.x -= edge
+      }
     }
-    let mut start = if run.glyphs.is_empty() {
-      offset
-    } else {
-      offset + paragraph_len
-    }
-    for g in run.glyphs {
-      start = start.min(offset + g.start)
-    }
-    // 显式字距已经计入每个字形的前进宽度。按行首样式分一半给左侧，
-    // 避免混排时在字体回退或富文本分段处重复平移。
-    let first_letter_inset = if run.rtl || run.glyphs.is_empty() {
-      0.0F
-    } else {
-      let span = run.glyphs[0].metadata
-      let style = if span == 0 { key.style } else { key.runs[span - 1].style }
-      style.letter_spacing.unwrap_or(0.0) * 0.5F
-    }
-    lines.push({
-      top,
-      baseline: top + run.line_y - run.line_top,
-      x,
-      first_letter_inset,
-      width: widths[i],
-      rtl: run.rtl,
-      offset,
-      start,
-      glyphs: run.glyphs[:],
-      decorations: run.decorations,
-    })
   }
   // 复用的条件：每段一行、都是从左到右、这次的折行宽度本来就放得下。留一点余量，
   // 免得浮点累加顺序不同时恰好卡在边界上。
@@ -900,7 +928,8 @@ fn TextSystem::lay_out(
   {
     lines,
     width,
-    height: Float::from_int(lines.length()) * line_height,
+    height,
+    auto_line_height: key.auto_line_height,
     line_height,
     fit_width: match wrap_width {
       None if single => fit_width

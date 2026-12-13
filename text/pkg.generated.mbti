@@ -29,6 +29,7 @@ pub fn TextLayout::index_for_position(Self, Float, Float) -> Int32
 pub fn TextLayout::line_at(Self, Float) -> Int32
 pub fn TextLayout::line_count(Self) -> Int32
 pub fn TextLayout::line_height(Self) -> Float
+pub fn TextLayout::line_metrics(Self, Int32) -> (Float, Float)
 pub fn TextLayout::line_width(Self, Int32) -> Float
 pub fn TextLayout::position_for_index(Self, Int32) -> (Float, Float)
 pub fn TextLayout::range_bounds(Self, Int32, Int32) -> Array[@scene.Bounds]
@@ -56,7 +57,7 @@ pub fn TextStyle::new(font_size? : Float, line_height? : Float, letter_spacing? 
 type TextSystem
 pub fn TextSystem::finish_frame(Self) -> Unit
 pub fn TextSystem::font_count(Self) -> Int32
-pub fn TextSystem::layout(Self, String, TextStyle, wrap_width? : Float, runs? : Array[TextRun]) -> TextLayout
+pub fn TextSystem::layout(Self, String, TextStyle, wrap_width? : Float, runs? : Array[TextRun], auto_line_height? : Bool) -> TextLayout
 pub fn TextSystem::layout_truncated(Self, String, TextStyle, max_width? : Float, ellipsis? : String, runs? : Array[TextRun]) -> TextLayout
 pub fn TextSystem::load_font(Self, Bytes) -> Unit
 pub fn TextSystem::load_system_fonts(Self) -> Int32
