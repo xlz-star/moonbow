@@ -71,9 +71,8 @@ final class CupertinoScroll {
     }
 
     // 最近 100 ms 连续样本的二次最小二乘拟合。消去常数项，取最新点的一阶导数。
-    private double estimate(long time) {
+    private double estimate() {
         long end = times[newest];
-        if (time - lastMove > STOP_MS || time - end > STOP_MS) return 0;
         float[] positions = horizontal ? xs : ys;
         long previous = end;
         int n = 0;
@@ -98,8 +97,9 @@ final class CupertinoScroll {
         return Math.abs(speed) > 100 ? Math.max(-8000, Math.min(8000, speed)) : 0;
     }
 
-    void release(long time) {
-        velocity = estimate(time);
+    void release(long time, long sinceSampleMs) {
+        // MOVE 之间按事件时间断开采样。UP 不参与拟合，只看收到最后一个样本后过了多久。
+        velocity = sinceSampleMs > STOP_MS ? 0 : estimate();
         distance = 0;
         released = time;
     }

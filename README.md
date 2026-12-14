@@ -294,7 +294,7 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 默认使用 Android 原生滚动。单指拖动超过系统触摸阈值时开始滚动，首次只滚动超出阈值的部分。抬手后是否继续滑动取决于 Android `VelocityTracker` 测得的速度，惯性距离由系统 `OverScroller` 计算。按住页面可以停止惯性滚动。
 
-要让整个应用使用 Cupertino 风格的拖动和惯性，在 `@android.run` 中传入 `scroll_physics=Cupertino`。拖动沿起拖方向锁轴，超过 3.5 dp 后开始滚动。抬手时根据最近 100 毫秒的连续采样估速，位移超过 18 dp 且速度超过 100 dp/s 才开始滑行。轻按可停住滑行，不会点到下面的按钮。
+要让整个应用使用 Cupertino 风格的拖动和惯性，在 `@android.run` 中传入 `scroll_physics=Cupertino`。拖动沿起拖方向锁轴，超过 3.5 dp 后开始滚动。抬手时根据最近 100 毫秒的连续采样估速，位移超过 18 dp 且速度超过 100 dp/s 才开始滑行。相邻移动事件的时间戳相差超过 40 毫秒时，从后一个样本重新估速。收到最后一次移动后超过 40 毫秒才收到抬手，视为已停住。轻按可停住滑行，不会点到下面的按钮。
 
 此模式下 `on_scroll_wheel` 在抬手时收到一次 `Ended`。惯性只交给刚才滚动的内容，到边界就停止，不触发下拉刷新和侧滑等手势。自定义滚动容器可在绘制时用 `window.on_content_scroll` 登记，消费位移后调用 `window.stop_propagation()`。边缘回弹仍由 `kit.ScrollBounce` 控制。已有工程需同步更新整个 `android/host/dev/gpui` 目录和 `libgpui.so`。
 

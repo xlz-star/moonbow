@@ -340,6 +340,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private OverScroller fling;
     private VelocityTracker tracker;
     private CupertinoScroll cupertino;
+    private long cupertinoSampleNanos;
     private boolean touching;
     private boolean scrolling, suppressTap;
     private float anchorX, anchorY, lastX, lastY;
@@ -426,6 +427,11 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         int action = event.getActionMasked();
         float x = event.getX() / scale, y = event.getY() / scale;
         long time = event.getEventTime();
+        // 排队的 MOVE 和 UP 可能紧接着送达，事件时间差不能代表此时手指已停住多久。
+        long delivered = System.nanoTime();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+            cupertinoSampleNanos = delivered;
+        }
         if (action == MotionEvent.ACTION_DOWN) {
             suppressTap = cupertino.coasting();
             cancelGesture();
@@ -447,7 +453,10 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 touching = false;
                 if (scrolling) {
                     scrolling = false;
-                    if (nativeEvent(DRAG_END, anchorX, anchorY, 0, 0)) cupertino.release(time);
+                    if (nativeEvent(DRAG_END, anchorX, anchorY, 0, 0)) {
+                        long sinceSampleMs = (delivered - cupertinoSampleNanos) / 1_000_000L;
+                        cupertino.release(SystemClock.uptimeMillis(), sinceSampleMs);
+                    }
                     if (!cupertino.coasting()) nativeEvent(MOMENTUM_END, anchorX, anchorY, 0, 0);
                 } else if (!suppressTap) {
                     tap(x, y);
