@@ -108,3 +108,44 @@ test "仅完整覆盖根层的首个不透明矩形可以替代清屏" {
   scene.with_group_opacity(0.5, () => scene.insert_quad(base))
   assert_eq(root_fill(scene, 80U, 40U), None)
 }
+
+///|
+test "阴影遮挡必须同时位于不透明填充、局部遮罩、窗口剪裁内部" {
+  let bounds = @scene.Bounds::new(-8.0, -4.0, 320.0, 160.0)
+  let shadow = @scene.Shadow::new(bounds, @scene.rgb(0U), blur_radius=6.0)
+  let white = @scene.rgb(0xffffffU)
+  let base = @scene.Quad::new(
+    bounds,
+    background=Solid(white),
+    corner_radii=@scene.Corners::all(30.0),
+    corner_shape=Continuous,
+  )
+  let mask = @scene.ContentMask::new(
+    @scene.Bounds::new(0.25, 4.5, 270.0, 150.0),
+    corner_radii=@scene.Corners::all(24.0),
+    corner_shape=Continuous,
+  )
+  let clip = @scene.ContentMask::new(
+    @scene.Bounds::new(-6.0, 0.0, 290.0, 125.75),
+    corner_radii=@scene.Corners::all(12.0),
+  )
+  assert_eq(shadow_cover(shadow, base, 280U, 150U), Some((8, 12, 280, 140)))
+  assert_eq(
+    shadow_cover(shadow, { ..base, content_mask: mask, clip, }, 280U, 150U),
+    Some((14, 18, 257, 118)),
+  )
+  let shift = @scene.Transform::translate(1.0, 0.0)
+  for
+    quad in [
+      { ..base, background: Solid(white.opacity(0.8)), },
+      { ..base, border_widths: @scene.Edges::all(3.0), },
+      { ..base, transform: shift, },
+      { ..base, bounds: @scene.Bounds::new(200.0, 300.0, 200.0, 160.0), },
+    ] {
+    assert_eq(shadow_cover(shadow, quad, 280U, 150U), None)
+  }
+  assert_eq(
+    shadow_cover({ ..shadow, transform: shift, }, base, 280U, 150U),
+    None,
+  )
+}

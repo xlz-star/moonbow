@@ -10,10 +10,17 @@ typedef struct {
 } InstanceBlock;
 
 typedef struct {
-  // binding 为 0 时是滤镜，否则是图元批次。
+  int32_t left, top, right, bottom;
+} ShadowCover;
+
+typedef struct {
+  // binding 为 0 时是滤镜，否则是图元批次。阴影没有纹理，复用该位置记录遮挡。
   int32_t binding;
   union {
-    struct { Texture *texture; int32_t start, count; } draw;
+    struct {
+      int32_t start, count;
+      union { Texture *texture; ShadowCover cover; };
+    } draw;
     struct { int32_t src, dst, width, height, index, load; } filter;
   };
 } Command;
@@ -65,6 +72,13 @@ static void record_command(FrameQueue *q, Command command) {
     q->capacity = capacity;
   }
   q->commands[q->count++] = command;
+}
+
+// 紧接阴影的矩形在自身入队前标注遮挡范围。录制失败时不再更改队列。
+void gpui_android_cover_shadow(Renderer *r, int32_t left, int32_t top,
+                               int32_t right, int32_t bottom) {
+  FrameQueue *q = r->recording;
+  if (!q->status) q->commands[q->count - 1].draw.cover = (ShadowCover){left, top, right, bottom};
 }
 
 // EGL 上下文每次只由一条线程持有。纹理上传、窗口尺寸变化以及系统要求

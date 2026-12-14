@@ -437,7 +437,10 @@ int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float
 void gpui_native_draw(Renderer *r, int32_t binding, Texture *texture, int32_t start, int32_t count) {
 #ifdef __ANDROID__
   if (r->recording) {
-    record_command(r->recording, (Command){.binding = binding, .draw = {texture, start, count}});
+    Command command = {.binding = binding, .draw = {.start = start, .count = count}};
+    if (binding == 2) command.draw.cover = (ShadowCover){0};
+    else command.draw.texture = texture;
+    record_command(r->recording, command);
     return;
   }
 #endif
@@ -505,6 +508,36 @@ uint32_t gpui_native_end(Renderer *r) {
 }
 
 #ifdef __ANDROID__
+static void draw_shadow_batch(Renderer *r, const Command *c) {
+  ShadowCover box = c->draw.cover;
+  int start = c->draw.start, count = c->draw.count;
+  if (!box.right) {
+    gpui_native_draw(r, 2, NULL, start, count);
+    return;
+  }
+  // 四条带互不相交，保留原顶点和采样位置。GL 的剪裁原点在左下角。
+  int w = r->width, h = r->height;
+  int y = h - box.bottom, height = box.bottom - box.top;
+  glEnable(GL_SCISSOR_TEST);
+  if (box.top > 0) {
+    glScissor(0, h - box.top, w, box.top);
+    gpui_native_draw(r, 2, NULL, start, count);
+  }
+  if (box.bottom < h) {
+    glScissor(0, 0, w, y);
+    gpui_native_draw(r, 2, NULL, start, count);
+  }
+  if (box.left > 0) {
+    glScissor(0, y, box.left, height);
+    gpui_native_draw(r, 2, NULL, start, count);
+  }
+  if (box.right < w) {
+    glScissor(box.right, y, w - box.right, height);
+    gpui_native_draw(r, 2, NULL, start, count);
+  }
+  glDisable(GL_SCISSOR_TEST);
+}
+
 static uint32_t replay_frame(Renderer *r, FrameQueue *q) {
   if (!eglMakeCurrent(r->display, r->surface, r->surface, r->context))
     return egl_error("render thread eglMakeCurrent");
@@ -519,7 +552,9 @@ static uint32_t replay_frame(Renderer *r, FrameQueue *q) {
                                     q->bw, q->bh, q->layers)) return UINT32_MAX - 1;
   for (size_t i = 0; i < q->count; ++i) {
     Command *c = &q->commands[i];
-    if (c->binding) {
+    if (c->binding == 2) {
+      draw_shadow_batch(r, c);
+    } else if (c->binding) {
       gpui_native_draw(r, c->binding, c->draw.texture, c->draw.start, c->draw.count);
     } else {
       gpui_native_filter(r, c->filter.src, c->filter.dst, c->filter.width, c->filter.height,

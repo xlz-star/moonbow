@@ -43,6 +43,15 @@ extern "C" fn android_record(ctx : Context) -> Bool = "gpui_android_record"
 extern "C" fn android_frame_status(ctx : Context, wait : Bool) -> UInt32 = "gpui_android_frame_status"
 
 ///|
+extern "C" fn android_cover_shadow(
+  ctx : Context,
+  left : Int32,
+  top : Int32,
+  right : Int32,
+  bottom : Int32,
+) -> Unit = "gpui_android_cover_shadow"
+
+///|
 #borrow(data)
 extern "C" fn native_instances(
   ctx : Context,
@@ -397,6 +406,50 @@ fn root_fill(
 }
 
 ///|
+// 圆弧与连续角都在距顶点约 0.293 倍半径处穿过对角线。保守地退半个
+// 最大半径，并给抗锯齿留一个像素。局部遮罩和窗口裁剪也要各自退让。
+fn solid_core(bounds : @scene.Bounds, radii : @scene.Corners) -> @scene.Bounds {
+  let radius = radii.top_left
+    .max(radii.top_right)
+    .max(radii.bottom_left)
+    .max(radii.bottom_right)
+  bounds.dilate(-(radius * 0.5 + 1.0))
+}
+
+///|
+fn shadow_cover(
+  shadow : @scene.Shadow,
+  quad : @scene.Quad,
+  width : UInt32,
+  height : UInt32,
+) -> (Int32, Int32, Int32, Int32)? {
+  guard quad.background is Solid(color) &&
+    color.a == 1.0 &&
+    quad.transform.is_identity() &&
+    shadow.transform.is_identity() &&
+    quad.border_widths == @scene.Edges::all(0.0) else {
+    return None
+  }
+  let mask = quad.content_mask
+  let clip = quad.clip
+  let bounds = solid_core(quad.bounds, quad.corner_radii)
+    .intersect(solid_core(mask.bounds, mask.corner_radii))
+    .intersect(solid_core(clip.bounds, clip.corner_radii))
+    .intersect(shadow.bounds)
+  let left = bounds.x.max(0.0).ceil()
+  let top = bounds.y.max(0.0).ceil()
+  let right = bounds.right().min(Float::from_uint(width)).floor()
+  let bottom = bounds.bottom().min(Float::from_uint(height)).floor()
+  // 小面积遮挡省下的片元不足以抵消拆成四次绘制的成本。
+  guard right > left &&
+    bottom > top &&
+    (right - left) * (bottom - top) >= 4096.0 else {
+    return None
+  }
+  Some((left.to_int(), top.to_int(), right.to_int(), bottom.to_int()))
+}
+
+///|
 /// 在开始绘制之前准备好全部管线、实例和纹理，然后清屏、按场景顺序绘制并提交。
 /// 取不到可绘制目标时抛出 `AcquireFailed`，呈现失败时抛出 `PresentFailed`。
 /// Android 窗口可延迟到渲染线程提交，下一帧前用 `frame_ready` 接收结果。
@@ -519,7 +572,23 @@ pub fn Renderer::draw(
   }
 
   let mut drawing = !reuse
+  let mut previous_shadow = -1
   @encode.draw_batches(scene, (kind, start, count) => {
+    // 只允许紧接着绘制的矩形遮挡上一批阴影。中间的滤镜可能需要读取阴影。
+    if @host.ANDROID && defer_present && drawing {
+      if previous_shadow >= 0 &&
+        kind is Quad &&
+        shadow_cover(
+          scene.shadows()[previous_shadow],
+          scene.quads()[start],
+          self.width,
+          self.height,
+        )
+        is Some((left, top, right, bottom)) {
+        android_cover_shadow(ctx, left, top, right, bottom)
+      }
+      previous_shadow = if kind is Shadow { start } else { -1 }
+    }
     // 命中时跳过此前所有图元和特效，最后一个特效之后只绘制前景。
     match kind {
       BeginLayer | EndLayer(_) | BackdropBlur => {
