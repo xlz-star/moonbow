@@ -120,21 +120,20 @@ pub impl @ui.Element for ScrollableMask with fn paint(self, _bounds, window) {
   let handle = self.handle
   let vertical_wheel = self.vertical_wheel
   let view = window.current_view()
-  let ongoing = window.use_keyed_state(
-    mask_ongoing_scrolls,
-    if horizontal {
-      "scrollable-mask-horizontal"
-    } else {
-      "scrollable-mask-vertical"
-    },
-    () => OngoingScroll::new(),
-  )
-  window.on_mouse_event((event, phase, window, app) => {
-    guard phase is Capture &&
-      event is ScrollWheel(e) &&
-      window.is_hovered(hitbox) else {
-      return
-    }
+  let id = if horizontal {
+    "scrollable-mask-horizontal"
+  } else {
+    "scrollable-mask-vertical"
+  }
+  let ongoing = window.use_keyed_state(mask_ongoing_scrolls, id, () => {
+    OngoingScroll::new()
+  })
+  window.on_content_scroll(handle, hitbox, Capture, id~, (
+    e,
+    momentum,
+    window,
+    app,
+  ) => {
     // 偏移可能还没收回到范围内（上一次滚动之后还没画过），比较时先夹紧
     let max = if horizontal {
       handle.max_offset_x()
@@ -203,6 +202,8 @@ pub impl @ui.Element for ScrollableMask with fn paint(self, _bounds, window) {
       set(next)
       window.redraw_view(view)
     }
-    window.stop_propagation()
+    if !momentum || next != raw {
+      window.stop_propagation()
+    }
   })
 }

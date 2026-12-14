@@ -1161,24 +1161,22 @@ fn Div::register_mouse_listeners(
   if self.scroll is Some(scroll) {
     let scroll_x = self.style.overflow_x is Scroll
     let scroll_y = self.style.overflow_y is Scroll
-    window.on_mouse_event((event, phase, window, _) => {
-      if phase is Bubble && event is ScrollWheel(e) && window.is_hovered(hitbox) {
-        let before_x = scroll.offset_x
-        let before_y = scroll.offset
-        let dx = e.delta_x.abs()
-        let dy = e.delta_y.abs()
-        if scroll_x && (scroll_y || dx >= dy) {
-          scroll.offset_x = (before_x - e.delta_x)
-            .max(0.0)
-            .min(scroll.max_offset_x)
-        }
-        if scroll_y && (scroll_x || dy >= dx) {
-          scroll.offset = (before_y - e.delta_y).max(0.0).min(scroll.max_offset)
-        }
-        if scroll.offset_x != before_x || scroll.offset != before_y {
-          window.redraw_view(view)
-          window.stop_propagation()
-        }
+    window.on_content_scroll(scroll, hitbox, Bubble, (e, _, window, _) => {
+      let before_x = scroll.offset_x
+      let before_y = scroll.offset
+      let dx = e.delta_x.abs()
+      let dy = e.delta_y.abs()
+      if scroll_x && (scroll_y || dx >= dy) {
+        scroll.offset_x = (before_x - e.delta_x)
+          .max(0.0)
+          .min(scroll.max_offset_x)
+      }
+      if scroll_y && (scroll_x || dy >= dx) {
+        scroll.offset = (before_y - e.delta_y).max(0.0).min(scroll.max_offset)
+      }
+      if scroll.offset_x != before_x || scroll.offset != before_y {
+        window.redraw_view(view)
+        window.stop_propagation()
       }
     })
   }

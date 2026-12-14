@@ -297,16 +297,21 @@ pub fn Window::is_hovered(self : Window, hitbox : HitboxId) -> Bool {
 }
 
 ///|
+fn Hitbox::contains(self : Hitbox, p : Point) -> Bool {
+  let (x, y) = match self.inverse {
+    Some(inverse) => inverse.apply(p.x, p.y)
+    None => (p.x, p.y)
+  }
+  self.bounds.contains(x, y) && self.clip.contains(p.x, p.y)
+}
+
+///|
 fn Window::hit_test(self : Window, position : Point?) -> Array[Int32] {
   let result = []
   guard position is Some(p) else { return result }
   for i = self.hitboxes.length() - 1; i >= 0; i = i - 1 {
     let hitbox = self.hitboxes[i]
-    let (x, y) = match hitbox.inverse {
-      Some(inverse) => inverse.apply(p.x, p.y)
-      None => (p.x, p.y)
-    }
-    if hitbox.bounds.contains(x, y) && hitbox.clip.contains(p.x, p.y) {
+    if hitbox.contains(p) {
       result.push(hitbox.id)
       if hitbox.occlude {
         break

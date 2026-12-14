@@ -207,6 +207,38 @@ fn bounce_quad_y(window : @ui.Window, color : @scene.Rgba) -> Float {
 }
 
 ///|
+test "分离的触屏惯性跨帧仍由原回弹容器消费，到底不交给外层" {
+  let outer = @ui.ScrollHandle::new()
+  let inner = @ui.ScrollHandle::new()
+  let rig = bounce_rig(() => bounce_nested(outer, inner, Ref(true)))
+  let drag = (phase : @ui.TouchPhase, dy : Float, momentum : Bool) => {
+    let consumed = rig.window.dispatch_touch_scroll(
+      {
+        position: { x: 100.0, y: 150.0, },
+        delta_x: 0.0,
+        delta_y: dy,
+        modifiers: @ui.Modifiers::none(),
+        precise: true,
+        touch_phase: phase,
+      },
+      momentum~,
+    )
+    rig.draw()
+    consumed
+  }
+  drag(Started, 0.0, false) |> ignore
+  assert_true(drag(Moved, -30.0, false))
+  assert_true(drag(Ended, 0.0, false))
+  assert_true(drag(Moved, -40.0, true))
+  assert_eq(inner.offset(), 70.0)
+  assert_true(drag(Moved, -250.0, true))
+  assert_false(drag(Moved, -100.0, true))
+  rig.frames(120)
+  assert_eq((inner.offset(), outer.offset()), (300.0, 0.0))
+  assert_eq(bounce_quad_y(rig.window, bounce_inner_color), 120.0)
+}
+
+///|
 test "回弹：拖过顶边按跟踪曲线拉出，最多 36 像素；松手沿弹簧回到原位" {
   let handle = @ui.ScrollHandle::new()
   let rig = bounce_rig(() => bounce_page(handle, b => b, None))

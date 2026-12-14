@@ -13,6 +13,7 @@ import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -56,13 +57,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private native void nativeAttach(Surface surface);
     private native void nativeDetach();
     private static native double nativeFrame(int width, int height, float scale, int traits);
-    private static native void nativeEvent(int kind, float x, float y, float dx, float dy);
+    private static native boolean nativeCupertinoScroll();
+    private static native boolean nativeEvent(int kind, float x, float y, float dx, float dy);
     private static native void nativeEdit(String text, int start, int end, int markStart, int markEnd);
     private static native boolean nativeKey(String name, int flags);
 
     // 与移动端 event 对应。Disconnect (2) 由 nativeDetach 在释放窗口前发出。
     private static final int ACTIVE = 0, INACTIVE = 1, TAP = 3, SCROLL_START = 4,
             SCROLL_MOVE = 5, SCROLL_END = 6, MEMORY_WARNING = 7;
+    private static final int DRAG_START = 9, DRAG_MOVE = 10, DRAG_END = 11,
+            MOMENTUM_MOVE = 12, MOMENTUM_END = 13;
     private static GPUIActivity current;
     private final Choreographer choreographer = Choreographer.getInstance();
     private long scheduled = -1;
@@ -77,6 +81,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         int background = nativeStart(GPUIMessenger.shared());
+        if (nativeCupertinoScroll()) cupertino = new CupertinoScroll();
         GPUIMessenger.shared().started();
         ime = getSystemService(InputMethodManager.class);
         configureGestures();
@@ -291,7 +296,11 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private void drawFrame(boolean synchronous) {
         flushEdits();
-        if (!fling.isFinished()) {
+        if (cupertino != null && cupertino.coasting()) {
+            float delta = cupertino.step(SystemClock.uptimeMillis(), scale);
+            if (delta != 0 && !moveCupertino(MOMENTUM_MOVE, delta)) cupertino.stop();
+            if (!cupertino.coasting()) nativeEvent(MOMENTUM_END, anchorX, anchorY, 0, 0);
+        } else if (cupertino == null && !fling.isFinished()) {
             fling.computeScrollOffset();
             moveScroll(fling.getCurrX(), fling.getCurrY());
             if (fling.isFinished()) cancelGesture();
@@ -307,7 +316,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             showRenderError();
             return;
         }
-        if (!fling.isFinished() || delay == 0) wake();
+        if (delay == 0 || (cupertino != null ? cupertino.coasting() : !fling.isFinished())) wake();
         else if (delay > 0) schedule((long)Math.ceil(delay));
     }
 
@@ -330,11 +339,14 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private ViewConfiguration gestures;
     private OverScroller fling;
     private VelocityTracker tracker;
+    private CupertinoScroll cupertino;
+    private boolean touching;
     private boolean scrolling, suppressTap;
     private float anchorX, anchorY, lastX, lastY;
 
     private void configureGestures() {
         scale = getResources().getDisplayMetrics().density;
+        if (cupertino != null) return;
         gestures = ViewConfiguration.get(this);
         fling = new OverScroller(this);
     }
@@ -342,6 +354,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // 手势锚点固定在按下处，惯性阶段沿用同一组 Started / Moved / Ended。
     private boolean touch(MotionEvent event) {
         if (!active) return false;
+        if (cupertino != null) return touchCupertino(event);
         int action = event.getActionMasked();
         float x = event.getX(), y = event.getY();
         if (action == MotionEvent.ACTION_DOWN) {
@@ -376,11 +389,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
         if (action == MotionEvent.ACTION_UP) {
             if (!scrolling && !suppressTap) {
-                flushEdits();
-                // 已聚焦的输入框可能被系统收起键盘。忙帧不更新编辑器，请求保留到下次同步。
-                showOnTap = text != null;
-                nativeEvent(TAP, x / scale, y / scale, 0, 0);
-                view.performClick();
+                tap(x / scale, y / scale);
             } else if (scrolling) {
                 tracker.computeCurrentVelocity(1000, gestures.getScaledMaximumFlingVelocity());
                 int vx = Math.round(tracker.getXVelocity()), vy = Math.round(tracker.getYVelocity());
@@ -398,6 +407,57 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         return true;
     }
 
+    private void tap(float x, float y) {
+        flushEdits();
+        // 已聚焦的输入框可能被系统收起键盘。忙帧不更新编辑器，请求保留到下次同步。
+        showOnTap = text != null;
+        nativeEvent(TAP, x, y, 0, 0);
+        view.performClick();
+    }
+
+    private boolean moveCupertino(int kind, float delta) {
+        return nativeEvent(kind, anchorX, anchorY, cupertino.horizontal() ? delta : 0,
+                cupertino.horizontal() ? 0 : delta);
+    }
+
+    private boolean touchCupertino(MotionEvent event) {
+        // 与 FlutterView 一样请求立即交付，避免按帧合并改变起拖采样点和末段速度。
+        view.requestUnbufferedDispatch(event);
+        int action = event.getActionMasked();
+        float x = event.getX() / scale, y = event.getY() / scale;
+        long time = event.getEventTime();
+        if (action == MotionEvent.ACTION_DOWN) {
+            suppressTap = cupertino.coasting();
+            cancelGesture();
+            touching = true;
+            anchorX = x;
+            anchorY = y;
+            cupertino.down(time, x, y);
+        } else if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
+            cancelGesture();
+        } else if (touching && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+            // UP 可以带上最后一段位置，不能用它重复采样估速。
+            float delta = cupertino.move(time, x, y, action == MotionEvent.ACTION_MOVE);
+            if (!scrolling && cupertino.dragging()) {
+                scrolling = true;
+                nativeEvent(DRAG_START, anchorX, anchorY, 0, 0);
+            }
+            if (delta != 0) moveCupertino(DRAG_MOVE, delta);
+            if (action == MotionEvent.ACTION_UP) {
+                touching = false;
+                if (scrolling) {
+                    scrolling = false;
+                    if (nativeEvent(DRAG_END, anchorX, anchorY, 0, 0)) cupertino.release(time);
+                    if (!cupertino.coasting()) nativeEvent(MOMENTUM_END, anchorX, anchorY, 0, 0);
+                } else if (!suppressTap) {
+                    tap(x, y);
+                }
+            }
+            wake();
+        }
+        return true;
+    }
+
     private void moveScroll(float x, float y) {
         if (x != lastX || y != lastY) {
             nativeEvent(SCROLL_MOVE, anchorX, anchorY, (x - lastX) / scale, (y - lastY) / scale);
@@ -407,6 +467,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     private void cancelGesture() {
+        if (cupertino != null) {
+            touching = false;
+            if (scrolling || cupertino.coasting()) {
+                if (scrolling) nativeEvent(DRAG_END, anchorX, anchorY, 0, 0);
+                scrolling = false;
+                cupertino.stop();
+                nativeEvent(MOMENTUM_END, anchorX, anchorY, 0, 0);
+                wake();
+            }
+            return;
+        }
         if (tracker != null) {
             tracker.recycle();
             tracker = null;

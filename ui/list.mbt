@@ -353,11 +353,11 @@ impl Element for List with fn paint(self, bounds, window) {
   }
   // 滚轮：里面还能滚动的元素先处理；滚动只让列表所在的视图重画
   let view = window.painting_view
-  window.on_mouse_event((event, phase, window, _) => {
-    if phase is Bubble &&
-      event is ScrollWheel(e) &&
-      window.is_hovered(hitbox) &&
-      state.scroll_by(-e.delta_y) {
+  window.on_content_scroll(scroll, hitbox, Bubble, (e, momentum, window, _) => {
+    if momentum && e.delta_y < 0.0 && scroll.offset >= scroll.max_offset {
+      return
+    }
+    if state.scroll_by(-e.delta_y) {
       window.redraw_view(view)
       window.stop_propagation()
     }

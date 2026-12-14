@@ -215,6 +215,37 @@ pub fn event(
 }
 
 ///|
+/// Android 可选的手指与惯性分离路径。其余输入仍走共享移动宿主。
+pub fn android_event(
+  kind : Int32,
+  x : Float,
+  y : Float,
+  dx : Float,
+  dy : Float,
+) -> Bool {
+  guard kind >= 9 && kind <= 13 else {
+    event(kind, x, y, dx, dy)
+    return false
+  }
+  let window = running.val.unwrap().window
+  window.dispatch_touch_scroll(
+    {
+      position: { x, y, },
+      delta_x: dx,
+      delta_y: dy,
+      modifiers: @ui.Modifiers::none(),
+      precise: true,
+      touch_phase: match kind {
+        9 => Started
+        11 | 13 => Ended
+        _ => Moved
+      },
+    },
+    momentum=kind >= 12,
+  )
+}
+
+///|
 fn dispatch_touch(
   window : @ui.Window,
   kind : Int32,

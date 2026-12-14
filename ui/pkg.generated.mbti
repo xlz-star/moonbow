@@ -1401,6 +1401,7 @@ pub fn Window::dispatch_ime_preedit(Self, String, (Int32, Int32)?) -> Unit
 pub fn Window::dispatch_ime_selection(Self, (Int32, Int32)) -> Unit
 pub fn Window::dispatch_key_down(Self, KeyDownEvent) -> Bool
 pub fn Window::dispatch_mouse_event(Self, MouseEvent) -> Unit
+pub fn Window::dispatch_touch_scroll(Self, ScrollWheelEvent, momentum? : Bool) -> Bool
 pub fn Window::draw(Self, AnyElement, Float, Float, Float) -> Unit
 pub fn Window::focus(Self, Int32) -> Unit
 pub fn Window::focus_lost_restore_target(Self) -> FocusHandle?
@@ -1431,6 +1432,7 @@ pub fn Window::next_frame_at(Self) -> Double?
 pub fn Window::observe_active(Self, (Bool, Self, App) -> Unit) -> Subscription
 pub fn Window::observe_appearance(Self, (WindowAppearance, Self, App) -> Unit) -> Subscription
 pub fn Window::on_blur(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
+pub fn Window::on_content_scroll(Self, ScrollHandle, HitboxId, DispatchPhase, (ScrollWheelEvent, Bool, Self, App) -> Unit, id? : String) -> Unit
 pub fn Window::on_focus(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_focus_in(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_focus_lost(Self, (Self, App) -> Unit) -> Subscription

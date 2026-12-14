@@ -292,7 +292,11 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 `GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，需要应用自行恢复数据。
 
-单指拖动超过系统触摸阈值时开始滚动，首次只滚动超出阈值的部分。抬手后是否继续滑动取决于 Android `VelocityTracker` 测得的速度，惯性距离由系统 `OverScroller` 计算。按住页面可以停止惯性滚动。
+默认使用 Android 原生滚动。单指拖动超过系统触摸阈值时开始滚动，首次只滚动超出阈值的部分。抬手后是否继续滑动取决于 Android `VelocityTracker` 测得的速度，惯性距离由系统 `OverScroller` 计算。按住页面可以停止惯性滚动。
+
+要让整个应用使用 Cupertino 风格的拖动和惯性，在 `@android.run` 中传入 `scroll_physics=Cupertino`。拖动沿起拖方向锁轴，超过 3.5 dp 后开始滚动。抬手时根据最近 100 毫秒的连续采样估速，位移超过 18 dp 且速度超过 100 dp/s 才开始滑行。轻按可停住滑行，不会点到下面的按钮。
+
+此模式下 `on_scroll_wheel` 在抬手时收到一次 `Ended`。惯性只交给刚才滚动的内容，到边界就停止，不触发下拉刷新和侧滑等手势。自定义滚动容器可在绘制时用 `window.on_content_scroll` 登记，消费位移后调用 `window.stop_propagation()`。边缘回弹仍由 `kit.ScrollBounce` 控制。已有工程需同步更新整个 `android/host/dev/gpui` 目录和 `libgpui.so`。
 
 Android 当前支持单窗口。使用共享的 `ui`、`scene` 等包，避免导入桌面 `platform`、`gpu`、`process`。业务代码可以通过[平台通道、Direct FFI 和原生缓冲区](#android-原生互操作)接入系统能力。
 

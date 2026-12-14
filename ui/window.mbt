@@ -118,6 +118,9 @@ struct Window {
   mut painting_view : Int32
   // ---- 跨帧保留的交互状态 ----
   mut mouse_position : Point?
+  /// 单指拖动期间记录最后消费位移的内容，供平台在抬手后单独推进。
+  mut scroll_motion : ScrollMotion?
+  mut tracking_scroll : Bool
   /// 鼠标下的命中区域，最上层在前
   mut hovered : Array[Int32]
   mut modifiers : Modifiers
@@ -221,6 +224,8 @@ pub fn Window::new(app : App) -> Window {
     next_input_handler: None,
     painting_view: -1,
     mouse_position: None,
+    scroll_motion: None,
+    tracking_scroll: false,
     hovered: [],
     modifiers: Modifiers::none(),
     pressed: @hashmap.HashMap([]),

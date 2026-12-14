@@ -648,11 +648,8 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
   if self.scroll_wheel {
     let on_scroll = self.on_scroll
     let extent = bounds.height
-    window.on_mouse_event((event, phase, window, app) => {
-      if phase is Capture &&
-        event is ScrollWheel(e) &&
-        window.is_hovered(hitbox) &&
-        owns_scroll(window, hitbox) {
+    window.on_content_scroll(handle, hitbox, Capture, (e, momentum, window, app) => {
+      if momentum || owns_scroll(window, hitbox) {
         let now = app.now()
         let (dx, dy) = state.ongoing_scroll.lock(
           e.delta_x,
@@ -699,7 +696,7 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
         }
         // 拉不出边缘的时候（回弹关着，或者系统要求减少动态效果）滚不动就不拦，
         // 滚轮交给外层；回弹开着时到头也拿下整个手势
-        if bounces || scrolled {
+        if (bounces && !momentum) || scrolled {
           window.stop_propagation()
         }
       }

@@ -1758,22 +1758,25 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
           this.select_to(this.index_for_mouse(e.position), cx)
         })
       Up(e) if e.button is Left => input.read(app).selecting = false
-      // 多行内容超出输入框高度时，滚轮在框内滚动
-      ScrollWheel(e) if window.is_hovered(hitbox) => {
-        let this = input.read(app)
-        let before = this.scroll_y
-        this.scroll_y = (before - e.delta_y).clamp(
-          min=0.0,
-          max=this.max_scroll_y,
-        )
-        if this.scroll_y != before {
-          input.notify(app)
-          window.stop_propagation()
-        }
-      }
       _ => ()
     }
   })
+  if state.multiline {
+    window.register_content_scroll(Editor(input.id()), hitbox, Bubble, (
+      e,
+      _,
+      window,
+      app,
+    ) => {
+      let this = input.read(app)
+      let before = this.scroll_y
+      this.scroll_y = (before - e.delta_y).clamp(min=0.0, max=this.max_scroll_y)
+      if this.scroll_y != before {
+        input.notify(app)
+        window.stop_propagation()
+      }
+    })
+  }
 }
 
 ///|

@@ -14,13 +14,21 @@ pub using @channel {
 }
 
 ///|
+/// Android 单指滚动。默认遵循系统手势阈值和惯性曲线。
+pub(all) enum ScrollPhysics {
+  Android
+  Cupertino
+}
+
+///|
 #borrow(frame, event, edit, key, deliver)
 extern "C" fn application_main(
   frame : FuncRef[(UInt64, UInt32, UInt32, Float, Int32) -> Double],
-  event : FuncRef[(Int32, Float, Float, Float, Float) -> Unit],
+  event : FuncRef[(Int32, Float, Float, Float, Float) -> Bool],
   edit : FuncRef[(String, Int32, Int32, Int32, Int32) -> Unit],
   key : FuncRef[(String, Int32) -> Bool],
   deliver : FuncRef[(Int32, Int64, String, String, Bytes) -> Unit],
+  cupertino : Bool,
   r : Float,
   g : Float,
   b : Float,
@@ -38,6 +46,7 @@ pub fn run(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
+  scroll_physics~ : ScrollPhysics = Android,
 ) -> Unit {
   guard @host.ANDROID else {
     abort("请使用 scripts/android.sh 为 Android 构建应用")
@@ -45,12 +54,13 @@ pub fn run(
   @mobile.start(app, init, background, on_render_error=render_error)
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),
-    (kind, x, y, dx, dy) => @mobile.event(kind, x, y, dx, dy),
+    (kind, x, y, dx, dy) => @mobile.android_event(kind, x, y, dx, dy),
     (text, start, end, lo, hi) => @mobile.edit(text, start, end, lo, hi),
     (name, flags) => @mobile.key(name, flags),
     (kind, token, name, message, payload) => {
       @channel.deliver(kind, token, name, message, payload)
     },
+    scroll_physics is Cupertino,
     background.r,
     background.g,
     background.b,

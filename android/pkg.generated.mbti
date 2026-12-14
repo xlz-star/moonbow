@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn run(@ui.App, (@ui.Window, @ui.App) -> Unit, background? : @scene.Rgba) -> Unit
+pub fn run(@ui.App, (@ui.Window, @ui.App) -> Unit, background? : @scene.Rgba, scroll_physics? : ScrollPhysics) -> Unit
 
 pub fn send_binary(String, Bytes, (Result[Bytes, @channel.ChannelError]) -> Unit) -> @channel.ChannelTask
 
@@ -18,6 +18,10 @@ pub fn set_binary_handler(String, ((Bytes) -> Result[Bytes, @channel.ChannelErro
 // Errors
 
 // Types and methods
+pub(all) enum ScrollPhysics {
+  Android
+  Cupertino
+}
 
 // Type aliases
 pub using @buffer {type Buffer}

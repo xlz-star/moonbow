@@ -13,7 +13,7 @@
 int gpui_moon_main(int argc, char **argv);
 
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
-typedef void (*Event)(int32_t, float, float, float, float);
+typedef int32_t (*Event)(int32_t, float, float, float, float);
 typedef void (*Edit)(moonbit_string_t, int32_t, int32_t, int32_t, int32_t);
 typedef int32_t (*Key)(moonbit_string_t, int32_t);
 typedef void (*Deliver)(int32_t, int64_t, moonbit_string_t, moonbit_string_t, moonbit_bytes_t);
@@ -23,6 +23,7 @@ static Edit edit;
 static Key key;
 static Deliver deliver;
 static jint background;
+static jboolean cupertino_scroll;
 
 // MoonBit 和主线程 Looper 与进程同寿命，Activity 和 Surface 则可以反复重建。
 static JNIEnv *main_env;
@@ -55,12 +56,13 @@ static uint32_t channel(float value) {
 }
 
 void gpui_android_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
-                      float r, float g, float b, float a) {
+                      int32_t cupertino, float r, float g, float b, float a) {
   frame = draw;
   event = input;
   edit = text;
   key = press;
   deliver = reply;
+  cupertino_scroll = cupertino != 0;
   background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
   gpui_bg_set_waker(wake_main);
   gpui_android_set_frame_waker(wake_main);
@@ -124,11 +126,17 @@ JNIEXPORT jdouble JNICALL Java_dev_gpui_GPUIActivity_nativeFrame(JNIEnv *env, jc
   return frame((uintptr_t)window, width, height, scale, traits);
 }
 
-JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeEvent(JNIEnv *env, jclass cls,
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeCupertinoScroll(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  return cupertino_scroll;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeEvent(JNIEnv *env, jclass cls,
     jint kind, jfloat x, jfloat y, jfloat dx, jfloat dy) {
   (void)env;
   (void)cls;
-  event(kind, x, y, dx, dy);
+  return event(kind, x, y, dx, dy) != 0;
 }
 
 // JNI 和 MoonBit 都按 UTF-16 计数，直接拷贝码元，保留代理对和字符串内的零。
