@@ -28,6 +28,10 @@ extern "C" fn application_main(
 ) -> Unit = "gpui_android_run"
 
 ///|
+#borrow(message)
+extern "C" fn render_error(message : String) -> Unit = "gpui_android_render_error"
+
+///|
 /// 从 GPUIActivity 的主线程注册单窗口应用。首次获得绘制表面时加载系统字体并
 /// 调用一次 `init`，重建 Surface 时保留应用状态。视口以 dp 表示，已避开系统栏和键盘。
 pub fn run(
@@ -38,7 +42,7 @@ pub fn run(
   guard @host.ANDROID else {
     abort("请使用 scripts/android.sh 为 Android 构建应用")
   }
-  @mobile.start(app, init, background)
+  @mobile.start(app, init, background, on_render_error=render_error)
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),
     (kind, x, y, dx, dy) => @mobile.event(kind, x, y, dx, dy),

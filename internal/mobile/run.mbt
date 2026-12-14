@@ -3,6 +3,7 @@ priv struct Host {
   window : @ui.Window
   background : @scene.Rgba
   mut init : ((@ui.Window, @ui.App) -> Unit)?
+  on_render_error : (String) -> Unit
   mut renderer : @native_gpu.Renderer?
   mut size : (UInt32, UInt32)
   mut editing : Int32?
@@ -26,6 +27,7 @@ pub fn start(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background : @scene.Rgba,
+  on_render_error~ : (String) -> Unit = message => abort(message),
 ) -> Unit {
   app.set_clipboard(
     () => {
@@ -42,6 +44,7 @@ pub fn start(
     window: @ui.Window::new(app),
     background,
     init: Some(init),
+    on_render_error,
     renderer: None,
     size: (0U, 0U),
     editing: None,
@@ -94,7 +97,11 @@ pub fn frame(
       host.release_renderer()
       window.refresh()
     }
-    err => abort("gpui-mbt: 移动端呈现失败：\{err}")
+    err => {
+      // -1 为正常休眠，-2 通知宿主在帧回调返回后断开窗口，避免重入事件分发。
+      (host.on_render_error)("gpui-mbt: 移动端呈现失败：\{err}")
+      return -2.0
+    }
   }
   host.sync_input()
   if window.is_dirty() {

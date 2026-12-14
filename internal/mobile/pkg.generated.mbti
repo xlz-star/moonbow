@@ -19,7 +19,7 @@ pub fn frame(UInt64, UInt32, UInt32, Float, Int32) -> Double
 
 pub fn key(String, Int32) -> Bool
 
-pub fn start(@ui.App, (@ui.Window, @ui.App) -> Unit, @scene.Rgba) -> Unit
+pub fn start(@ui.App, (@ui.Window, @ui.App) -> Unit, @scene.Rgba, on_render_error? : (String) -> Unit) -> Unit
 
 pub fn stop() -> Unit
 

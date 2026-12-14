@@ -1,5 +1,6 @@
 #if defined(__ANDROID__)
 #include <android/looper.h>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <errno.h>
 #include <jni.h>
@@ -140,6 +141,18 @@ static moonbit_string_t to_moon(jstring text) {
 
 static jstring from_moon(moonbit_string_t text) {
   return (*main_env)->NewString(main_env, text, Moonbit_array_length(text));
+}
+
+// 帧内只记录错误，窗口由 Java 在 nativeFrame 返回后断开。
+void gpui_android_render_error(moonbit_string_t message) {
+  JNIEnv *env = main_env;
+  jstring reason = from_moon(message);
+  const char *text = (*env)->GetStringUTFChars(env, reason, NULL);
+  if (text) {
+    __android_log_write(ANDROID_LOG_ERROR, "gpui-mbt GLES", text);
+    (*env)->ReleaseStringUTFChars(env, reason, text);
+  }
+  (*env)->DeleteLocalRef(env, reason);
 }
 
 // 业务消息与帧、触摸和输入法分开。异步使用的数据在穿过 JNI 时复制一次。

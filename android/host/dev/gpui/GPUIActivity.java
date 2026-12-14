@@ -2,6 +2,8 @@ package dev.gpui;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.Configuration;
@@ -16,6 +18,7 @@ import android.text.InputType;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
 import android.text.method.TextKeyListener;
+import android.util.Log;
 import android.util.SparseArray;
 import android.view.Choreographer;
 import android.view.KeyEvent;
@@ -67,6 +70,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private int width, height;
     private float scale;
     private boolean resumed, active;
+    // internal/mobile.frame 返回 -1 表示正常休眠，只有 -2 需要断开窗口。
+    private static final double RENDER_FAILED = -2.0;
+    private AlertDialog errorDialog;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -185,7 +191,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override public void surfaceRedrawNeeded(SurfaceHolder holder) {
         // 首次显示时焦点可能晚于 Surface。系统在此回调返回后就会展示缓冲区。
-        if (!resumed || width == 0 || height == 0) return;
+        if (errorDialog != null || !resumed || width == 0 || height == 0) return;
         attach();
         if (scheduled >= 0) {
             choreographer.removeFrameCallback(this);
@@ -218,6 +224,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override protected void onDestroy() {
         disconnect();
+        if (errorDialog != null) errorDialog.dismiss();
         super.onDestroy();
     }
 
@@ -234,7 +241,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     private void updateActive() {
-        if (!resumed || !hasWindowFocus() || width == 0 || height == 0) {
+        if (errorDialog != null || !resumed || !hasWindowFocus() || width == 0 || height == 0) {
             deactivate();
             return;
         }
@@ -267,7 +274,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         current = null;
     }
 
-    // 帧回调返回毫秒，零表示下一帧，负数表示休眠。输入和后台结果能抢先唤醒定时帧。
+    // 延迟以毫秒计，零表示下一帧。输入和后台结果能抢先唤醒定时帧。
     private void wake() { schedule(0); }
 
     private void schedule(long delay) {
@@ -294,9 +301,30 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (!ValueAnimator.areAnimatorsEnabled()) traits |= 2;
         if (config.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) traits |= 4;
         double delay = nativeFrame(width, height, scale, traits);
+        if (delay == RENDER_FAILED) {
+            disconnect();
+            showRenderError();
+            return;
+        }
         if (active) showOnTap = false;
         if (!fling.isFinished() || delay == 0) wake();
         else if (delay > 0) schedule((long)Math.ceil(delay));
+    }
+
+    private void showRenderError() {
+        String version = getSystemService(ActivityManager.class).getDeviceConfigurationInfo().getGlEsVersion();
+        Log.e("gpui-mbt GLES", "Rendering stopped. OpenGL ES 3.1 required, device reports " + version);
+        boolean zh = getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
+        errorDialog = new AlertDialog.Builder(this)
+                .setTitle(zh ? "无法显示应用界面" : "Graphics unavailable")
+                .setMessage(zh
+                        ? "此应用需要 OpenGL ES 3.1 或更高版本。系统报告的版本为 " + version
+                            + "。\n\n请检查图形驱动或换用兼容设备。使用 Android 模拟器时，可切换到 SwiftShader 后重启模拟器。"
+                        : "This app requires OpenGL ES 3.1 or later. The system reports " + version
+                            + ".\n\nCheck the graphics driver or use a compatible device. On Android Emulator, switch to SwiftShader and restart the emulator.")
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .show();
     }
 
     private ViewConfiguration gestures;

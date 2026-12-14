@@ -249,6 +249,8 @@ moon run examples/todo --target native           # 待办：输入框（支持�
 
 使用 Android 10（API 29）及以上、支持 OpenGL ES 3.1 的设备或模拟器。构建脚本支持 macOS 和 Linux，需要 MoonBit native 工具链、Node.js、JDK 17、`rsync`、`zip` 和 Android SDK。用 Android Studio 的 SDK Manager 安装 Platform 36、Build Tools 36.0.0、Platform Tools 和 NDK r28，设置 `ANDROID_HOME` 指向 SDK 目录。
 
+如果模拟器的 `-gpu host` 只提供 OpenGL ES 3.0，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。图形初始化失败时，`GPUIActivity` 停止绘制并显示系统提示，确认后关闭当前页面。用 `adb logcat -d | grep 'gpui-mbt GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
+
 在仓库根目录执行以下命令。`run` 使用 `adb` 安装并启动示例，同时连接多台设备时用 `ANDROID_SERIAL` 指定设备。
 
 ```bash
