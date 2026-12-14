@@ -9,7 +9,7 @@ pub(all) struct WindowOptions {
 
 ///|
 pub fn WindowOptions::new(
-  title~ : String = "gpui-mbt",
+  title~ : String = "Moonbow",
   width~ : Float = 800.0,
   height~ : Float = 600.0,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
@@ -62,7 +62,7 @@ pub fn run(
 ) -> Unit {
   if !@host.MACOS {
     run_sdl(app, options, init) catch {
-      err => println("gpui-mbt: \{err}")
+      err => println("Moonbow: \{err}")
     }
     return
   }
@@ -119,7 +119,7 @@ fn Host::fail(
   event_loop : @macos.ActiveEventLoop,
   err : Error,
 ) -> Unit {
-  println("gpui-mbt: \{err}")
+  println("Moonbow: \{err}")
   self.shutdown(event_loop)
 }
 
@@ -363,7 +363,7 @@ fn LatencyTrace::report(self : LatencyTrace) -> Unit {
     "p50 \{f(sorted[n / 2])} ms, p95 \{f(sorted[n * 95 / 100])} ms, max \{f(sorted[n - 1])} ms"
   }
   println(
-    "gpui-mbt 输入延迟（\{self.samples.length()} 次）：到画完 \{stat(self.samples.map(s => s.0))}；到 present 返回 \{stat(self.samples.map(s => s.1))}",
+    "Moonbow 输入延迟（\{self.samples.length()} 次）：到画完 \{stat(self.samples.map(s => s.0))}；到 present 返回 \{stat(self.samples.map(s => s.1))}",
   )
 }
 

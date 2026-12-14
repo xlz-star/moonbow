@@ -1,11 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/examples/kit_gallery"
+package "xlz-star/moonbow/examples/kit_gallery"
 
 import {
   "moonbitlang/core/ref",
-  "xlz-star/gpui-mbt/kit",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/kit",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 // Values

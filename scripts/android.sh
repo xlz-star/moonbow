@@ -53,7 +53,13 @@ tools=$sdk/build-tools/${ANDROID_BUILD_TOOLS:-36.0.0}
 host_src=$root/android/host
 main_src=$app/android/app/src/main
 manifest=$host_src/AndroidManifest.xml
-if [ -f "$main_src/AndroidManifest.xml" ]; then manifest=$main_src/AndroidManifest.xml; fi
+if [ -f "$main_src/AndroidManifest.xml" ]; then
+  manifest=$main_src/AndroidManifest.xml
+elif [ -n "${MOONBOW_APP_NAME:-}" ]; then
+  case "$MOONBOW_APP_NAME" in *[!A-Za-z0-9_-]*) die '应用名只能包含字母、数字、连字符和下划线' ;; esac
+  sed "s/android:label=\"Moonbow\"/android:label=\"$MOONBOW_APP_NAME\"/" "$manifest" > "$work/AndroidManifest.xml"
+  manifest=$work/AndroidManifest.xml
+fi
 stage=$(mktemp -d "$work/apk.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cd "$stage"
@@ -73,6 +79,11 @@ zip -q -0 unsigned.apk classes.dex "lib/$abi/libgpui.so"
 "$tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
 # 使用本地生成的测试密钥。发布时由应用自己的 Android 工程负责签名。
 key=$out/debug.keystore
+if [ -n "${MOONBOW_APP_NAME:-}" ]; then
+  # clean 之后仍能覆盖安装同一个调试应用。
+  mkdir -p "$app/.moonbow"
+  key=$app/.moonbow/debug.keystore
+fi
 if [ ! -f "$key" ]; then
   keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \

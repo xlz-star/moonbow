@@ -1,10 +1,10 @@
 import {
-  "xlz-star/gpui-mbt/scene",
+  "xlz-star/moonbow/scene",
   "Milky2018/moon_zeno" @zeno,
   "Milky2018/svg",
   "moonbitlang/core/hashmap",
 }
 
 import {
-  "xlz-star/gpui-mbt/vector",
+  "xlz-star/moonbow/vector",
 } for "test"

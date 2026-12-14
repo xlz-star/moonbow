@@ -1,6 +1,6 @@
 import {
-  "xlz-star/gpui-mbt/ios/buffer",
-  "xlz-star/gpui-mbt/ios/buffer/testkit",
+  "xlz-star/moonbow/ios/buffer",
+  "xlz-star/moonbow/ios/buffer/testkit",
 } for "test"
 
 supported_targets = "native"

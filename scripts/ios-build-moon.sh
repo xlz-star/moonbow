@@ -1,7 +1,7 @@
 #!/bin/sh
-# 把 MoonBit 应用和 gpui-mbt 编译为 Xcode 链接用的静态库。
+# 把 MoonBit 应用和 Moonbow 编译为 Xcode 链接用的静态库。
 # 由 Xcode 工程的 "Build MoonBit" 脚本阶段调用，输入全部来自构建设置：
-#   GPUI_ROOT                   gpui-mbt 目录
+#   GPUI_ROOT                   Moonbow 目录
 #   PROJECT_DIR                 含 Runner.xcodeproj 的目录；应用根目录（含 moon.mod）是它的上一级
 #   MOON_PACKAGE                相对应用根目录的可执行包（main）
 #   MOON_PROFILE                release 或 debug
@@ -24,7 +24,7 @@ esac
   || die "需要在 Xcode 的构建阶段中运行（缺少 GPUI_ROOT、PROJECT_DIR 或 BUILT_PRODUCTS_DIR）"
 here=$(cd "$(dirname "$0")" && pwd -P)
 GPUI_ROOT=$(cd "$GPUI_ROOT" 2>/dev/null && pwd -P) || die "GPUI_ROOT 不存在：$GPUI_ROOT"
-[ -f "$GPUI_ROOT/build.js" ] || die "GPUI_ROOT 不是 gpui-mbt 目录：$GPUI_ROOT"
+[ -f "$GPUI_ROOT/build.js" ] || die "GPUI_ROOT 不是 Moonbow 目录：$GPUI_ROOT"
 app=$(cd "$PROJECT_DIR/.." && pwd -P)
 [ -f "$app/moon.mod" ] || die "$app 里没有 moon.mod"
 package=${MOON_PACKAGE:-main}
@@ -53,7 +53,7 @@ if ! command -v moon >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
   PATH=$PATH:$("${SHELL:-/bin/zsh}" -l -c 'printf %s "$PATH"' 2>/dev/null || true)
 fi
 command -v moon >/dev/null 2>&1 || die "找不到 moon，请安装 MoonBit 或在 Local.xcconfig 设置 MOON_HOME"
-command -v node >/dev/null 2>&1 || die "找不到 node（gpui-mbt 的 build.js 需要）"
+command -v node >/dev/null 2>&1 || die "找不到 node（Moonbow 的 build.js 需要）"
 
 sdkroot=$(xcrun --sdk "$platform" --show-sdk-path)
 out=${PROJECT_TEMP_DIR:-$app/_build/ios}/GPUIMoon/$platform-$minimum-$profile
@@ -63,7 +63,7 @@ out=$(cd "$out" && pwd -P)
 # 暂存目录里放框架副本和指向应用的链接，由 moon.work 组成工作区。框架的 build.js 会改写
 # internal/host/target.mbt，写在副本里就不影响桌面构建，每种 SDK 也各有独立的增量构建目录。
 rsync -a --delete \
-  --exclude='/.git' --exclude='/dist' --exclude='/_build' --exclude='target/' \
+  --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/_build' --exclude='target/' \
   --exclude='/.mooncakes' --exclude='/internal/host/target.mbt' --exclude='.DS_Store' \
   --exclude='/scripts/ios-template' --exclude='/scripts/ios-xcode' \
   "$GPUI_ROOT/" "$out/ws/gpui/"

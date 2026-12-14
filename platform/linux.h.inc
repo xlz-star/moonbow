@@ -84,5 +84,5 @@ void gpui_mbt_notify(moonbit_bytes_t title, moonbit_bytes_t body) {
   SDL_Process *process = SDL_CreateProcessWithProperties(props);
   SDL_DestroyProperties(props);
   if (process) SDL_DestroyProcess(process);
-  else SDL_Log("gpui-mbt: notify-send: %s", SDL_GetError());
+  else SDL_Log("Moonbow: notify-send: %s", SDL_GetError());
 }

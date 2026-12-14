@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 device=${SIMULATOR_UDID:-booted}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/gpui-bench.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-bundle=dev.gpui-mbt.bench.$$
+bundle=dev.moonbow.bench.$$
 GPUI_IOS_TEMPLATE="$here" "$here/../../scripts/create-ios.sh" "$tmp/bench" --bundle-id "$bundle"
 cp "$here/../mobile_bench/shared.mbt.in" "$tmp/bench/main/shared.mbt"
 xcodebuild -quiet -project "$tmp/bench/ios/Runner.xcodeproj" -scheme Runner \

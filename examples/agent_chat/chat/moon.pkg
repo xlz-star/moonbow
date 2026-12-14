@@ -1,11 +1,11 @@
 import {
-  "xlz-star/gpui-mbt/highlight",
-  "xlz-star/gpui-mbt/icons",
-  "xlz-star/gpui-mbt/internal/host",
-  "xlz-star/gpui-mbt/markdown",
-  "xlz-star/gpui-mbt/process",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/highlight",
+  "xlz-star/moonbow/icons",
+  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/markdown",
+  "xlz-star/moonbow/process",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
   "moonbit-community/piediff",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
@@ -15,7 +15,7 @@ import {
 }
 
 import {
-  "xlz-star/gpui-mbt/examples/agent_chat/chat",
+  "xlz-star/moonbow/examples/agent_chat/chat",
   "moonbitlang/core/json",
 } for "test"
 

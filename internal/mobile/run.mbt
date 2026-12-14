@@ -84,7 +84,7 @@ pub fn frame(
   if host.init is Some(init) {
     host.init = None
     if app.text_system().load_system_fonts() == 0 {
-      println("gpui-mbt: 没有找到系统字体")
+      println("Moonbow: 没有找到系统字体")
     }
     init(window, app)
   }
@@ -104,7 +104,7 @@ pub fn frame(
     }
     err => {
       // -1 为正常休眠，-2 通知宿主在帧回调返回后断开窗口，避免重入事件分发。
-      (host.on_render_error)("gpui-mbt: 移动端呈现失败：\{err}")
+      (host.on_render_error)("Moonbow: 移动端呈现失败：\{err}")
       return -2.0
     }
   }

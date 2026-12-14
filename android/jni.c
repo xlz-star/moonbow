@@ -159,7 +159,7 @@ void gpui_android_render_error(moonbit_string_t message) {
   jstring reason = from_moon(message);
   const char *text = (*env)->GetStringUTFChars(env, reason, NULL);
   if (text) {
-    __android_log_write(ANDROID_LOG_ERROR, "gpui-mbt GLES", text);
+    __android_log_write(ANDROID_LOG_ERROR, "Moonbow GLES", text);
     (*env)->ReleaseStringUTFChars(env, reason, text);
   }
   (*env)->DeleteLocalRef(env, reason);

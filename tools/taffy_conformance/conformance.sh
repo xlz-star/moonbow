@@ -124,13 +124,13 @@ case "${1:-}" in
     build_runner
     "$tool" suite --out vendor/chicle/tests/taffy_conformance/cases.mbt "$@"
     moon fmt vendor/chicle/tests/taffy_conformance 2>&1 | grep -vE '^Warning: (Dependency|Legacy)|required through' || true
-    moon test --target native -p xlz-star/gpui-mbt/vendor/chicle/tests/taffy_conformance --update 2>&1 | grep -vE '^Warning: (Dependency|Legacy)|required through' || true
+    moon test --target native -p xlz-star/moonbow/vendor/chicle/tests/taffy_conformance --update 2>&1 | grep -vE '^Warning: (Dependency|Legacy)|required through' || true
     echo "已刷新 vendor/chicle/tests/taffy_conformance 的用例和快照"
     ;;
   test)
     shift
     build_runner
-    exec moon test --target native -p xlz-star/gpui-mbt/vendor/chicle/tests/taffy_conformance "$@"
+    exec moon test --target native -p xlz-star/moonbow/vendor/chicle/tests/taffy_conformance "$@"
     ;;
   selftest)
     build_tool

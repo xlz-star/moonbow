@@ -68,7 +68,7 @@ typedef struct {
 
 static int failed(HRESULT hr, const char *action) {
   if (SUCCEEDED(hr)) return 0;
-  fprintf(stderr, "gpui-mbt D3D11 %s: 0x%08lx\n", action, (unsigned long)hr);
+  fprintf(stderr, "Moonbow D3D11 %s: 0x%08lx\n", action, (unsigned long)hr);
   return 1;
 }
 

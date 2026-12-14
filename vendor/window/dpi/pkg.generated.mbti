@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/window/dpi"
+package "xlz-star/moonbow/vendor/window/dpi"
 
 import {
   "moonbitlang/core/debug",

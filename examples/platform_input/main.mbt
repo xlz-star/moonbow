@@ -168,7 +168,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         cx.listener((this, _e : @ui.ClickEvent, _, cx) => {
           cx
           .app()
-          .show_notification("gpui-mbt", "来自平台层的测试通知")
+          .show_notification("Moonbow", "来自平台层的测试通知")
           this.record("已发通知")
           cx.notify()
         }),
@@ -183,7 +183,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
             "3 秒后通知并让 Dock 图标跳动，现在可以切到别的应用",
           )
           cx.after(3000.0, (this, cx) => {
-            cx.app().show_notification("gpui-mbt", "3 秒到了")
+            cx.app().show_notification("Moonbow", "3 秒到了")
             cx.app().request_attention()
             this.record("已通知，前台：\{window.is_active()}")
             cx.notify()
@@ -231,7 +231,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
 fn main {
   let app = @ui.App::new()
   if app.text_system().load_system_fonts() == 0 {
-    println("gpui-mbt: 没有找到系统字体，文字不会显示")
+    println("Moonbow: 没有找到系统字体，文字不会显示")
   }
   let options = @platform.WindowOptions::new(
     title="平台输入演示",

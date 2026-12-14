@@ -1,7 +1,7 @@
 import {
-  "xlz-star/gpui-mbt/examples/showcase",
-  "xlz-star/gpui-mbt/ios" @mobile,
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/examples/showcase",
+  "xlz-star/moonbow/ios" @mobile,
+  "xlz-star/moonbow/ui",
 }
 
 supported_targets = "native"

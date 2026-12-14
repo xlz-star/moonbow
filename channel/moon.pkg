@@ -1,8 +1,8 @@
 import {
   "moonbitlang/core/buffer" @core_buffer,
   "moonbitlang/core/encoding/utf8",
-  "xlz-star/gpui-mbt/internal/host",
-  "xlz-star/gpui-mbt/internal/mobile",
+  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/internal/mobile",
 }
 
 supported_targets = "native"

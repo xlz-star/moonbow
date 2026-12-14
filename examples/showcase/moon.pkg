@@ -1,7 +1,7 @@
 import {
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
-  "xlz-star/gpui-mbt/vector",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/vector",
 }
 
 supported_targets = "native"

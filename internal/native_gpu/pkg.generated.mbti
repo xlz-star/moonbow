@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/internal/native_gpu"
+package "xlz-star/moonbow/internal/native_gpu"
 
 import {
   "moonbitlang/core/debug",
-  "xlz-star/gpui-mbt/scene",
+  "xlz-star/moonbow/scene",
 }
 
 // Values

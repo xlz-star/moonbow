@@ -1,8 +1,8 @@
 import {
-  "xlz-star/gpui-mbt/examples/kit_gallery",
-  "xlz-star/gpui-mbt/kit",
-  "xlz-star/gpui-mbt/platform",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/examples/kit_gallery",
+  "xlz-star/moonbow/kit",
+  "xlz-star/moonbow/platform",
+  "xlz-star/moonbow/ui",
 }
 
 supported_targets = "native"

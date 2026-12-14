@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/moon_swash/internal"
+package "xlz-star/moonbow/vendor/moon_swash/internal"
 
 // Values
 pub const ANKR : UInt32 = 0x616E6B72

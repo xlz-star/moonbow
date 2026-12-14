@@ -1,12 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/moon_cosmic"
+package "xlz-star/moonbow/vendor/moon_cosmic"
 
 import {
   "Milky2018/moon_swash/scale",
   "Milky2018/moon_zeno",
   "moonbitlang/core/debug",
   "moonbitlang/core/hashmap",
-  "xlz-star/gpui-mbt/vendor/moon_swash/shape",
+  "xlz-star/moonbow/vendor/moon_swash/shape",
 }
 
 // Values
@@ -91,8 +91,8 @@ pub struct Attrs {
   metadata : Int32
   family : Family
   weight : Weight
-  stretch : @xlz-star/gpui-mbt/vendor/moon_swash.Stretch
-  style : @xlz-star/gpui-mbt/vendor/moon_swash.Style
+  stretch : @xlz-star/moonbow/vendor/moon_swash.Stretch
+  style : @xlz-star/moonbow/vendor/moon_swash.Style
   cache_key_flags : UInt32
   metrics_opt : CacheMetrics?
   letter_spacing_opt : LetterSpacing?
@@ -123,12 +123,12 @@ pub fn Attrs::optical_size(Self, Float) -> Self
 pub fn Attrs::optical_size_value(Self) -> Float
 pub fn Attrs::overline(Self) -> Self
 pub fn Attrs::overline_color(Self, Color) -> Self
-pub fn Attrs::stretch(Self, @xlz-star/gpui-mbt/vendor/moon_swash.Stretch) -> Self
-pub fn Attrs::stretch_value(Self) -> @xlz-star/gpui-mbt/vendor/moon_swash.Stretch
+pub fn Attrs::stretch(Self, @xlz-star/moonbow/vendor/moon_swash.Stretch) -> Self
+pub fn Attrs::stretch_value(Self) -> @xlz-star/moonbow/vendor/moon_swash.Stretch
 pub fn Attrs::strikethrough(Self) -> Self
 pub fn Attrs::strikethrough_color(Self, Color) -> Self
-pub fn Attrs::style(Self, @xlz-star/gpui-mbt/vendor/moon_swash.Style) -> Self
-pub fn Attrs::style_value(Self) -> @xlz-star/gpui-mbt/vendor/moon_swash.Style
+pub fn Attrs::style(Self, @xlz-star/moonbow/vendor/moon_swash.Style) -> Self
+pub fn Attrs::style_value(Self) -> @xlz-star/moonbow/vendor/moon_swash.Style
 pub fn Attrs::text_decoration(Self, TextDecoration) -> Self
 pub fn Attrs::text_decoration_value(Self) -> TextDecoration
 pub fn Attrs::underline(Self, UnderlineStyle) -> Self
@@ -171,7 +171,7 @@ pub impl Hash for AttrsSpan
 
 pub struct BidiInfo {
   text : String
-  original_classes : Array[@xlz-star/gpui-mbt/vendor/moon_swash.BidiClass]
+  original_classes : Array[@xlz-star/moonbow/vendor/moon_swash.BidiClass]
   levels : Array[Int32]
   paragraphs : Array[ParagraphInfo]
 }
@@ -531,18 +531,18 @@ pub struct FontEntry {
   postscript_name : String
   source_data : Bytes
   source_index : Int32
-  font : @xlz-star/gpui-mbt/vendor/moon_swash.FontRef
+  font : @xlz-star/moonbow/vendor/moon_swash.FontRef
   scale_font : @Milky2018/moon_swash.FontRef?
-  charmap_proxy : @xlz-star/gpui-mbt/vendor/moon_swash.CharmapProxy
-  attributes : @xlz-star/gpui-mbt/vendor/moon_swash.Attributes
+  charmap_proxy : @xlz-star/moonbow/vendor/moon_swash.CharmapProxy
+  attributes : @xlz-star/moonbow/vendor/moon_swash.Attributes
   is_monospace : Bool
   not_emoji : Bool
   // private fields
 }
-pub fn FontEntry::attributes(Self) -> @xlz-star/gpui-mbt/vendor/moon_swash.Attributes
-pub fn FontEntry::charmap_proxy(Self) -> @xlz-star/gpui-mbt/vendor/moon_swash.CharmapProxy
+pub fn FontEntry::attributes(Self) -> @xlz-star/moonbow/vendor/moon_swash.Attributes
+pub fn FontEntry::charmap_proxy(Self) -> @xlz-star/moonbow/vendor/moon_swash.CharmapProxy
 pub fn FontEntry::family_name(Self) -> String
-pub fn FontEntry::font(Self) -> @xlz-star/gpui-mbt/vendor/moon_swash.FontRef
+pub fn FontEntry::font(Self) -> @xlz-star/moonbow/vendor/moon_swash.FontRef
 pub fn FontEntry::id(Self) -> Int32
 pub fn FontEntry::is_monospace(Self) -> Bool
 pub fn FontEntry::not_emoji(Self) -> Bool
@@ -568,8 +568,8 @@ pub impl Hash for FontFeatures
 pub struct FontMatchAttrs {
   family : Family
   weight : Weight
-  stretch : @xlz-star/gpui-mbt/vendor/moon_swash.Stretch
-  style : @xlz-star/gpui-mbt/vendor/moon_swash.Style
+  stretch : @xlz-star/moonbow/vendor/moon_swash.Stretch
+  style : @xlz-star/moonbow/vendor/moon_swash.Style
 }
 pub fn FontMatchAttrs::equal(Self, Self) -> Bool
 pub fn FontMatchAttrs::hash(Self) -> Int32
@@ -591,11 +591,11 @@ pub fn FontSystem::clear_fallback_profile(Self) -> Self
 pub fn FontSystem::clear_fallback_warning_handler(Self) -> Self
 pub fn FontSystem::count_supported_codepoints(Self, Int32, Array[UInt32]) -> Int32
 pub fn FontSystem::font_matches(Self, Attrs) -> Array[Int32]
-pub fn FontSystem::font_matches_for_script(Self, Attrs, @xlz-star/gpui-mbt/vendor/moon_swash.Script) -> Array[Int32]
-pub fn FontSystem::font_matches_for_scripts(Self, Attrs, Array[@xlz-star/gpui-mbt/vendor/moon_swash.Script]) -> Array[Int32]
-pub fn FontSystem::font_matches_for_scripts_with_codepoints(Self, Attrs, Array[@xlz-star/gpui-mbt/vendor/moon_swash.Script], Array[UInt32]) -> Array[Int32]
+pub fn FontSystem::font_matches_for_script(Self, Attrs, @xlz-star/moonbow/vendor/moon_swash.Script) -> Array[Int32]
+pub fn FontSystem::font_matches_for_scripts(Self, Attrs, Array[@xlz-star/moonbow/vendor/moon_swash.Script]) -> Array[Int32]
+pub fn FontSystem::font_matches_for_scripts_with_codepoints(Self, Attrs, Array[@xlz-star/moonbow/vendor/moon_swash.Script], Array[UInt32]) -> Array[Int32]
 pub fn FontSystem::fonts(Self) -> Array[FontEntry]
-pub fn FontSystem::get_font(Self, Int32) -> @xlz-star/gpui-mbt/vendor/moon_swash.FontRef?
+pub fn FontSystem::get_font(Self, Int32) -> @xlz-star/moonbow/vendor/moon_swash.FontRef?
 pub fn FontSystem::get_font_entry(Self, Int32) -> FontEntry?
 pub fn FontSystem::load_font_data(Self, Bytes) -> Self
 pub fn FontSystem::locale(Self) -> String

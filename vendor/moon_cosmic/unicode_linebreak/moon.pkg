@@ -1,5 +1,5 @@
 import {
-  "xlz-star/gpui-mbt/vendor/moon_swash",
+  "xlz-star/moonbow/vendor/moon_swash",
   "moonbit-community/unicode-data" @ucd,
 }
 

@@ -117,7 +117,7 @@ void gpui_mbt_notify(moonbit_bytes_t title, moonbit_bytes_t body) {
     tray.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
     if (!tray.hWnd || !Shell_NotifyIconW(NIM_ADD, &tray)) {
       tray.hWnd = NULL;
-      SDL_Log("gpui-mbt: notification icon unavailable");
+      SDL_Log("Moonbow: notification icon unavailable");
       return;
     }
   }
@@ -125,5 +125,5 @@ void gpui_mbt_notify(moonbit_bytes_t title, moonbit_bytes_t body) {
   tray.dwInfoFlags = NIIF_INFO;
   notification_text(tray.szInfoTitle, SDL_arraysize(tray.szInfoTitle), title);
   notification_text(tray.szInfo, SDL_arraysize(tray.szInfo), body);
-  if (!Shell_NotifyIconW(NIM_MODIFY, &tray)) SDL_Log("gpui-mbt: notification failed");
+  if (!Shell_NotifyIconW(NIM_MODIFY, &tray)) SDL_Log("Moonbow: notification failed");
 }

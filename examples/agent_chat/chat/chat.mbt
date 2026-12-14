@@ -483,7 +483,7 @@ fn Chat::start_agent(self : Chat, cx : @ui.Context[Chat]) -> Unit {
       "fs": { "readTextFile": false, "writeTextFile": false },
       "terminal": false,
     },
-    "clientInfo": { "name": "gpui-mbt agent_chat", "version": "0.1.0" },
+    "clientInfo": { "name": "Moonbow agent_chat", "version": "0.1.0" },
   })
   // 经 npx 启动的适配器第一次要下载；一直没有结果时说明一下，免得像卡死了
   self.slow_start = false

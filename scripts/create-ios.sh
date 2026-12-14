@@ -1,5 +1,5 @@
 #!/bin/sh
-# 创建 gpui-mbt iOS 应用：MoonBit 应用 + Xcode 工程。
+# 创建 Moonbow iOS 应用：MoonBit 应用 + Xcode 工程。
 #   <dest>/moon.mod              应用模块，依赖本地框架
 #   <dest>/main/                 MoonBit 可执行包（来自 scripts/ios-template/main）
 #   <dest>/ios/Runner.xcodeproj  Xcode 工程，scheme 为 Runner
@@ -16,7 +16,7 @@ usage() {
 }
 
 dest=
-bundle=dev.gpui-mbt.native-demo
+bundle=dev.moonbow.native-demo
 minimum=16.0
 while [ $# -gt 0 ]; do
   case "$1" in

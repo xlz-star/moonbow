@@ -133,7 +133,7 @@ fn md_bar_menus(
           name: "最近打开",
           items: [
             @kit.OwnedMenuItem::action("MoonBit 入门.md", md_pick),
-            @kit.OwnedMenuItem::action("gpui-mbt/README.md", md_pick),
+            @kit.OwnedMenuItem::action("moonbow/README.md", md_pick),
             Separator,
             @kit.OwnedMenuItem::action("清除列表", md_delete),
           ],
@@ -411,7 +411,7 @@ fn md_file_menu(
   .submenu_with_icon(Some(Folder), "最近打开", window, cx, (sub, _, _) => {
     sub
     .menu("MoonBit 入门.md", md_pick)
-    .menu("gpui-mbt/README.md", md_pick)
+    .menu("moonbow/README.md", md_pick)
     .separator()
     .menu("清除列表", md_delete)
   })

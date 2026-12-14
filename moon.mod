@@ -1,14 +1,16 @@
-name = "xlz-star/gpui-mbt"
+name = "xlz-star/moonbow"
 
-version = "0.4.1"
+version = "0.5.0"
 
 readme = "README.md"
 
-repository = "https://github.com/xlz-star/gpui-mbt"
+repository = "https://github.com/xlz-star/moonbow"
 
 license = "Apache-2.0"
 
 keywords = [
+  "moonbow",
+  "gpui",
   "gui",
   "ui",
   "gpu",
@@ -21,7 +23,7 @@ keywords = [
   "harmonyos",
 ]
 
-description = "GPUI-style GPU-accelerated UI framework for MoonBit (macOS, Windows, Linux, iOS, Android, HarmonyOS NEXT)"
+description = "Moonbow is a GPUI-style, GPU-accelerated UI framework written in MoonBit for macOS, Windows, Linux, iOS, Android and HarmonyOS NEXT."
 
 preferred_target = "native"
 

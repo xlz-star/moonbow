@@ -1,6 +1,6 @@
 import {
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/text",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/text",
   "moonbitlang/core/bench",
 }
 

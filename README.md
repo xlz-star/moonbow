@@ -1,10 +1,21 @@
-# gpui-mbt
+# Moonbow（月虹）
 
-gpui-mbt 是用 MoonBit 编写的 GPU 加速 UI 框架，设计借鉴了 Zed 编辑器的 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)。支持 macOS、Windows、Linux 和实验性的 [Android](#android)、[HarmonyOS NEXT](#harmonyos-next)、[iOS](#ios) 后端。
+**Moonbow 是一个用 MoonBit 语言编写的 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) 风格的跨平台 UI 框架。** 它借鉴 Zed 的实体和视图模型，用声明式元素树描述界面，由 GPU 加速绘制。支持 macOS，以及实验性的 Windows、Linux、[Android](#android)、[HarmonyOS NEXT](#harmonyos-next) 和 [iOS](#ios)。
+
+[框架包](https://mooncakes.io/docs/xlz-star/moonbow) · [命令行工具](https://mooncakes.io/docs/xlz-star/moonbow-cli) · [GitHub](https://github.com/xlz-star/moonbow)
+
+```bash
+moon install xlz-star/moonbow-cli/cmd/moonbow
+moonbow create hello
+cd hello
+moonbow run
+```
 
 [快速开始](#快速开始) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
 ## 与 GPUI 的性能对比
+
+以下测量来自改名前的框架版本，保留原测试名称和数据。
 
 **内容不变、连续重绘时，gpui-mbt 在三个测试环境中构建场景的耗时都更低。** 每帧改变网格宽度时，gpui-mbt 在 macOS 和 Linux 上耗时较低，在 Windows 上构建英文、中文网格的耗时则分别比 GPUI 高 40.5% 和 45.5%。
 
@@ -140,7 +151,7 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 }
 ```
 
-![showcase 示例：侧栏、统计卡片、虚拟列表、混排文字](https://raw.githubusercontent.com/xlz-star/gpui-mbt/main/docs/images/showcase.png)
+![showcase 示例：侧栏、统计卡片、虚拟列表、混排文字](https://raw.githubusercontent.com/xlz-star/moonbow/main/docs/images/showcase.png)
 
 ## 特性
 
@@ -209,9 +220,43 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 
 ## 快速开始
 
+### Moonbow CLI
+
+CLI 由 MoonBit 编写，安装后可以在框架仓库外创建项目。需要支持 `moon install` 和 `moon tree --package --json` 的新版 MoonBit 工具链、Node.js 和下表中的平台依赖。
+
+```bash
+moon install xlz-star/moonbow-cli/cmd/moonbow
+moonbow doctor
+moonbow create my_app
+cd my_app
+moonbow run
+```
+
+`app/` 放共享界面和测试，`main/` 是桌面入口，`cmd/android`、`cmd/ios`、`cmd/ohos` 是移动入口。修改 `app/` 后重新运行即可。默认通过 Mooncakes 解析 `xlz-star/moonbow`，也可以用 `moon.work` 指向本地框架。
+
+`mb` 是可选的短命令。如果本机没有其他 `mb`，可以用 `moon install xlz-star/moonbow-cli/cmd/mb` 安装。在仓库根目录执行 `sh cli/install.sh` 会安装 `moonbow` 并自动跳过已占用的 `mb`。
+
+```bash
+moonbow devices
+moonbow run -d ios             # 已启动的 iOS 模拟器
+moonbow run -d android         # 用 --device-id 选择指定设备
+moonbow run -d ohos            # 需要配置签名
+moonbow build                  # 本机桌面 Release 可执行文件
+moonbow build apk              # Android 调试签名 APK
+moonbow build ios              # iOS 模拟器 .app
+moonbow build ipa              # iOS 真机归档，未签名包无法直接安装
+moonbow build hap              # HarmonyOS NEXT
+moonbow check
+moonbow test
+moonbow clean
+moonbow upgrade                # 更新项目中的框架依赖
+```
+
+移动端的 SDK 和签名要求见下方各平台章节。更多用法见 [CLI 说明](https://github.com/xlz-star/moonbow/tree/main/cli)。
+
 ### 环境要求
 
-桌面三个平台都需要新版 MoonBit native 工具链、Node.js 和系统 C 编译器。首次构建默认下载 wgpu-native v29.0.1.1。Windows 和 Linux 支持从 gpui-mbt 0.3.0 开始提供，目前处于实验阶段。
+桌面三个平台都需要新版 MoonBit native 工具链、Node.js 和系统 C 编译器。首次构建默认下载 wgpu-native v29.0.1.1。Windows 和 Linux 后端目前处于实验阶段。
 
 | 平台 | 依赖 |
 |---|---|
@@ -238,8 +283,8 @@ Wayland 窗口优先使用 Mailbox 呈现最新帧，驱动不支持时自动回
 从 GitHub 取下仓库，在仓库目录下运行：
 
 ```bash
-git clone https://github.com/xlz-star/gpui-mbt.git
-cd gpui-mbt
+git clone https://github.com/xlz-star/moonbow.git
+cd moonbow
 moon run examples/hello_window --target native   # 上面截图里的组件演示
 moon run examples/counter --target native        # 计数器：鼠标、按键绑定、Tab 切换焦点
 moon run examples/todo --target native           # 待办：输入框（支持拼音输入法）和列表
@@ -249,7 +294,7 @@ moon run examples/todo --target native           # 待办：输入框（支持�
 
 使用 Android 10（API 29）及以上、支持 OpenGL ES 3.1 的设备或模拟器。构建脚本支持 macOS 和 Linux，需要 MoonBit native 工具链、Node.js、JDK 17、`rsync`、`zip` 和 Android SDK。用 Android Studio 的 SDK Manager 安装 Platform 36、Build Tools 36.0.0、Platform Tools 和 NDK r28，设置 `ANDROID_HOME` 指向 SDK 目录。
 
-如果模拟器的 `-gpu host` 只提供 OpenGL ES 3.0，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。图形初始化失败时，`GPUIActivity` 停止绘制并显示系统提示，确认后关闭当前页面。用 `adb logcat -d | grep 'gpui-mbt GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
+如果模拟器的 `-gpu host` 只提供 OpenGL ES 3.0，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。图形初始化失败时，`GPUIActivity` 停止绘制并显示系统提示，确认后关闭当前页面。用 `adb logcat -d | grep 'Moonbow GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
 
 在仓库根目录执行以下命令。`run` 使用 `adb` 安装并启动示例，同时连接多台设备时用 `ANDROID_SERIAL` 指定设备。
 
@@ -264,7 +309,7 @@ ANDROID_ABI=x86_64 scripts/android.sh run        # x86_64 模拟器
 
 #### 在自己的应用中使用
 
-以 [android_todo](examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/gpui-mbt/android`、`xlz-star/gpui-mbt/ui`、`xlz-star/gpui-mbt/scene` 和 `xlz-star/gpui-mbt/examples/showcase`。把 `Todo::touch` 换成自己的根视图即可复用桌面或 iOS 的业务代码。
+以 [android_todo](examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/moonbow/android`、`xlz-star/moonbow/ui`、`xlz-star/moonbow/scene` 和 `xlz-star/moonbow/examples/showcase`。把 `Todo::touch` 换成自己的根视图即可复用桌面或 iOS 的业务代码。
 
 ```moonbit
 ///|
@@ -277,7 +322,7 @@ fn main {
 }
 ```
 
-在独立 MoonBit 模块的 `moon.mod` 中依赖 `xlz-star/gpui-mbt`。假设模块目录是 `../my-app`、入口包是 `main`，在框架仓库根目录使用 `GPUI_APP_ROOT` 指向它。脚本会建立工作区，用当前框架源码参与编译。
+在独立 MoonBit 模块的 `moon.mod` 中依赖 `xlz-star/moonbow`。假设模块目录是 `../my-app`、入口包是 `main`，在框架仓库根目录使用 `GPUI_APP_ROOT` 指向它。脚本会建立工作区，用当前框架源码参与编译。
 
 ```bash
 GPUI_APP_ROOT=../my-app BUNDLE_ID=com.example.myapp scripts/android.sh run main
@@ -324,7 +369,7 @@ OHOS_SIGNING_CONFIG=/path/to/signing.json BUNDLE_ID=com.example.todo scripts/oho
 
 #### 接入自己的鸿蒙应用
 
-沿用独立 MoonBit 模块，在 `main/moon.pkg` 中导入 `xlz-star/gpui-mbt/ohos`、`xlz-star/gpui-mbt/ui` 和业务包。参考[计数器](examples/ohos_counter/main.mbt)或[待办](examples/ohos_todo/main.mbt)，使用 `@ohos.run(app, (window, app) => { ... })` 设置根视图。
+沿用独立 MoonBit 模块，在 `main/moon.pkg` 中导入 `xlz-star/moonbow/ohos`、`xlz-star/moonbow/ui` 和业务包。参考[计数器](examples/ohos_counter/main.mbt)或[待办](examples/ohos_todo/main.mbt)，使用 `@ohos.run(app, (window, app) => { ... })` 设置根视图。
 
 ```bash
 GPUI_APP_ROOT=../my-app BUNDLE_ID=com.example.myapp scripts/ohos.sh hap main
@@ -348,7 +393,7 @@ scripts/ios.sh device       # 交叉编译真机 .app，安装前需要签名和
 
 模拟器和真机产物分别放在 `_build/ios/iphonesimulator/` 和 `_build/ios/iphoneos/`。同时启动多台模拟器时，用 `SIMULATOR_UDID` 指定设备。`BUNDLE_ID` 可以覆盖默认的应用标识符。
 
-自己的应用可参照 `examples/ios_todo` 建立可执行包，运行 `scripts/ios.sh run examples/你的包名`。入口导入 `xlz-star/gpui-mbt/ios`，用 `@ios.run(app, (window, app) => window.set_root(...))` 挂载与桌面共享的视图。宿主负责载入系统字体。`window.viewport_size()` 返回扣除安全区和底部键盘后的宽高，单位为点。待办示例使用 `uniform_list` 只构建可见行，可用高度不足 300 点时隐藏标题，宽屏时将列表居中。
+自己的应用可参照 `examples/ios_todo` 建立可执行包，运行 `scripts/ios.sh run examples/你的包名`。入口导入 `xlz-star/moonbow/ios`，用 `@ios.run(app, (window, app) => window.set_root(...))` 挂载与桌面共享的视图。宿主负责载入系统字体。`window.viewport_size()` 返回扣除安全区和底部键盘后的宽高，单位为点。待办示例使用 `uniform_list` 只构建可见行，可用高度不足 300 点时隐藏标题，宽屏时将列表居中。
 
 iOS 上单指按住 500 毫秒会在按下位置发送一次右键按下和松开。可在 `.on_mouse_down(Right, ...)` 中打开自绘菜单。长按前移动超过 8 点会取消长按，滚动、按停惯性或抬手都不会误点菜单项。
 
@@ -367,7 +412,7 @@ open ../my-ios-app/ios/Runner.xcodeproj
 
 `ios/Config/App.xcconfig` 管理最低版本、Bundle ID 和 `MOON_PROFILE`（默认 `release`，调试 MoonBit 时可改为 `debug`）。应用可以提高最低版本。框架的最低目标为 iOS 16，支持 arm64。支持高刷新率的 iPhone 可由系统调度至 120 Hz，空闲时暂停显示链接。
 
-提交应用源码和 Xcode 工程时，保留生成器写入的忽略规则。`ios/Config/Local.xcconfig` 中的 `GPUI_ROOT` 是本机框架源码的绝对路径。换机器时重新配置这个文件，命令行单独传 `GPUI_ROOT` 不能让 Xcode 正确枚举 Swift 文件。命令行和编辑器还需要本机的 `moon.work`，内容为 `members = [".", "/path/to/gpui-mbt"]`。升级框架时更新这份源码和 `moon.mod` 依赖版本，应用的原生文件和签名配置继续留在自己的工程里。
+提交应用源码和 Xcode 工程时，保留生成器写入的忽略规则。`ios/Config/Local.xcconfig` 中的 `GPUI_ROOT` 是本机框架源码的绝对路径。换机器时重新配置这个文件，命令行单独传 `GPUI_ROOT` 不能让 Xcode 正确枚举 Swift 文件。命令行和编辑器还需要本机的 `moon.work`，内容为 `members = [".", "/path/to/moonbow"]`。升级框架时更新这份源码和 `moon.mod` 依赖版本，应用的原生文件和签名配置继续留在自己的工程里。
 
 `main/` 是应用的 MoonBit 可执行包。Xcode 的 `Build MoonBit` 阶段把它和运行时编译成 `libgpui_moon.a`，再和 Swift 源码一起链接进 Runner。Swift 负责应用和场景入口，MoonBit 入口仍调用 `@ios.run`，根视图在第一次显示时初始化。每个进程启动一次 MoonBit，保留根视图状态，同一时间显示一个 GPUI 页面。原有 `scripts/ios.sh` 独立入口仍可用，调用 Swift 通道时会得到 `unavailable`。
 
@@ -386,7 +431,7 @@ navigationController?.pushViewController(page, animated: true)
 
 ### 新建自己的项目
 
-gpui-mbt 发布在 [mooncakes](https://mooncakes.io/docs/xlz-star/gpui-mbt) 上，模块名是 `xlz-star/gpui-mbt`。新项目的目录结构：
+Moonbow 发布在 [mooncakes](https://mooncakes.io/docs/xlz-star/moonbow) 上，模块名是 `xlz-star/moonbow`。新项目的目录结构：
 
 ```text
 my-app/
@@ -396,7 +441,7 @@ my-app/
     └── main.mbt
 ```
 
-`my-app/moon.mod`。`import` 里的依赖也可以在项目目录下运行 `moon add xlz-star/gpui-mbt` 加上：
+`my-app/moon.mod`。`import` 里的依赖也可以在项目目录下运行 `moon add xlz-star/moonbow` 加上：
 
 ```moonbit
 name = "demo/my-app"
@@ -406,7 +451,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/gpui-mbt@0.4.1",
+  "xlz-star/moonbow@0.5.0",
 }
 ```
 
@@ -414,9 +459,9 @@ import {
 
 ```moonbit
 import {
-  "xlz-star/gpui-mbt/platform",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/platform",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 supported_targets = "native"
@@ -452,7 +497,7 @@ impl @ui.Render for Hello with fn render(self, _window, _cx) {
   .child(
     @ui.div()
     .text_color(@scene.rgb(0x64748BU))
-    .child("这是 gpui-mbt 画出来的第一个窗口"),
+    .child("这是 Moonbow 画出来的第一个窗口"),
   )
   .into_any()
 }
@@ -481,9 +526,9 @@ cd my-app
 moon run main --target native
 ```
 
-窗口、布局和文字排版用到的三个库带着补丁，已经作为 gpui-mbt 自己的包一起发布，装上就能用，不需要额外配置，见[内置的补丁版依赖](#内置的补丁版依赖)。
+窗口、布局和文字排版用到的三个库带着补丁，已经作为 Moonbow 自己的包一起发布，装上就能用，不需要额外配置，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
-想用还没发布的最新代码时，把仓库取到项目旁边，用工作区引用它：在 `my-app` 下新建 `moon.work`，写上 `members = [ ".", "../gpui-mbt" ]`，`moon.mod` 不用改。
+想用还没发布的最新代码时，把仓库取到项目旁边，用工作区引用它：在 `my-app` 下新建 `moon.work`，写上 `members = [ ".", "../moonbow" ]`，`moon.mod` 不用改。
 
 程序的骨架就是上面这几步：
 
@@ -528,7 +573,7 @@ flowchart LR
 
 ## 教程
 
-教程里的代码都可以照抄编译。用到哪个包，就在 `moon.pkg` 的 `import` 里加上，例如 `"xlz-star/gpui-mbt/icons"`。
+教程里的代码都可以照抄编译。用到哪个包，就在 `moon.pkg` 的 `import` 里加上，例如 `"xlz-star/moonbow/icons"`。
 
 ### 1. 计数器：状态和事件
 
@@ -1320,7 +1365,7 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 }
 ```
 
-这段代码需要导入 `xlz-star/gpui-mbt/icons` 和 `xlz-star/gpui-mbt/vector`。
+这段代码需要导入 `xlz-star/moonbow/icons` 和 `xlz-star/moonbow/vector`。
 
 **图片来源（`ImageSource`）**：
 
@@ -1666,7 +1711,7 @@ impl @ui.Render for Runner with fn render(self, _window, _cx) {
 }
 ```
 
-这段代码需要导入 `xlz-star/gpui-mbt/process` 和 `moonbitlang/core/encoding/utf8`。
+这段代码需要导入 `xlz-star/moonbow/process` 和 `moonbitlang/core/encoding/utf8`。
 
 - `@process.program_available(name)` 可以在启动前检查程序是否可用。程序名没有路径时按 `PATH` 查找。Windows 使用分号分隔目录，按 `.com`、`.exe`、`.bat`、`.cmd` 的顺序补扩展名。批处理参数不能包含双引号、百分号或换行。macOS 从访达打开的程序拿不到 shell 里配置的 `PATH`，agent_chat 的 `main.mbt` 演示了怎么从登录 shell 取。
 - `write_line` 往标准输入写一行。写入在后台线程进行，不会阻塞界面，可以用来跑行协议，比如 JSON-RPC。
@@ -1899,9 +1944,9 @@ test "提示条两秒后消失" {
 
 `moon run examples/kit_window --target native` 打开展示页，标题栏中间的标签栏切换八页演示：基础组件、标签与滑块、弹层与提示、对话框、菜单、下拉选择、组合框、表格。
 
-![组件库展示页：按钮、表单控件、角标和标签、提示条、标签栏、折叠面板](https://raw.githubusercontent.com/xlz-star/gpui-mbt/main/docs/images/kit.png)
+![组件库展示页：按钮、表单控件、角标和标签、提示条、标签栏、折叠面板](https://raw.githubusercontent.com/xlz-star/moonbow/main/docs/images/kit.png)
 
-`moon.pkg` 里导入 `"xlz-star/gpui-mbt/kit"`：
+`moon.pkg` 里导入 `"xlz-star/moonbow/kit"`：
 
 ```moonbit
 ///|
@@ -2438,7 +2483,7 @@ extern "C" fn device_bytes() -> @android.Buffer = "device_bytes"
 
 ## 鸿蒙原生互操作
 
-鸿蒙、Android 和 iOS 使用同一套 `@channel` 协议。绘制、触摸、IME 和快捷键直接进入宿主回调。业务代码可导入 `xlz-star/gpui-mbt/channel`，也可使用 `@ohos` 转出的同名类型。
+鸿蒙、Android 和 iOS 使用同一套 `@channel` 协议。绘制、触摸、IME 和快捷键直接进入宿主回调。业务代码可导入 `xlz-star/moonbow/channel`，也可使用 `@ohos` 转出的同名类型。
 
 ### 调用 ArkTS 系统能力
 
@@ -2673,7 +2718,7 @@ fn machine_prefix() -> Bytes? {
 | `ios` | UIKit 场景、Metal 窗口、触控、系统键盘与输入法、安全区和键盘避让、[平台通道与原生缓冲区](#ios-原生互操作) |
 | `android` | Android Activity、OpenGL ES 3.1、触控、系统键盘与输入法、剪贴板、窗口避让、[平台通道与原生缓冲区](#android-原生互操作) |
 | `ohos` | HarmonyOS NEXT 的 ArkUI 宿主、XComponent、OpenGL ES 3.1、输入法、[ArkTS 通道与原生缓冲区](#鸿蒙原生互操作) |
-| `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/gpui-mbt/channel` |
+| `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 
 `vendor/` 下是带补丁的第三方库，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
@@ -2718,19 +2763,19 @@ Windows 下用系统 PowerShell 选择文件和浏览非 Git 目录。工作树�
 
 ```bash
 moon check --target native                          # 类型检查
-moon test --target native -p xlz-star/gpui-mbt/ui   # 跑一个包的测试
+moon test --target native -p xlz-star/moonbow/ui   # 跑一个包的测试
 moon test --target native                           # 全部测试
 moon info && moon fmt                               # 更新 .mbti 接口文件并格式化
 ```
 
 - 构建出的可执行文件在 `_build/native/<debug|release>/build/examples/` 下。
 - 改公开接口后，跑一遍 `moon info`，再看各包 `pkg.generated.mbti` 的 diff，确认对外接口的变化符合预期。
-- 代码按 `///|` 分块，注释和界面文字用中文。约定见 [AGENTS.md](https://github.com/xlz-star/gpui-mbt/blob/main/AGENTS.md)。
+- 代码按 `///|` 分块，注释和界面文字用中文。约定见 [AGENTS.md](https://github.com/xlz-star/moonbow/blob/main/AGENTS.md)。
 - 发布新版本：改 `moon.mod` 里的 `version`，然后 `moon publish`（先用 `moon login` 登录 mooncakes）。
 
 ## 现状与路线
 
-已完成的里程碑、验收记录和已知风险都在 [docs/TODO.md](https://github.com/xlz-star/gpui-mbt/blob/main/docs/TODO.md)。
+已完成的里程碑、验收记录和已知风险都在 [docs/TODO.md](https://github.com/xlz-star/moonbow/blob/main/docs/TODO.md)。
 
 目前的范围和限制：
 
@@ -2745,7 +2790,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 
 ## 内置的补丁版依赖
 
-窗口、布局和文字排版依赖的四个库带有本地补丁，放在 `vendor/` 下，随 gpui-mbt 一起发布。`moon_swash` 只内置了塑形需要的包，光栅化仍使用 mooncakes 上的版本。
+窗口、布局和文字排版依赖的四个库带有本地补丁，放在 `vendor/` 下，随 Moonbow 一起发布。`moon_swash` 只内置了塑形需要的包，光栅化仍使用 mooncakes 上的版本。
 
 | 目录 | 来源 | 许可 |
 |---|---|---|
@@ -2791,9 +2836,9 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 
 ### 目录调整
 
-内置的包沿用上游目录结构，去掉独立的 `moon.mod`，把 `src/` 下的包挪到各自目录的顶层。包路径为 `xlz-star/gpui-mbt/vendor/<库名>/...`，各目录保留了上游的 `LICENSE`。
+内置的包沿用上游目录结构，去掉独立的 `moon.mod`，把 `src/` 下的包挪到各自目录的顶层。包路径为 `xlz-star/moonbow/vendor/<库名>/...`，各目录保留了上游的 `LICENSE`。
 
-这些包是 gpui-mbt 的内部实现，不算对外接口，之后的版本里可能调整。
+这些包是 Moonbow 的内部实现，不算对外接口，之后的版本里可能调整。
 
 ### 跟进上游
 
@@ -2801,7 +2846,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 
 ## 许可
 
-Apache-2.0，见 [LICENSE](https://github.com/xlz-star/gpui-mbt/blob/main/LICENSE)。第三方代码：
+Apache-2.0，见 [LICENSE](https://github.com/xlz-star/moonbow/blob/main/LICENSE)。第三方代码：
 
 - `vendor/chicle`、`vendor/window`、`vendor/moon_cosmic`、`vendor/moon_swash`：Apache-2.0，各自目录里有上游的 `LICENSE`。
 - `vendor/wuffs`：Apache-2.0 或 MIT 双许可。

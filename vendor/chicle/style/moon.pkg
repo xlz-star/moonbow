@@ -1,4 +1,4 @@
 import {
-  "xlz-star/gpui-mbt/vendor/chicle/geometry",
+  "xlz-star/moonbow/vendor/chicle/geometry",
   "moonbitlang/core/json",
 }

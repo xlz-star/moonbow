@@ -1,16 +1,16 @@
 import {
   "moonbitlang/core/encoding/utf8",
-  "xlz-star/gpui-mbt/vendor/window/core",
-  "xlz-star/gpui-mbt/vendor/window/dpi",
+  "xlz-star/moonbow/vendor/window/core",
+  "xlz-star/moonbow/vendor/window/dpi",
   "Milky2018/windowing",
 }
 
 import {
-  "xlz-star/gpui-mbt/internal/host",
+  "xlz-star/moonbow/internal/host",
 } for "wbtest"
 
 import {
-  "xlz-star/gpui-mbt/internal/host",
+  "xlz-star/moonbow/internal/host",
 } for "test"
 
 supported_targets = "native"

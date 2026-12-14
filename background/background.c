@@ -207,7 +207,7 @@ static int32_t gpui_bg_started = 0;
 static atomic_uintptr_t gpui_bg_waker = 0;
 
 static void gpui_bg_fatal(const char *message) {
-  fprintf(stderr, "gpui-mbt background: %s\n", message);
+  fprintf(stderr, "Moonbow background: %s\n", message);
   abort();
 }
 

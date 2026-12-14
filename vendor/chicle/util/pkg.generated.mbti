@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/chicle/util"
+package "xlz-star/moonbow/vendor/chicle/util"
 
 import {
-  "xlz-star/gpui-mbt/vendor/chicle/geometry",
-  "xlz-star/gpui-mbt/vendor/chicle/style",
+  "xlz-star/moonbow/vendor/chicle/geometry",
+  "xlz-star/moonbow/vendor/chicle/style",
 }
 
 // Values

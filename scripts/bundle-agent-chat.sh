@@ -27,7 +27,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>dev.gpui-mbt.agent-chat</string>
+  <string>dev.moonbow.agent-chat</string>
   <key>CFBundleName</key>
   <string>Agent Chat</string>
   <key>CFBundleDisplayName</key>

@@ -871,7 +871,7 @@ pub impl @ui.Render for KitGallery with fn render(self, _window, cx) {
         @ui.div()
         .text_size(@kit.rem(1.25))
         .font_weight(700)
-        .child("gpui-mbt 组件库"),
+        .child("Moonbow 组件库"),
       )
       .child(
         @ui.div()

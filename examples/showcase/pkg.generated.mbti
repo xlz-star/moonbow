@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/examples/showcase"
+package "xlz-star/moonbow/examples/showcase"
 
 import {
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 // Values

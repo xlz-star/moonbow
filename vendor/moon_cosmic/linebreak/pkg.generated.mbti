@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/moon_cosmic/linebreak"
+package "xlz-star/moonbow/vendor/moon_cosmic/linebreak"
 
 // Values
 pub fn grapheme_indices_uax29(String) -> Array[(Int32, Int32)]

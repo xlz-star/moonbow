@@ -118,7 +118,7 @@ Renderer *gpui_native_new(uint64_t handle) {
                                        options:options error:&error];
     [options release];
     if (!r->queue || !r->library) {
-      if (error) NSLog(@"gpui-mbt Metal: %@", error);
+      if (error) NSLog(@"Moonbow Metal: %@", error);
       gpui_native_release(r);
       return NULL;
     }
@@ -187,7 +187,7 @@ static id<MTLRenderPipelineState> pipeline(Renderer *r, int index) {
     NSError *error = nil;
     id<MTLRenderPipelineState> state = [r->device newRenderPipelineStateWithDescriptor:desc error:&error];
     [desc release];
-    if (!state) NSLog(@"gpui-mbt Metal %@: %@", names[index], error);
+    if (!state) NSLog(@"Moonbow Metal %@: %@", names[index], error);
     return state;
   }
 }
@@ -205,7 +205,7 @@ int32_t gpui_native_prepare(Renderer *r) {
         frame->pending.error.code == MTLCommandBufferErrorNotPermitted)
       failed = NO;
 #endif
-    if (failed) NSLog(@"gpui-mbt Metal: %@", frame->pending.error);
+    if (failed) NSLog(@"Moonbow Metal: %@", frame->pending.error);
     [frame->pending release];
     frame->pending = nil;
     if (failed) return 0;

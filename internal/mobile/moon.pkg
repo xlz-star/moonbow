@@ -1,8 +1,8 @@
 import {
-  "xlz-star/gpui-mbt/internal/host",
-  "xlz-star/gpui-mbt/internal/native_gpu",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/internal/native_gpu",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 supported_targets = "native"

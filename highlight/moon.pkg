@@ -1,12 +1,12 @@
 import {
   "bobzhang/codemirror-lang" @codemirror,
   "bobzhang/codemirror-lang/tokenizer",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 import {
-  "xlz-star/gpui-mbt/highlight",
+  "xlz-star/moonbow/highlight",
 } for "test"
 
 supported_targets = "native"

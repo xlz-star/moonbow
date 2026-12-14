@@ -3,7 +3,7 @@
 
 // ── 应用 ──
 PRODUCT_NAME = Runner
-PRODUCT_BUNDLE_IDENTIFIER = dev.gpui-mbt.native-demo
+PRODUCT_BUNDLE_IDENTIFIER = dev.moonbow.native-demo
 MARKETING_VERSION = 1.0
 CURRENT_PROJECT_VERSION = 1
 IPHONEOS_DEPLOYMENT_TARGET = 16.0
@@ -13,9 +13,9 @@ CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
 CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
 
-// ── gpui-mbt 与 MoonBit ──
+// ── Moonbow 与 MoonBit ──
 // 框架目录。默认假设它与应用目录并排，Local.xcconfig 会覆盖。
-GPUI_ROOT = $(SRCROOT)/../../gpui-mbt
+GPUI_ROOT = $(SRCROOT)/../../moonbow
 // 相对应用根目录（含 moon.mod 的目录）的 MoonBit 可执行包，release 或 debug。
 MOON_PACKAGE = main
 MOON_PROFILE = release

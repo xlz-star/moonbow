@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/internal/gpu_encode"
+package "xlz-star/moonbow/internal/gpu_encode"
 
 import {
-  "xlz-star/gpui-mbt/scene",
+  "xlz-star/moonbow/scene",
 }
 
 // Values

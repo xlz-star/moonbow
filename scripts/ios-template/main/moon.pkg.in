@@ -1,8 +1,8 @@
 import {
   "moonbitlang/core/encoding/utf8",
-  "xlz-star/gpui-mbt/ios",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/ios",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 supported_targets = "native"

@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/internal/host"
+package "xlz-star/moonbow/internal/host"
 
 // Values
 pub const ANDROID : Bool = false

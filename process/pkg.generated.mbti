@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/process"
+package "xlz-star/moonbow/process"
 
 import {
   "moonbitlang/core/debug",
-  "xlz-star/gpui-mbt/background",
+  "xlz-star/moonbow/background",
 }
 
 // Values

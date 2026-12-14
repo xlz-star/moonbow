@@ -1,5 +1,5 @@
 import {
-  "xlz-star/gpui-mbt/scene",
+  "xlz-star/moonbow/scene",
 }
 
 supported_targets = "native"

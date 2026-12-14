@@ -174,7 +174,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# 把 MoonBit 应用和框架编译为 libgpui_moon.a。GPUI_ROOT 在 Config/Local.xcconfig 中设置。\nset -eu\nif [ ! -f \"${GPUI_ROOT}/scripts/ios-build-moon.sh\" ]; then\n  echo \"error: GPUI_ROOT 没有指向 gpui-mbt：${GPUI_ROOT}（请编辑 ios/Config/Local.xcconfig）\" >&2\n  exit 1\nfi\nexec /bin/sh \"${GPUI_ROOT}/scripts/ios-build-moon.sh\"\n";
+			shellScript = "# 把 MoonBit 应用和框架编译为 libgpui_moon.a。GPUI_ROOT 在 Config/Local.xcconfig 中设置。\nset -eu\nif [ ! -f \"${GPUI_ROOT}/scripts/ios-build-moon.sh\" ]; then\n  echo \"error: GPUI_ROOT 没有指向 Moonbow：${GPUI_ROOT}（请编辑 ios/Config/Local.xcconfig）\" >&2\n  exit 1\nfi\nexec /bin/sh \"${GPUI_ROOT}/scripts/ios-build-moon.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */

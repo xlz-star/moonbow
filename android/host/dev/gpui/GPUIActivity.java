@@ -322,7 +322,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private void showRenderError() {
         String version = getSystemService(ActivityManager.class).getDeviceConfigurationInfo().getGlEsVersion();
-        Log.e("gpui-mbt GLES", "Rendering stopped. OpenGL ES 3.1 required, device reports " + version);
+        Log.e("Moonbow GLES", "Rendering stopped. OpenGL ES 3.1 required, device reports " + version);
         boolean zh = getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
         errorDialog = new AlertDialog.Builder(this)
                 .setTitle(zh ? "无法显示应用界面" : "Graphics unavailable")

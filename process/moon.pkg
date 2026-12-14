@@ -1,12 +1,12 @@
 import {
-  "xlz-star/gpui-mbt/background",
-  "xlz-star/gpui-mbt/internal/host",
+  "xlz-star/moonbow/background",
+  "xlz-star/moonbow/internal/host",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
 
 import {
-  "xlz-star/gpui-mbt/process",
+  "xlz-star/moonbow/process",
   "moonbitlang/x/fs",
 } for "test"
 

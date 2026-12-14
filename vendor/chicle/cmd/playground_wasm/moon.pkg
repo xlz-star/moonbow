@@ -1,5 +1,5 @@
 import {
-  "xlz-star/gpui-mbt/vendor/chicle",
+  "xlz-star/moonbow/vendor/chicle",
 }
 
 supported_targets = "wasm-gc"

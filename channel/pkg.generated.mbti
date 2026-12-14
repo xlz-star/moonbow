@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/channel"
+package "xlz-star/moonbow/channel"
 
 import {
   "moonbitlang/core/debug",

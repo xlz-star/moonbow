@@ -3,10 +3,10 @@
 fn main {
   let app = @ui.App::new()
   if app.text_system().load_system_fonts() == 0 {
-    println("gpui-mbt: 没有找到系统字体，文字不会显示")
+    println("Moonbow: 没有找到系统字体，文字不会显示")
   }
   let options = @platform.WindowOptions::new(
-    title="gpui-mbt 动画",
+    title="Moonbow 动画",
     width=@motion.width,
     height=@motion.height,
     background=@motion.background,

@@ -85,7 +85,7 @@ typedef struct {
 static void *gpui_image_alloc(size_t size) {
   void *p = malloc(size > 0 ? size : 1);
   if (p == NULL) {
-    fprintf(stderr, "gpui-mbt image: out of memory\n");
+    fprintf(stderr, "Moonbow image: out of memory\n");
     abort();
   }
   return p;

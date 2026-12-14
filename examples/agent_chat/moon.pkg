@@ -1,9 +1,9 @@
 import {
-  "xlz-star/gpui-mbt/examples/agent_chat/chat",
-  "xlz-star/gpui-mbt/internal/host",
-  "xlz-star/gpui-mbt/platform",
-  "xlz-star/gpui-mbt/process",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/examples/agent_chat/chat",
+  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/platform",
+  "xlz-star/moonbow/process",
+  "xlz-star/moonbow/ui",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }

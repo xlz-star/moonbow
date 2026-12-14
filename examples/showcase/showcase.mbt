@@ -186,7 +186,7 @@ fn sidebar() -> @ui.Div {
   .bg(@scene.rgb(0xFFFFFFU))
   .border_r(1.0)
   .border_color(@scene.rgb(0xE2E8F0U))
-  .child(@ui.div().text_size(18.0).font_weight(700).child("gpui-mbt"))
+  .child(@ui.div().text_size(18.0).font_weight(700).child("Moonbow"))
   .child(
     @ui.div()
     .text_size(12.0)

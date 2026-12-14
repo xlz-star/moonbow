@@ -162,13 +162,13 @@ static void gpui_mbt_notify_osascript(NSString *title, NSString *body) {
   // 子进程结束时收尸并释放，不阻塞主线程
   task.terminationHandler = ^(NSTask *finished) {
     if (finished.terminationStatus != 0) {
-      NSLog(@"gpui-mbt: osascript 发通知失败，退出码 %d", finished.terminationStatus);
+      NSLog(@"Moonbow: osascript 发通知失败，退出码 %d", finished.terminationStatus);
     }
     [finished release];
   };
   NSError *error = nil;
   if (![task launchAndReturnError:&error]) {
-    NSLog(@"gpui-mbt: 发通知失败：%@", error);
+    NSLog(@"Moonbow: 发通知失败：%@", error);
     [task release];
   }
 }

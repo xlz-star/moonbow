@@ -1,5 +1,5 @@
 import {
-  "xlz-star/gpui-mbt/background",
+  "xlz-star/moonbow/background",
   "moonbitlang/core/bench",
   "moonbitlang/core/encoding/utf8",
 } for "test"

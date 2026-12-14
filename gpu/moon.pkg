@@ -1,8 +1,8 @@
 import {
-  "xlz-star/gpui-mbt/internal/gpu_encode" @encode,
-  "xlz-star/gpui-mbt/internal/host",
-  "xlz-star/gpui-mbt/internal/native_gpu",
-  "xlz-star/gpui-mbt/scene",
+  "xlz-star/moonbow/internal/gpu_encode" @encode,
+  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/internal/native_gpu",
+  "xlz-star/moonbow/scene",
   "Milky2018/wgpu_mbt" @wgpu,
   "Milky2018/windowing",
   "Milky2018/wgpu_mbt/c" @wgpu_c,
@@ -14,8 +14,8 @@ supported_targets = "native"
 pkgtype(kind: "library")
 
 import {
-  "xlz-star/gpui-mbt/image",
-  "xlz-star/gpui-mbt/text",
-  "xlz-star/gpui-mbt/vector",
+  "xlz-star/moonbow/image",
+  "xlz-star/moonbow/text",
+  "xlz-star/moonbow/vector",
   "moonbitlang/core/math",
 } for "test"

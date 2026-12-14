@@ -1,11 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/window/core"
+package "xlz-star/moonbow/vendor/window/core"
 
 import {
   "Milky2018/windowing",
   "moonbitlang/core/debug",
   "moonbitlang/core/ref",
-  "xlz-star/gpui-mbt/vendor/window/dpi",
+  "xlz-star/moonbow/vendor/window/dpi",
 }
 
 // Values

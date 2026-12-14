@@ -3,7 +3,7 @@
 fn main {
   let app = @ui.App::new()
   if app.text_system().load_system_fonts() == 0 {
-    println("gpui-mbt: 没有找到系统字体，文字不会显示")
+    println("Moonbow: 没有找到系统字体，文字不会显示")
   }
   @showcase.bind_todo_keys(app)
   let options = @platform.WindowOptions::new(

@@ -1,7 +1,7 @@
 import {
-  "xlz-star/gpui-mbt/vendor/chicle/geometry",
-  "xlz-star/gpui-mbt/vendor/chicle/style",
-  "xlz-star/gpui-mbt/vendor/chicle/tree",
+  "xlz-star/moonbow/vendor/chicle/geometry",
+  "xlz-star/moonbow/vendor/chicle/style",
+  "xlz-star/moonbow/vendor/chicle/tree",
   "moonbit-community/yaml",
   "moonbitlang/core/json",
   "moonbitlang/core/string",

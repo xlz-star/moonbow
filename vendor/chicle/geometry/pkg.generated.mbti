@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/chicle/geometry"
+package "xlz-star/moonbow/vendor/chicle/geometry"
 
 // Values
 pub fn abstract_axis_block() -> AbstractAxis

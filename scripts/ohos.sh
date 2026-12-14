@@ -51,7 +51,7 @@ if [ -n "${OHOS_SIGNING_CONFIG:-}" ]; then
   trap 'cp "$template/build-profile.json5" "$project/build-profile.json5"' EXIT
   chmod 600 "$project/build-profile.json5"
 fi
-node - "$project" "$bundle" "$name" <<'JS'
+node - "$project" "$bundle" "${MOONBOW_APP_NAME:-$name}" <<'JS'
 const fs = require('fs')
 const [, , project, bundle, name] = process.argv
 function configure(relative, update) {

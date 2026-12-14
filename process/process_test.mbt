@@ -134,7 +134,7 @@ test "程序探测和启动使用同一个 PATH，拒绝无效名称和目录" {
   let shell = if is_windows() { "cmd" } else { "sh" }
   assert_true(@process.program_available(shell))
   assert_false(@process.program_available(shell + "\u{0}bad"))
-  assert_false(@process.program_available("gpui-mbt-no-such-program"))
+  assert_false(@process.program_available("Moonbow-no-such-program"))
   assert_false(@process.program_available(@env.current_dir().unwrap()))
 }
 
@@ -158,7 +158,7 @@ test "Windows：无后缀启动含空格的 cmd，保留多个参数并拒绝百
 test "子进程：程序不存在、参数里有 NUL 时报错" {
   assert_true(
     raises_process_error(() => {
-      @process.spawn("gpui-mbt-no-such-program", []) |> ignore
+      @process.spawn("Moonbow-no-such-program", []) |> ignore
     }),
   )
   assert_true(
@@ -223,7 +223,7 @@ fn expect_success(child : @process.Child) -> Unit raise {
 test "子进程：写入不等子进程读，超过管道缓冲区也立即返回；按顺序写完后才关闭标准输入" {
   let dir = if is_windows() {
     let temp = @env.get_env_var("TEMP").unwrap_or("C:\\Windows\\Temp")
-    let dir = "\{temp}\\gpui-mbt-process-test-\{@env.now()}"
+    let dir = "\{temp}\\Moonbow-process-test-\{@env.now()}"
     expect_success(
       powershell_no_input(
         "New-Item -ItemType Directory -Force -Path \{ps_quote(dir)} | Out-Null",

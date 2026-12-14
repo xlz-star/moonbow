@@ -196,7 +196,7 @@ struct gpui_proc {
 };
 
 static void gpui_proc_fatal(const char *message) {
-  fprintf(stderr, "gpui-mbt process: %s\n", message);
+  fprintf(stderr, "Moonbow process: %s\n", message);
   abort();
 }
 

@@ -1,4 +1,4 @@
 import {
-  "xlz-star/gpui-mbt/vendor/chicle/cmd/taffy_conformance/harness",
+  "xlz-star/moonbow/vendor/chicle/cmd/taffy_conformance/harness",
   "moonbitlang/core/json",
 } for "test"

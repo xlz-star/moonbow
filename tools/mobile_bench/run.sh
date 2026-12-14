@@ -18,13 +18,13 @@ cat > "$app/moon.mod" <<EOF
 name = "local/bench"
 version = "0.1.0"
 preferred_target = "native"
-import { "xlz-star/gpui-mbt@$version" }
+import { "xlz-star/moonbow@$version" }
 EOF
 cat > "$app/main/moon.pkg" <<EOF
 import {
-  "xlz-star/gpui-mbt/examples/showcase",
-  "xlz-star/gpui-mbt/$platform" @mobile,
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/examples/showcase",
+  "xlz-star/moonbow/$platform" @mobile,
+  "xlz-star/moonbow/ui",
 }
 supported_targets = "native"
 pkgtype(kind: "executable")

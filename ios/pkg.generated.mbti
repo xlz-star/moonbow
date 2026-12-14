@@ -1,11 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/ios"
+package "xlz-star/moonbow/ios"
 
 import {
-  "xlz-star/gpui-mbt/channel",
-  "xlz-star/gpui-mbt/ios/buffer",
-  "xlz-star/gpui-mbt/scene",
-  "xlz-star/gpui-mbt/ui",
+  "xlz-star/moonbow/channel",
+  "xlz-star/moonbow/ios/buffer",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
 }
 
 // Values

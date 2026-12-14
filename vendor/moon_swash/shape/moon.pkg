@@ -1,5 +1,5 @@
 import {
   "moonbitlang/core/encoding/utf8",
-  "xlz-star/gpui-mbt/vendor/moon_swash" @swash,
-  "xlz-star/gpui-mbt/vendor/moon_swash/internal",
+  "xlz-star/moonbow/vendor/moon_swash" @swash,
+  "xlz-star/moonbow/vendor/moon_swash/internal",
 }

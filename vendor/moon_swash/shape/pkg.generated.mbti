@@ -1,10 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/gpui-mbt/vendor/moon_swash/shape"
+package "xlz-star/moonbow/vendor/moon_swash/shape"
 
 import {
   "moonbitlang/core/ref",
-  "xlz-star/gpui-mbt/vendor/moon_swash",
-  "xlz-star/gpui-mbt/vendor/moon_swash/internal",
+  "xlz-star/moonbow/vendor/moon_swash",
+  "xlz-star/moonbow/vendor/moon_swash/internal",
 }
 
 // Values

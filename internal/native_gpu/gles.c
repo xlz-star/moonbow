@@ -10,12 +10,12 @@
 #include <hilog/log.h>
 #include <stdio.h>
 static void log_error(const char *text) {
-  OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "gpui-mbt GLES", "%{public}s", text);
+  OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "Moonbow GLES", "%{public}s", text);
 }
 #define LOGE(...) do { char msg[2304]; snprintf(msg, sizeof(msg), __VA_ARGS__); log_error(msg); } while (0)
 #else
 #include <android/log.h>
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "gpui-mbt GLES", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "Moonbow GLES", __VA_ARGS__)
 #endif
 
 // 绑定号与 WGSL 和 native.mbt 一致，块大小由 Naga 按实例步长生成。
