@@ -32,6 +32,7 @@ static jmethodID receive;
 static ANativeWindow *window;
 static jmethodID wake, sync_editor, clipboard_text, set_clipboard_text;
 static int wake_fd;
+void gpui_android_set_frame_waker(void (*wake)(void));
 
 // 后台线程只写计数器，多次完成合并为一次唤醒。只有主线程能访问 JNI 和 MoonBit。
 static void wake_main(void) {
@@ -62,6 +63,7 @@ void gpui_android_run(Frame draw, Event input, Edit text, Key press, Deliver rep
   deliver = reply;
   background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
   gpui_bg_set_waker(wake_main);
+  gpui_android_set_frame_waker(wake_main);
 }
 
 static void fail(JNIEnv *env, const char *reason) {

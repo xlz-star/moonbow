@@ -66,3 +66,45 @@ test "相同图元换序、透明组内的变化和第二块玻璃下的内容�
   scene.insert_quad(quad)
   assert_true(cache.update(scene, bg))
 }
+
+///|
+test "仅完整覆盖根层的首个不透明矩形可以替代清屏" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0x2277ccU)
+  let bounds = @scene.Bounds::new(0.0, 0.0, 80.0, 40.0)
+  let base = @scene.Quad::new(bounds, background=Solid(bg))
+  let clipped = @scene.ContentMask::new(
+    @scene.Bounds::new(0.0, 0.25, 80.0, 40.0),
+  )
+  let round = @scene.Corners::all(8.0)
+  scene.insert_quad(base)
+  scene.insert_quad({ ..base, background: Solid(@scene.rgb(0xffffffU)), })
+  assert_eq(root_fill(scene, 80U, 40U), Some(bg))
+  assert_eq(root_fill(scene, 81U, 40U), None)
+  for
+    quad in [
+      { ..base, background: Solid(bg.opacity(0.5)), },
+      { ..base, content_mask: clipped, },
+      { ..base, corner_radii: round, },
+      { ..base, border_widths: @scene.Edges::all(1.0), },
+      {
+        ..base,
+        content_mask: @scene.ContentMask::new(bounds, corner_radii=round),
+      },
+    ] {
+    scene.clear()
+    scene.insert_quad(quad)
+    assert_eq(root_fill(scene, 80U, 40U), None)
+  }
+  scene.clear()
+  scene.set_transform(@scene.Transform::identity(), clipped)
+  scene.insert_quad(base)
+  assert_eq(root_fill(scene, 80U, 40U), None)
+  scene.clear()
+  scene.set_transform(@scene.Transform::translate(1.0, 0.0), @scene.unmasked)
+  scene.insert_quad(base)
+  assert_eq(root_fill(scene, 80U, 40U), None)
+  scene.clear()
+  scene.with_group_opacity(0.5, () => scene.insert_quad(base))
+  assert_eq(root_fill(scene, 80U, 40U), None)
+}

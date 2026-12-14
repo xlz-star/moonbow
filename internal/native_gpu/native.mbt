@@ -37,6 +37,12 @@ extern "C" fn native_resize(
 extern "C" fn native_prepare(ctx : Context) -> Bool = "gpui_native_prepare"
 
 ///|
+extern "C" fn android_record(ctx : Context) -> Bool = "gpui_android_record"
+
+///|
+extern "C" fn android_frame_status(ctx : Context, wait : Bool) -> UInt32 = "gpui_android_frame_status"
+
+///|
 #borrow(data)
 extern "C" fn native_instances(
   ctx : Context,
@@ -229,6 +235,9 @@ fn Renderer::clear_textures(self : Renderer) -> Unit {
 ///|
 /// 释放渲染器和图层，之后不能再使用该渲染器。
 pub fn Renderer::release(self : Renderer) -> Unit {
+  if @host.ANDROID {
+    android_frame_status(self.ctx, true) |> ignore
+  }
   self.clear_textures()
   native_release(self.ctx)
 }
@@ -340,19 +349,74 @@ fn[T] Renderer::upload_instances(
 }
 
 ///|
+/// 只在 Android 窗口提交异步帧后查询。完成前不能更换纹理、调整尺寸或复用录制区。
+pub fn Renderer::frame_ready(self : Renderer, wait~ : Bool) -> Bool raise {
+  guard @host.ANDROID else { return true }
+  match android_frame_status(self.ctx, wait) {
+    0U => true
+    0xffffffffU => false
+    status => {
+      self.backdrop = None
+      if status == 0xfffffffeU {
+        raise AcquireFailed
+      }
+      raise PresentFailed(status)
+    }
+  }
+}
+
+///|
+// 首批图元完整覆盖视口时，直接用它清屏，省去整屏片元着色。裁剪边缘的
+// 半透明像素、圆角、边框、渐变和变换仍走原管线。
+fn root_fill(
+  scene : @scene.Scene,
+  width : UInt32,
+  height : UInt32,
+) -> @scene.Rgba? {
+  let batches = scene.batches()
+  guard !batches.is_empty() && batches[0].kind is Quad else { return None }
+  let q = scene.quads()[0]
+  guard q.background is Solid(color) &&
+    color.a == 1.0 &&
+    q.transform.is_identity() &&
+    q.corner_radii == @scene.Corners::all(0.0) &&
+    q.border_widths == @scene.Edges::all(0.0) &&
+    q.content_mask.corner_radii == @scene.Corners::all(0.0) &&
+    q.clip.corner_radii == @scene.Corners::all(0.0) else {
+    return None
+  }
+  let b = q.bounds.intersect(q.content_mask.bounds).intersect(q.clip.bounds)
+  if b.x <= 0.0 &&
+    b.y <= 0.0 &&
+    b.right() >= Float::from_uint(width) &&
+    b.bottom() >= Float::from_uint(height) {
+    Some(color)
+  } else {
+    None
+  }
+}
+
+///|
 /// 在开始绘制之前准备好全部管线、实例和纹理，然后清屏、按场景顺序绘制并提交。
 /// 取不到可绘制目标时抛出 `AcquireFailed`，呈现失败时抛出 `PresentFailed`。
+/// Android 窗口可延迟到渲染线程提交，下一帧前用 `frame_ready` 接收结果。
 pub fn Renderer::draw(
   self : Renderer,
   scene : @scene.Scene,
   atlas : @scene.Atlas,
   background : @scene.Rgba,
+  defer_present~ : Bool = false,
 ) -> Unit raise {
   if self.width == 0U || self.height == 0U {
     return
   }
   let ctx = self.ctx
-  if !native_prepare(ctx) {
+  let prepared = if @host.ANDROID && defer_present {
+    android_record(ctx)
+  } else {
+    native_prepare(ctx)
+  }
+  if !prepared {
     fail("准备 GPU 绘制失败")
   }
   self.upload_instances(
@@ -413,8 +477,12 @@ pub fn Renderer::draw(
     Some(cache) => cache.update(scene, background)
     None => false
   }
-  // GLES 的上下文已由 native_prepare 绑定。命中时沿用上一帧的滤镜计划、
-  // 第 7 个实例缓冲和根纹理，不能调用 native_begin 清掉根纹理。
+  // 命中时沿用上一帧的滤镜计划、第 7 个实例缓冲和根纹理，不能清掉根纹理。
+  let fill = if @host.ANDROID && !reuse {
+    root_fill(scene, self.width, self.height)
+  } else {
+    None
+  }
   if !reuse {
     blur.prepare(scene, self.width, self.height)
     if blur.width == 0 {
@@ -428,12 +496,13 @@ pub fn Renderer::draw(
         @encode.encode_backdrops,
       )
     }
+    let clear = fill.unwrap_or(background)
     guard native_begin(
       ctx,
-      background.r,
-      background.g,
-      background.b,
-      background.a,
+      clear.r,
+      clear.g,
+      clear.b,
+      clear.a,
       blur.width,
       blur.height,
       blur.layers,
@@ -471,6 +540,10 @@ pub fn Renderer::draw(
         }
       }
       _ if !drawing => ()
+      Quad if start == 0 && fill is Some(_) =>
+        if count > 1 {
+          native_draw(ctx, 1, none, 1, count - 1)
+        }
       Quad => native_draw(ctx, 1, none, start, count)
       Shadow => native_draw(ctx, 2, none, start, count)
       MonochromeSprite(page) =>

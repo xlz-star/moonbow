@@ -90,18 +90,27 @@ pub fn frame(
   }
   app.poll_background() |> ignore
   window.advance_time() |> ignore
-  host.draw(view, width, height, scale) catch {
-    @native_gpu.AcquireFailed => window.refresh()
+  let synchronous = @host.ANDROID && (traits & 8) != 0
+  let ready = host.draw(view, width, height, scale, synchronous) catch {
+    @native_gpu.AcquireFailed => {
+      window.refresh()
+      true
+    }
     // EGL_CONTEXT_LOST：下一帧从 CPU 图集重建全部 GPU 资源。
     @native_gpu.PresentFailed(0x300EU) => {
       host.release_renderer()
       window.refresh()
+      true
     }
     err => {
       // -1 为正常休眠，-2 通知宿主在帧回调返回后断开窗口，避免重入事件分发。
       (host.on_render_error)("gpui-mbt: 移动端呈现失败：\{err}")
       return -2.0
     }
+  }
+  // 保留脏标记，下一次 vsync 使用最新的输入和动画状态，不排队旧场景。
+  if !ready {
+    return 0.0
   }
   host.sync_input()
   if window.is_dirty() {
@@ -125,8 +134,14 @@ fn Host::draw(
   width : UInt32,
   height : UInt32,
   scale : Float,
-) -> Unit raise {
+  synchronous : Bool,
+) -> Bool raise {
   let window = self.window
+  let resized = self.size != (width, height)
+  let defer_present = @host.ANDROID &&
+    !synchronous &&
+    !resized &&
+    self.renderer is Some(_)
   let renderer = match self.renderer {
     None => {
       let renderer = @native_gpu.Renderer::new(view, width, height)
@@ -135,7 +150,8 @@ fn Host::draw(
       renderer
     }
     Some(renderer) => {
-      if self.size != (width, height) {
+      guard renderer.frame_ready(wait=!defer_present) else { return false }
+      if resized {
         renderer.resize(width, height)
       }
       renderer
@@ -147,8 +163,14 @@ fn Host::draw(
       Float::from_uint(height) / scale,
       scale,
     ) {
-    renderer.draw(window.scene(), window.atlas(), self.background)
+    renderer.draw(
+      window.scene(),
+      window.atlas(),
+      self.background,
+      defer_present~,
+    )
   }
+  true
 }
 
 ///|

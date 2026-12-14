@@ -290,7 +290,7 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 在子类的 `onCreate(Bundle state)` 里先调用 `super.onCreate(state)`，首次启动时通过 `getIntent()` 读取参数。重建时用 `state == null` 区分首次启动，避免重复处理链接。热启动时覆写 `onNewIntent(Intent intent)`，先调用 `super.onNewIntent(intent)`，再调用 `setIntent(intent)` 更新 `getIntent()` 的返回值。两处都应按应用允许的协议和路径校验外部数据。
 
-`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度，`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，需要应用自行恢复数据。
+`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，需要应用自行恢复数据。
 
 Android 当前支持单窗口。使用共享的 `ui`、`scene` 等包，避免导入桌面 `platform`、`gpu`、`process`。业务代码可以通过[平台通道、Direct FFI 和原生缓冲区](#android-原生互操作)接入系统能力。
 

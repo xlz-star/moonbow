@@ -197,7 +197,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             choreographer.removeFrameCallback(this);
             scheduled = -1;
         }
-        drawFrame();
+        drawFrame(true);
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
@@ -286,10 +286,10 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override public void doFrame(long frameTimeNanos) {
         scheduled = -1;
-        if (active) drawFrame();
+        if (active) drawFrame(false);
     }
 
-    private void drawFrame() {
+    private void drawFrame(boolean synchronous) {
         flushEdits();
         if (!fling.isFinished()) {
             fling.computeScrollOffset();
@@ -300,13 +300,13 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         int traits = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? 1 : 0;
         if (!ValueAnimator.areAnimatorsEnabled()) traits |= 2;
         if (config.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) traits |= 4;
+        if (synchronous) traits |= 8;
         double delay = nativeFrame(width, height, scale, traits);
         if (delay == RENDER_FAILED) {
             disconnect();
             showRenderError();
             return;
         }
-        if (active) showOnTap = false;
         if (!fling.isFinished() || delay == 0) wake();
         else if (delay > 0) schedule((long)Math.ceil(delay));
     }
@@ -368,7 +368,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (action == MotionEvent.ACTION_UP) {
             if (!scrolling && !suppressTap) {
                 flushEdits();
-                showOnTap = true;
+                // 已聚焦的输入框可能被系统收起键盘。忙帧不更新编辑器，请求保留到下次同步。
+                showOnTap = text != null;
                 nativeEvent(TAP, x / scale, y / scale, 0, 0);
                 view.performClick();
             } else if (scrolling) {
@@ -503,8 +504,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         else if (caretMoved && connection != null && connection.monitorCursor) connection.updateCursor();
         if (fieldChanged && (options & ONE_TIME_CODE) != 0) enterCodeField();
         if (show) {
+            showOnTap = !active;
             if (active) ime.showSoftInput(view, 0);
-            else showOnTap = true;
         }
     }
 
@@ -515,6 +516,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         connection = null;
         text = null;
         dirty = false;
+        showOnTap = false;
         ime.hideSoftInputFromWindow(view.getWindowToken(), 0);
         ime.restartInput(view);
     }

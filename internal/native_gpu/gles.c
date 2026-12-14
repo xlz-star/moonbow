@@ -59,6 +59,9 @@ typedef struct {
   Attachment *attachments;
   int capacity;
   Pipeline pipelines[sizeof(shaders) / sizeof(shaders[0])];
+#ifdef __ANDROID__
+  struct FrameQueue *queue, *recording;
+#endif
 } Renderer;
 
 typedef struct {
@@ -104,7 +107,14 @@ static void restore(Current *previous) {
   previous->context = EGL_NO_CONTEXT;
 }
 
+#ifdef __ANDROID__
+#include "android_frames.h"
+#endif
+
 void gpui_native_release(Renderer *r) {
+#ifdef __ANDROID__
+  stop_queue(r);
+#endif
   restore(&r->previous);
   if (r->context && eglGetCurrentContext() == r->context)
     eglMakeCurrent(r->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -295,6 +305,9 @@ int32_t gpui_native_prepare(Renderer *r) {
 }
 
 int32_t gpui_native_instances(Renderer *r, int32_t binding, const float *data, int32_t count) {
+#ifdef __ANDROID__
+  if (r->recording) return record_instances(r->recording, binding, data, count);
+#endif
   int index = binding - 1;
   Pipeline *p = &r->pipelines[index];
   if (!p->program && !create_pipeline(p, index)) goto fail;
@@ -314,6 +327,10 @@ fail:
 }
 
 Texture *gpui_native_texture(Renderer *r, int32_t width, int32_t height, int32_t channels, int32_t levels) {
+#ifdef __ANDROID__
+  // 录制时仅在有新图集或图片需要上传的帧才接管 EGL。
+  if (r->recording && !activate(r, r->surface, &r->previous)) return NULL;
+#endif
   if (width <= 0 || height <= 0 || levels <= 0) goto fail;
   Texture *t = malloc(sizeof(*t));
   if (!t) goto fail;
@@ -389,6 +406,20 @@ static int prepare_attachment(Renderer *r, int i, GLsizei w, GLsizei h) {
 
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
                           int32_t bw, int32_t bh, int32_t layers) {
+#ifdef __ANDROID__
+  FrameQueue *q = r->recording;
+  if (q) {
+    q->clear = 1;
+    q->red = red;
+    q->green = green;
+    q->blue = blue;
+    q->alpha = alpha;
+    q->bw = bw;
+    q->bh = bh;
+    q->layers = layers;
+    return 1;
+  }
+#endif
   if (!prepare_attachments(r, r->width, r->height, bw, bh, layers)) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     restore(&r->previous);
@@ -404,6 +435,12 @@ int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float
 }
 
 void gpui_native_draw(Renderer *r, int32_t binding, Texture *texture, int32_t start, int32_t count) {
+#ifdef __ANDROID__
+  if (r->recording) {
+    record_command(r->recording, (Command){.binding = binding, .draw = {texture, start, count}});
+    return;
+  }
+#endif
   int index = binding - 1;
   Pipeline *p = &r->pipelines[index];
   GLsizeiptr block = shaders[index].block;
@@ -428,6 +465,12 @@ void gpui_native_draw(Renderer *r, int32_t binding, Texture *texture, int32_t st
 
 void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h,
                         int32_t index, int32_t load) {
+#ifdef __ANDROID__
+  if (r->recording) {
+    record_command(r->recording, (Command){.filter = {src, dst, w, h, index, load}});
+    return;
+  }
+#endif
   glBindFramebuffer(GL_FRAMEBUFFER, dst < 0 ? 0 : r->attachments[dst].fbo);
   // 工作纹理的有效区域从左上角开始，GL 视口从左下角计量。
   glViewport(0, dst < 0 ? 0 : r->attachments[dst].height - h, w, h);
@@ -451,12 +494,41 @@ void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_
 }
 
 uint32_t gpui_native_end(Renderer *r) {
+#ifdef __ANDROID__
+  if (r->recording) return submit_frame(r);
+#endif
   uint32_t status = gl_error("draw");
   // 先取 swap 的原始错误码，再恢复宿主上下文。上层据 EGL_CONTEXT_LOST 重建渲染器。
   if (r->window && !eglSwapBuffers(r->display, r->surface)) status = egl_error("eglSwapBuffers");
   restore(&r->previous);
   return status;
 }
+
+#ifdef __ANDROID__
+static uint32_t replay_frame(Renderer *r, FrameQueue *q) {
+  if (!eglMakeCurrent(r->display, r->surface, r->surface, r->context))
+    return egl_error("render thread eglMakeCurrent");
+  for (size_t i = 0; i < sizeof(q->blocks) / sizeof(q->blocks[0]); ++i) {
+    InstanceBlock *b = &q->blocks[i];
+    if (b->count && !gpui_native_instances(r, i + 1, b->data, b->count)) {
+      LOGE("instance upload failed for %s", shaders[i].name);
+      return GL_INVALID_OPERATION;
+    }
+  }
+  if (q->clear && !gpui_native_begin(r, q->red, q->green, q->blue, q->alpha,
+                                    q->bw, q->bh, q->layers)) return UINT32_MAX - 1;
+  for (size_t i = 0; i < q->count; ++i) {
+    Command *c = &q->commands[i];
+    if (c->binding) {
+      gpui_native_draw(r, c->binding, c->draw.texture, c->draw.start, c->draw.count);
+    } else {
+      gpui_native_filter(r, c->filter.src, c->filter.dst, c->filter.width, c->filter.height,
+                         c->filter.index, c->filter.load);
+    }
+  }
+  return gpui_native_end(r);
+}
+#endif
 
 moonbit_bytes_t gpui_native_read(Renderer *r) {
   uint64_t size = (uint64_t)r->width * r->height * 4;
