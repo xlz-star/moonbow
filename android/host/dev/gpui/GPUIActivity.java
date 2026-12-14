@@ -359,9 +359,18 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (tracker == null) return true;
         tracker.addMovement(event);
         if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
-            if (!scrolling && Math.hypot(x - lastX, y - lastY) > gestures.getScaledTouchSlop()) {
-                scrolling = true;
-                nativeEvent(SCROLL_START, anchorX, anchorY, 0, 0);
+            if (!scrolling) {
+                float dx = x - lastX, dy = y - lastY;
+                double distance = Math.hypot(dx, dy);
+                int slop = gestures.getScaledTouchSlop();
+                if (distance > slop) {
+                    // 沿拖动方向扣掉一次触摸阈值。保留越界余量，避免起拖时内容跳动。
+                    float fraction = (float) (slop / distance);
+                    lastX += dx * fraction;
+                    lastY += dy * fraction;
+                    scrolling = true;
+                    nativeEvent(SCROLL_START, anchorX, anchorY, 0, 0);
+                }
             }
             if (scrolling) moveScroll(x, y);
         }
