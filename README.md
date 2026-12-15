@@ -8,10 +8,12 @@
 moon install xlz-star/moonbow-cli/cmd/moonbow
 moonbow create hello
 cd hello
-moonbow run
+moonbow run --watch
 ```
 
-[快速开始](#快速开始) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
+保存 `app/counter.mbt` 即可预览修改。按 `q` 结束开发会话。只想启动一次时用 `moonbow run`。
+
+[快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
 ## 与 GPUI 的性能对比
 
@@ -185,6 +187,9 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 - [框架概览](#框架概览)
 - [特性](#特性)
 - [快速开始](#快速开始)
+  - [Moonbow CLI](#moonbow-cli)
+  - [开发期热重载](#开发期热重载)
+  - [环境要求](#环境要求)
   - [Android](#android)
   - [HarmonyOS NEXT](#harmonyos-next)
   - [iOS 与 Swift 宿主](#ios)
@@ -232,9 +237,11 @@ cd my_app
 moonbow run
 ```
 
-`app/` 放共享界面和测试，`main/` 是桌面入口，`cmd/android`、`cmd/ios`、`cmd/ohos` 是移动入口。修改 `app/` 后重新运行即可。默认通过 Mooncakes 解析 `xlz-star/moonbow`，也可以用 `moon.work` 指向本地框架。
+`app/` 放共享界面和测试，`main/` 是桌面入口，`cmd/android`、`cmd/ios`、`cmd/ohos` 是移动入口。默认通过 Mooncakes 解析 `xlz-star/moonbow`，也可以用 `moon.work` 指向本地框架。
 
-`mb` 是可选的短命令。如果本机没有其他 `mb`，可以用 `moon install xlz-star/moonbow-cli/cmd/mb` 安装。在仓库根目录执行 `sh cli/install.sh` 会安装 `moonbow` 并自动跳过已占用的 `mb`。
+`mb` 是可选的短命令，参数与 `moonbow` 相同。如果本机没有其他同名工具，可以用 `moon install xlz-star/moonbow-cli/cmd/mb` 安装。两个入口分别安装和更新。运行 `moonbow --version` 查看当前版本，运行 `moonbow run --help` 查看运行选项。
+
+在含 `moon.mod` 的应用根目录执行下列命令。新项目默认运行本机桌面应用，已有移动工程可在 `moonbow.json` 中设置默认平台和构建脚本。
 
 ```bash
 moonbow devices
@@ -252,7 +259,26 @@ moonbow clean
 moonbow upgrade                # 更新项目中的框架依赖
 ```
 
-移动端的 SDK 和签名要求见下方各平台章节。更多用法见 [CLI 说明](https://github.com/xlz-star/moonbow/tree/main/cli)。
+`moonbow upgrade` 只更新当前项目的框架依赖。更新命令行工具请重新执行对应的 `moon install`。设备选择、构建产物和已有移动工程的接入方式见 [CLI 手册](https://github.com/xlz-star/moonbow/tree/main/cli)。
+
+### 开发期热重载
+
+使用 Moonbow CLI 0.7.0 或更新版本。进入应用目录后，选择一个目标启动开发会话。
+
+```bash
+moonbow run --watch                        # 默认目标，短命令为 mb run -w
+moonbow run -w -d android                  # 可加 --device-id 选择设备
+moonbow run -w -d ios                      # 已启动的 iOS 模拟器
+moonbow run -w -d ohos                     # 需要签名和可调试的 HAP
+```
+
+**用计数器试一次。** 等待终端显示“应用已确认启动”，点一次加号，计数变成 1。打开 `app/counter.mbt`，把 `render` 中的 `.child("MOONBOW")` 改为 `.child("当前计数 \{self.count}")`，再把 `increment` 中的 `count + 1` 改成 `count + 2`，一起保存。数字上方会出现“当前计数 1”，再点加号会变成“当前计数 3”。练习结束后把步长改回 1，模板的单元测试按每次加 1 验证。
+
+`Render`、`RenderOnce` 和事件回调无需注解。更换布局、增删控件或修改点击逻辑时，兼容的更新沿用当前进程和实体。改动实体字段、初始化或原生依赖会触发重新部署，只有注册过开发快照的状态能跨重启恢复。计数器模板已经注册了计数值。
+
+应用启动后，编译错误会在窗口内显示文件、行列、错误码和源码片段。错误页可滚动，原页面暂停接收点击。修复并保存，或撤销到上次成功的代码，即可自动恢复。首次构建失败时请查看终端，保存后会再次尝试启动。
+
+在终端按 `r` 重试，按 `R` 清除开发快照并重启，按 `c` 清屏，按 `q` 退出。普通 `run` 和 `build` 不包含热重载运行时。[完整开发指南](https://github.com/xlz-star/moonbow/tree/main/cli#开发期热重载)包含资源更新、快照示例和故障排查。
 
 ### 环境要求
 
@@ -451,7 +477,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.5.0",
+  "xlz-star/moonbow@0.5.1",
 }
 ```
 

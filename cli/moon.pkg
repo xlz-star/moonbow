@@ -9,3 +9,54 @@ import {
 }
 
 supported_targets = "native"
+
+rule(
+  name: "session",
+  command: "moon tool embed --text --name session_js -i $input -o $output",
+)
+
+rule(
+  name: "compiler",
+  command: "moon tool embed --text --name compiler_js -i $input -o $output",
+)
+
+rule(
+  name: "render",
+  command: "moon tool embed --text --name render_js -i $input -o $output",
+)
+
+rule(
+  name: "runtime",
+  command: "moon tool embed --text --name runtime_js -i $input -o $output",
+)
+
+rule(
+  name: "transport",
+  command: "moon tool embed --text --name transport_js -i $input -o $output",
+)
+
+dev_build(
+  rule: "session",
+  input: "watch/session.cjs",
+  output: "session.embed.mbt",
+)
+
+dev_build(
+  rule: "compiler",
+  input: "watch/compiler.cjs",
+  output: "compiler.embed.mbt",
+)
+
+dev_build(rule: "render", input: "watch/render.cjs", output: "render.embed.mbt")
+
+dev_build(
+  rule: "runtime",
+  input: "watch/runtime.cjs",
+  output: "runtime.embed.mbt",
+)
+
+dev_build(
+  rule: "transport",
+  input: "watch/transport.cjs",
+  output: "transport.embed.mbt",
+)

@@ -5,6 +5,23 @@ priv enum Target {
 }
 
 ///|
+#derive(FromJson)
+priv struct ProjectConfig {
+  default_target : String?
+  mobile_script : String?
+}
+
+///|
+async fn project_config() -> ProjectConfig {
+  let path = "moonbow.json"
+  if !@fs.exists(path) {
+    return { default_target: None, mobile_script: None, }
+  }
+  let data = @fs.read_file(path)
+  @json.from_json(@json.parse(data.text()))
+}
+
+///|
 fn resolve_target(target : String, run~ : Bool, host~ : String) -> Target raise {
   if target == "desktop" || target == host {
     return Desktop
@@ -117,6 +134,8 @@ async fn mobile(
   action : String,
   id : String?,
   abi : String?,
+  mobile_script : String?,
+  watch~ : Bool,
 ) -> Int32 {
   let entry = "cmd/" + platform
   guard @fs.exists(entry + "/moon.pkg") else {
@@ -132,10 +151,13 @@ async fn mobile(
     )
   }
   let (app, root) = project_paths(package_tree())
-  let script = "\{root}/scripts/\{platform}.sh"
+  let script = match mobile_script {
+    Some(path) => "./" + path
+    None => "\{root}/scripts/\{platform}.sh"
+  }
   guard @fs.exists(script) else {
     raise Failure(
-      "找不到 \{script}，请检查 Moonbow 依赖和工作区路径",
+      "找不到 \{script}，请检查 moonbow.json 和 Moonbow 依赖",
     )
   }
   let env = mobile_env(platform, app, id, abi, @env.get_env_var("BUNDLE_ID"))
@@ -153,6 +175,15 @@ async fn mobile(
       return status
     }
     env["ANDROID_ABI"] = cpu.text().trim().to_owned()
+  }
+  if watch {
+    env["GPUI_ROOT"] = @fs.realpath(root)
+    return watch_project(platform, entry, script, mobile_script, env)
+  }
+  if mobile_script is Some(_) {
+    // 原生宿主必须使用应用实际解析到的框架，避免混入其他工作区的源码。
+    env["GPUI_ROOT"] = @fs.realpath(root)
+    return @process.run("sh", [script, platform, action, entry], extra_env=env)
   }
   @process.run("sh", [script, action, entry], extra_env=env)
 }

@@ -1,0 +1,2 @@
+# 安装注册表版本时，Moon 不运行依赖包的 dev_build。
+!*.embed.mbt

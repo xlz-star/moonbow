@@ -3,3 +3,4 @@ target/
 .mooncakes/
 dist/
 internal/host/target.mbt
+/cli/*.embed.mbt

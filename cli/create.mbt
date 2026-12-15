@@ -67,6 +67,9 @@ async fn create_project(dest : String) -> Unit {
 }
 
 ///|
+const FRAMEWORK_VERSION : String = "0.5.1"
+
+///|
 fn starter_manifest(name : StringView) -> String {
   (
     $|name = "local/\{name}"
@@ -76,7 +79,7 @@ fn starter_manifest(name : StringView) -> String {
     $|preferred_target = "native"
     $|
     $|import {
-    $|  "xlz-star/moonbow@\{VERSION}",
+    $|  "xlz-star/moonbow@\{FRAMEWORK_VERSION}",
     $|}
     $|
   )
@@ -144,7 +147,11 @@ let starter_counter : String =
   #|
   #|///|
   #|pub fn mount(window : @ui.Window, app : @ui.App) -> Unit {
-  #|  window.set_root(app.new_entity(_ => Counter::{ count: 0 }))
+  #|  let root = app.new_entity(_ => Counter::{ count: 0 })
+  #|  window.set_root(root)
+  #|  // @moonbow:dev let state = root.read(app)
+  #|  // @moonbow:dev if @mbwatch.restore() is Number(n, ..) { state.count = n.to_int() }
+  #|  // @moonbow:dev @mbwatch.checkpoint(() => Json::number(state.count.to_double()))
   #|}
   #|
   #|///|
@@ -160,11 +167,16 @@ let starter_counter : String =
   #|}
   #|
   #|///|
+  #|fn increment(count : Int32) -> Int32 {
+  #|  count + 1
+  #|}
+  #|
+  #|///|
   #|fn Counter::apply(self : Counter, action : Action) -> Unit {
   #|  match action {
   #|    Decrement => self.count -= 1
   #|    Reset => self.count = 0
-  #|    Increment => self.count += 1
+  #|    Increment => self.count = increment(self.count)
   #|  }
   #|}
   #|
