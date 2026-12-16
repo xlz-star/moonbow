@@ -217,7 +217,7 @@ pub fn MetricsProxy::materialize_glyph_metrics(
 }
 
 ///|
-/// gpui-mbt 补丁：给字形度量挂上按同一组坐标建的 `VarCache`，之后取前进量和
+/// Moonbow 补丁：给字形度量挂上按同一组坐标建的 `VarCache`，之后取前进量和
 /// 侧空白时不再逐次重算区域标量，结果不变。
 pub fn GlyphMetrics::with_var_cache(
   self : GlyphMetrics,
@@ -439,7 +439,7 @@ struct GlyphMetrics {
   vertical_vorg : UInt32
   vertical_synth_advance : Double
   vertical_synth_origin : Double
-  /// gpui-mbt 补丁：按当前坐标缓存的 HVAR 区域标量；`None` 时按上游逐次计算
+  /// Moonbow 补丁：按当前坐标缓存的 HVAR 区域标量；`None` 时按上游逐次计算
   var_cache : @internal.VarCache?
   mut scale : Double
 }

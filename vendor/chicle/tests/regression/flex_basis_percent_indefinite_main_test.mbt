@@ -1,4 +1,4 @@
-// gpui-mbt patch: a percentage flex-basis resolves only against a definite
+// Moonbow patch: a percentage flex-basis resolves only against a definite
 // inner main size of the container (Taffy `determine_flex_base_size`, CSS
 // Flexbox §9.2 "if the used flex basis ... percentage ... that cannot be
 // resolved it behaves as content"). Chicle used to resolve it against the

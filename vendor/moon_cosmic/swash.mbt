@@ -51,7 +51,7 @@ fn build_scaler(
       settings.push(Setting(wght_tag, weight))
     }
   }
-  // gpui-mbt 补丁：设置了光学字号时按它设置 `opsz`，与塑形一致
+  // Moonbow 补丁：设置了光学字号时按它设置 `opsz`，与塑形一致
   let optical_size = f32_from_bits(cache_key.optical_size_bits).to_double()
   let opsz_tag = @orig_swash.tag_from_str_lossy("opsz")
   if optical_size > 0.0 && variations.find_by_tag(opsz_tag) is Some(variation) {

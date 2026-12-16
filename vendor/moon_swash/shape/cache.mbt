@@ -24,9 +24,9 @@ pub struct FontEntry {
   charmap : @swash.CharmapProxy
   coord_count : UInt16
   metadata : EngineMetadata
-  /// gpui-mbt 补丁：字体的变体轴（`ShaperBuilder::variations` 每次都重新枚举）
+  /// Moonbow 补丁：字体的变体轴（`ShaperBuilder::variations` 每次都重新枚举）
   axes : Array[@swash.Variation]
-  /// gpui-mbt 补丁：按归一化坐标分的变体区域标量缓存（最多 `MAX_VAR_CACHES`
+  /// Moonbow 补丁：按归一化坐标分的变体区域标量缓存（最多 `MAX_VAR_CACHES`
   /// 组，先进先出），见 `VarCache`。随字体条目一起被 `FontCache` 淘汰。
   var_caches : Array[@internal.VarCache]
   // 同一字体连续塑形时复用 OpenType 表偏移和查找用的临时数组。

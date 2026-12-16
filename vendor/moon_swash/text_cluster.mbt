@@ -132,7 +132,7 @@ pub fn CharInfo::cluster_class(self : CharInfo) -> (ClusterBreak, Bool) {
 }
 
 ///|
-/// gpui-mbt 补丁：ASCII 字符的属性不会变，预先算好共用，免得每个字符都查表、
+/// Moonbow 补丁：ASCII 字符的属性不会变，预先算好共用，免得每个字符都查表、
 /// 分配一个新对象（`CharInfo` 不可变）。
 let ascii_char_infos : FixedArray[CharInfo] = FixedArray::makei(128, i => {
   props: Codepoint::properties(Int32::unsafe_to_char(i)),

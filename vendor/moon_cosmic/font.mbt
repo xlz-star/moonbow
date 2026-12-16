@@ -31,7 +31,7 @@ pub struct FontEntry {
   attributes : @moon_swash.Attributes
   is_monospace : Bool
   not_emoji : Bool
-  /// gpui-mbt 补丁：塑形每一段都要用的字体信息，加载时算一次。
+  /// Moonbow 补丁：塑形每一段都要用的字体信息，加载时算一次。
   priv shape_metrics : FontShapeMetrics
   priv charmap : @moon_swash.Charmap
   /// `wght`、`opsz` 轴的 (最小值, 最大值)；字体没有这个轴时为 `None`

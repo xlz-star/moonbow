@@ -588,7 +588,7 @@ pub struct Attrs {
   letter_spacing_opt : LetterSpacing?
   font_features : FontFeatures
   text_decoration : TextDecoration
-  /// gpui-mbt 补丁：光学字号（pt）。大于 0 时，带 `opsz` 轴的可变字体按它塑形
+  /// Moonbow 补丁：光学字号（pt）。大于 0 时，带 `opsz` 轴的可变字体按它塑形
   /// 和光栅化（macOS 的 SF 在小字号下字形更宽、间距更松）；0 表示用字体默认值
   optical_size : Float
 }
@@ -637,7 +637,7 @@ pub fn Attrs::weight(self : Attrs, weight : Weight) -> Attrs {
 }
 
 ///|
-/// 设置光学字号（pt），见 `optical_size` 字段（gpui-mbt 补丁）。
+/// 设置光学字号（pt），见 `optical_size` 字段（Moonbow 补丁）。
 pub fn Attrs::optical_size(self : Attrs, size : Float) -> Attrs {
   { ..self, optical_size: size, }
 }

@@ -154,7 +154,7 @@ pub struct CacheKey {
   font_weight : Int32
   /// CacheKeyFlags bitset
   flags : CacheKeyFlags
-  /// gpui-mbt 补丁：光学字号（pt）的 `f32` 位模式，0 表示不设置 `opsz`
+  /// Moonbow 补丁：光学字号（pt）的 `f32` 位模式，0 表示不设置 `opsz`
   optical_size_bits : UInt32
 }
 

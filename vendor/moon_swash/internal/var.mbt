@@ -677,7 +677,7 @@ pub const UNDS : RawTag = 0x756E6473 // "unds"
 pub const STRO : RawTag = 0x7374726F // "stro"
 
 // ---------------------------------------------------------------------------
-// gpui-mbt 补丁：item variation store 的区域标量缓存。
+// Moonbow 补丁：item variation store 的区域标量缓存。
 //
 // 上游的 `item_delta` 每次调用都按字体数据重新读区域表、重新算每个区域的标量
 // （每个字形的前进量、每条 GPOS 数值记录都要来一遍），并且每一步都分配

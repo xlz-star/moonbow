@@ -1,4 +1,4 @@
-# gpui-mbt 待办事项
+# Moonbow 待办事项
 
 参考 Zed 的 GPUI 早期版本，用 MoonBit 实现跨平台桌面 UI 框架。macOS 使用 AppKit，Windows 和 Linux 使用 SDL3。
 

@@ -141,7 +141,7 @@ pub fn Engine::Engine(
   let gdef = match @internal.Gdef::from_offset(font_data, metadata.gdef) {
     None => @internal.Gdef::empty()
     Some(g) =>
-      // gpui-mbt 补丁：GPOS 的变体增量走按坐标缓存的区域标量
+      // Moonbow 补丁：GPOS 的变体增量走按坐标缓存的区域标量
       match var_cache {
         Some(c) if g.has_var_store() => g.with_var_cache(c)
         _ => g

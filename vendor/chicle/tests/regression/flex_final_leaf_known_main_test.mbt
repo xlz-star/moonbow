@@ -37,7 +37,7 @@ fn gpui_text_leaf(
 
 ///|
 /// 测量函数：带上下文的叶子按 GPUI 规则量，每次测量记进 `calls`；没有上下文的
-/// 叶子量成 0（gpui-mbt 也这样）。
+/// 叶子量成 0（Moonbow 也这样）。
 fn measure_recording(
   calls : Array[MeasureCall],
 ) -> (

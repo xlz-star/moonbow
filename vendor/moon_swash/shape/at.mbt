@@ -2644,7 +2644,7 @@ pub fn apply(
     if start < 0 || end < start || end > store.subtables.length() {
       return None
     }
-    // gpui-mbt 补丁：范围里没有任何字形落在这个 lookup 的覆盖范围内时，逐字形的
+    // Moonbow 补丁：范围里没有任何字形落在这个 lookup 的覆盖范围内时，逐字形的
     // 循环不会调用任何子表；跳过它连带的跳过标记重算也不改变结果（缓冲区的跳过
     // 标记始终与 `buf.skip_state` 一致，下一个要执行的 lookup 会按需重算）。
     // 反向链式 lookup 从缓冲区末尾扫到 0，不在范围内，保持原样执行。

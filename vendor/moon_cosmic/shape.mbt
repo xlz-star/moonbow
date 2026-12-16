@@ -40,7 +40,7 @@ pub struct ShapeGlyph {
   color_opt : Color?
   metadata : Int32
   cache_key_flags : CacheKeyFlags
-  /// gpui-mbt 补丁：光学字号（pt），0 表示不设置 `opsz`
+  /// Moonbow 补丁：光学字号（pt），0 表示不设置 `opsz`
   optical_size : Float
   text_decoration : TextDecoration
   underline_metrics : DecorationMetrics
@@ -214,7 +214,7 @@ fn attrs_for_position(
 }
 
 ///|
-/// gpui-mbt 补丁：影响塑形的属性（去掉颜色和 metadata）。属性不同的相邻文字
+/// Moonbow 补丁：影响塑形的属性（去掉颜色和 metadata）。属性不同的相邻文字
 /// 要分开塑形，否则字体和字重都按片段第一个字的属性定（cosmic-text 同样在
 /// 属性变化处切开）。
 fn shape_attrs_key(attrs : Attrs) -> Attrs {
@@ -580,7 +580,7 @@ fn shape_clamp_double(v : Double, lo : Double, hi : Double) -> Double {
 }
 
 ///|
-/// 塑形用的变体坐标：字重，以及（gpui-mbt 补丁）设置了光学字号时的 `opsz`。
+/// 塑形用的变体坐标：字重，以及（Moonbow 补丁）设置了光学字号时的 `opsz`。
 /// 字体的轴范围加载时已经查好，见 `FontEntry`。
 fn shape_variation_settings_for_font(
   entry : FontEntry,

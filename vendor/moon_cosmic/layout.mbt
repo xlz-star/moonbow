@@ -62,7 +62,7 @@ pub struct LayoutGlyph {
   color_opt : Color?
   metadata : Int32
   cache_key_flags : CacheKeyFlags
-  /// gpui-mbt 补丁：光学字号（pt），0 表示不设置 `opsz`
+  /// Moonbow 补丁：光学字号（pt），0 表示不设置 `opsz`
   optical_size : Float
 }
 
@@ -156,7 +156,7 @@ pub fn LayoutGlyph::physical(
   let x_off = self.font_size * self.x_offset
   let y_off = self.font_size * self.y_offset
   let pos_x = (self.x + x_off) * scale + offset.0
-  // gpui-mbt：基线与字形偏移合成后才对齐到最近的设备像素，避免正负坐标向零偏移。
+  // Moonbow：基线与字形偏移合成后才对齐到最近的设备像素，避免正负坐标向零偏移。
   let y = ((self.y - y_off) * scale + offset.1).round().to_int()
   let (x, x_bin) = SubpixelBin::new(pos_x)
   let cache_key = glyph_cache_key(
@@ -647,7 +647,7 @@ priv struct VisualRangeLayout {
 
 ///|
 /// 把塑形结果按方向分段，每段再切成词。`split_at_line_breaks` 为真时
-/// （gpui-mbt 补丁），非空白的词还会在 UAX #14 允许断开的位置切开，和上游
+/// （Moonbow 补丁），非空白的词还会在 UAX #14 允许断开的位置切开，和上游
 /// cosmic-text 一样：汉字之间、拉丁单词与紧跟的汉字之间都可以折行。原先只按
 /// 空白切，一串汉字被当成一个词，放不下时整串挪到下一行再按字形硬拆。
 fn build_wrap_spans_from_shape(
@@ -699,7 +699,7 @@ fn build_wrap_spans_from_shape(
 }
 
 ///|
-/// UAX #14 允许断开的位置（UTF-16 偏移，在该偏移之前断开），gpui-mbt 补丁。
+/// UAX #14 允许断开的位置（UTF-16 偏移，在该偏移之前断开），Moonbow 补丁。
 fn wrap_break_positions(text : String) -> FixedArray[Bool] {
   let allowed = FixedArray::make(text.length() + 1, false)
   for b in @linebreak.linebreaks(text) {
@@ -711,7 +711,7 @@ fn wrap_break_positions(text : String) -> FixedArray[Bool] {
 }
 
 ///|
-/// 相邻两个字形之间能否断行（gpui-mbt 补丁）。两者之间的文本边界是逻辑上
+/// 相邻两个字形之间能否断行（Moonbow 补丁）。两者之间的文本边界是逻辑上
 /// 靠后那个字形的起点；从右到左的段里字形按显示顺序排，所以取两者起点的较大值。
 fn wrap_break_between(
   breaks : FixedArray[Bool],

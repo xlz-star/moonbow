@@ -974,7 +974,7 @@ fn queue_native_text_input_event(
       }
       view_queue_ime_event(raw_id, Preedit(text, cursor))
     }
-    // unmarkText：按原样提交还在预编辑的文字（gpui-mbt 补丁，见 native_appkit_window.m）
+    // unmarkText：按原样提交还在预编辑的文字（Moonbow 补丁，见 native_appkit_window.m）
     23 => {
       if !view_ime_allowed(raw_id) {
         return ()

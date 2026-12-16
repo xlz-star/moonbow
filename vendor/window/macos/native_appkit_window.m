@@ -205,7 +205,7 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
       scroll_delta_kind = event.hasPreciseScrollingDeltas ? 2 : 1;
       delta_x = (double)event.scrollingDeltaX;
       delta_y = (double)event.scrollingDeltaY;
-      // gpui-mbt 补丁：和 GPUI 一样只看手指的 phase。手指离开触控板以后的惯性
+      // Moonbow 补丁：和 GPUI 一样只看手指的 phase。手指离开触控板以后的惯性
       // 滚动（momentumPhase）不带阶段，当作普通的数据包（Moved）。winit 把它报成
       // Started / Moved / Ended，滚动回弹就没法把惯性和手指的拖动分开。
       phase = mbw_nsevent_phase_to_native(event.phase);
@@ -521,7 +521,7 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
 }
 
 - (void)unmarkText {
-  // gpui-mbt 补丁：unmarkText 要求客户端按原样接受预编辑文字。把它带出去，
+  // Moonbow 补丁：unmarkText 要求客户端按原样接受预编辑文字。把它带出去，
   // 由 view 按“清空预编辑 + 提交”发出；原先发出空预编辑，和取消组字无法区分，
   // 客户端只能删掉这段文字。
   NSString *marked = [[self.markedText string] copy];

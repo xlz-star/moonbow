@@ -50,7 +50,7 @@ test "和 Taffy 0.15.0 不一致的用例：位置或尺寸（目标：空列表
 
 ///|
 /// 内容尺寸只作参考：GPUI 不读 Taffy 的内容尺寸（它按子节点的边界算，见 gpui-pre
-/// src/elements/div.rs:2092），gpui-mbt 也不用 chicle 的内容尺寸。
+/// src/elements/div.rs:2092），Moonbow 也不用 chicle 的内容尺寸。
 test "只有内容尺寸和 Taffy 不同的用例（仅供参考，不计入一致性）" {
   let lines = []
   let mut cases = 0

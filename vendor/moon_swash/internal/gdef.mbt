@@ -23,7 +23,7 @@ pub struct Gdef {
   mark_classes : UInt16
   mark_sets : UInt16
   var_store : UInt32
-  /// gpui-mbt 补丁：按当前坐标缓存的区域标量，见 `VarCache`
+  /// Moonbow 补丁：按当前坐标缓存的区域标量，见 `VarCache`
   var_cache : VarCache?
 }
 
@@ -85,7 +85,7 @@ pub fn Gdef::empty() -> Gdef {
 }
 
 ///|
-/// gpui-mbt 补丁：挂上按当前坐标建的 `VarCache`，`delta` 之后走缓存。缓存的坐
+/// Moonbow 补丁：挂上按当前坐标建的 `VarCache`，`delta` 之后走缓存。缓存的坐
 /// 标必须和之后传给 `delta` 的一致。
 pub fn Gdef::with_var_cache(self : Gdef, cache : VarCache) -> Gdef {
   { ..self, var_cache: Some(cache), }
@@ -237,7 +237,7 @@ pub fn validate_coverage(b : Bytes, coverage_offset : UInt32) -> Bool {
 }
 
 ///|
-/// gpui-mbt 补丁：`coverage` / `classdef` 在每个字形、每个子表上都会调用，上游
+/// Moonbow 补丁：`coverage` / `classdef` 在每个字形、每个子表上都会调用，上游
 /// 版本每读一个值都建 `BytesView` 和 `Option`；这里直接读字节，结果相同。
 fn range_ok(data : Bytes, offset : Int32, len : Int32) -> Bool {
   let end = data.length()

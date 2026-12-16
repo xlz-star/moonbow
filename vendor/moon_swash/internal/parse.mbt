@@ -81,7 +81,7 @@ pub fn BeBytes::read_u16(self : BeBytes, offset : Int32) -> UInt32? {
   if !self.check_range(offset, 2) {
     return None
   }
-  // gpui-mbt 补丁：范围已检查，直接取字节（上游逐字节 `get` 出 `Option`）
+  // Moonbow 补丁：范围已检查，直接取字节（上游逐字节 `get` 出 `Option`）
   let data = self.data
   Some(
     ((data[offset].to_int() << 8) | data[offset + 1].to_int()).reinterpret_as_uint(),
