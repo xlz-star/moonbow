@@ -73,7 +73,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private SurfaceView view;
     private int width, height;
     private float scale;
-    private boolean resumed, active;
+    // active：可见并可绘制；focused：窗口拥有焦点，对应框架的前台状态。
+    private boolean resumed, active, focused;
     // internal/mobile.frame 返回 -1 表示正常休眠，只有 -2 需要断开窗口。
     private static final double RENDER_FAILED = -2.0;
     private AlertDialog errorDialog;
@@ -245,16 +246,26 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         current = this;
     }
 
+    // 窗口焦点只决定前台状态。vivo 的安全键盘等系统窗口会暂时拿走焦点，期间仍要绘制，
+    // 并把输入法的编辑交给框架，与 Flutter 的 inactive 相同。
     private void updateActive() {
-        if (errorDialog != null || !resumed || !hasWindowFocus() || width == 0 || height == 0) {
+        if (errorDialog != null || !resumed || width == 0 || height == 0) {
             deactivate();
             return;
         }
-        if (active) return;
-        attach();
-        active = true;
-        nativeEvent(ACTIVE, 0, 0, 0, 0);
-        GPUIMessenger.shared().setActive(true);
+        if (!active) {
+            attach();
+            active = true;
+            GPUIMessenger.shared().setActive(true);
+            wake();
+        }
+        setFocused(hasWindowFocus());
+    }
+
+    private void setFocused(boolean value) {
+        if (focused == value) return;
+        focused = value;
+        nativeEvent(value ? ACTIVE : INACTIVE, 0, 0, 0, 0);
         wake();
     }
 
@@ -265,7 +276,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         cancelGesture();
         choreographer.removeFrameCallback(this);
         scheduled = -1;
-        nativeEvent(INACTIVE, 0, 0, 0, 0);
+        setFocused(false);
         GPUIMessenger.shared().setActive(false);
     }
 
@@ -593,8 +604,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         else if (caretMoved && connection != null && connection.monitorCursor) connection.updateCursor();
         if (fieldChanged && (options & ONE_TIME_CODE) != 0) enterCodeField();
         if (show) {
-            showOnTap = !active;
-            if (active) ime.showSoftInput(view, 0);
+            // 窗口没有焦点时系统不受理 showSoftInput，留到下次轻点。
+            showOnTap = !focused;
+            if (focused) ime.showSoftInput(view, 0);
         }
     }
 
@@ -684,6 +696,12 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
 
         @Override public boolean performEditorAction(int action) { return commitText("\n", 1); }
+
+        // 按键直接交给框架，不经窗口派发，与 Flutter 的 InputConnectionAdaptor 相同。
+        @Override public boolean sendKeyEvent(KeyEvent event) {
+            if (connection != this) return false;
+            return key(event) || super.sendKeyEvent(event);
+        }
 
         @Override public boolean performContextMenuAction(int id) {
             if (connection != this) return false;
@@ -781,7 +799,11 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (!active) return super.dispatchKeyEvent(event);
+        return active && key(event) || super.dispatchKeyEvent(event);
+    }
+
+    // 物理键盘和输入法的按键，返回是否已处理。
+    private boolean key(KeyEvent event) {
         int code = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             String name = keyName(event);
@@ -792,17 +814,15 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             }
         }
         // 未被框架快捷键消费的文字交给系统处理，包括组合音标和硬件键盘布局。
-        if (text != null) {
-            if (event.getAction() == KeyEvent.ACTION_UP) {
-                if (keys.onKeyUp(view, text, code, event)) return true;
-            } else if (event.getAction() == KeyEvent.ACTION_DOWN
-                    ? keys.onKeyDown(view, text, code, event) : keys.onKeyOther(view, text, event)) {
-                dirty = true;
-                wake();
-                return true;
-            }
+        if (text == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP) return keys.onKeyUp(view, text, code, event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN
+                ? keys.onKeyDown(view, text, code, event) : keys.onKeyOther(view, text, event)) {
+            dirty = true;
+            wake();
+            return true;
         }
-        return super.dispatchKeyEvent(event);
+        return false;
     }
 
     private String clipboardText() {
