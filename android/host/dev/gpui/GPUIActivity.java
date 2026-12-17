@@ -586,11 +586,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (fieldChanged) exitCodeField();
         focus = id;
         if (fieldChanged) setKeyboardOptions(nextOptions);
-        boolean restart = fieldChanged || reset || value != null;
+        // 只有切换字段或组字区失效才重启输入。框架自己改了文字（例如处理退格键）时原地替换并保留连接，
+        // 与 Flutter 相同：安全键盘等系统窗口拿着焦点时，重启后可能没有新连接接上。
+        boolean restart = fieldChanged || reset;
+        boolean replaced = !restart && value != null && !value.contentEquals(text);
         if (restart) {
             connection = null;
             if (value != null) text = new SpannableStringBuilder(value);
             else BaseInputConnection.removeComposingSpans(text);
+        } else if (replaced) {
+            text.replace(0, text.length(), value);
         }
         int a = Selection.getSelectionStart(text), b = Selection.getSelectionEnd(text);
         boolean moved = Math.min(a, b) != start || Math.max(a, b) != end;
@@ -600,7 +605,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         caretY = y;
         caretHeight = height;
         if (restart) ime.restartInput(view);
-        else if (moved) updateSelection();
+        else if (moved || replaced) updateSelection();
         else if (caretMoved && connection != null && connection.monitorCursor) connection.updateCursor();
         if (fieldChanged && (options & ONE_TIME_CODE) != 0) enterCodeField();
         if (show) {
