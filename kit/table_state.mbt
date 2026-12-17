@@ -1359,6 +1359,76 @@ fn[D] TableState::col_screen_left(self : TableState[D], ix : Int32) -> Float {
 }
 
 ///|
+/// 单元格在窗口中的完整矩形，包含被滚动区域裁剪的部分。适用于定位编辑器。
+pub fn[D : TableDelegate] TableState::cell_bounds(
+  self : TableState[D],
+  row : Int32,
+  col : Int32,
+  app : @ui.App,
+) -> @scene.Bounds? {
+  guard row >= 0 &&
+    row < self.delegate.rows_count(app) &&
+    col >= 0 &&
+    col < self.col_groups.length() &&
+    self.bounds.width > 0.0 else {
+    return None
+  }
+  let dy = if row < self.frozen_row_count(app) { 0.0F } else { self.scroll_y() }
+  Some(
+    @scene.Bounds::new(
+      self.col_screen_left(col),
+      self.bounds.y +
+      self.header_band_height() +
+      Float::from_int(row) * self.row_height() -
+      dy,
+      self.col_groups[col].width,
+      self.row_height(),
+    ),
+  )
+}
+
+///|
+/// 由窗口坐标定位数据单元格。固定列优先于滚动列，表头、行首选择区和空白处返回 None。
+pub fn[D : TableDelegate] TableState::cell_at(
+  self : TableState[D],
+  point : @ui.Point,
+  app : @ui.App,
+) -> (Int32, Int32)? {
+  guard self.bounds.contains(point.x, point.y) &&
+    self.row_at(point.y, app) is Some(row) else {
+    return None
+  }
+  let x = point.x - self.bounds.x - self.row_header_width()
+  guard x >= 0.0 else { return None }
+  let (start, end) = self.scrollable_cols()
+  let origins = self.col_origins
+  let n = self.col_groups.length()
+  let right = self.bounds.right() - (origins[n] - origins[end])
+  let (first, last, offset) = if x < origins[start] {
+    (0, start, x)
+  } else if point.x >= right {
+    (end, n, origins[end] + (point.x - right))
+  } else {
+    (start, end, x + self.scroll_x())
+  }
+  let mut lo = first
+  let mut hi = last
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    if origins[mid + 1] <= offset {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  if lo < last {
+    Some((row, lo))
+  } else {
+    None
+  }
+}
+
+///|
 /// 拖动表头时，鼠标横坐标 `x` 对应的插入位置；放在那里不会改变被拖的列
 /// （`drag_col_ix`）的位置时为 `None`。
 fn[D] TableState::drag_gap_at(

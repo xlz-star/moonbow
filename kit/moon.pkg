@@ -9,6 +9,7 @@ import {
   "moonbit-community/unicode-data/case_mapping",
   "moonbitlang/core/math",
   "moonbitlang/core/string",
+  "moonbitlang/x/time",
 }
 
 supported_targets = "native"

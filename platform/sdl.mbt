@@ -6,6 +6,22 @@ extern "C" fn sdl_open(title : Bytes, width : Float, height : Float) -> Bytes = 
 extern "C" fn sdl_close() = "gpui_sdl_close"
 
 ///|
+extern "C" fn sdl_id() -> Int32 = "gpui_sdl_id"
+
+///|
+extern "C" fn sdl_select(id : Int32) = "gpui_sdl_select"
+
+///|
+extern "C" fn sdl_raise() = "gpui_sdl_raise"
+
+///|
+extern "C" fn sdl_minimum(width : Float, height : Float) = "gpui_sdl_minimum"
+
+///|
+#borrow(title)
+extern "C" fn sdl_title(title : Bytes) = "gpui_sdl_title"
+
+///|
 #borrow(handles)
 extern "C" fn sdl_handles(handles : FixedArray[UInt64]) = "gpui_sdl_handles"
 
@@ -140,7 +156,6 @@ fn editing_range(
 priv struct DesktopInput {
   fields : FixedArray[Int32]
   coords : FixedArray[Float]
-  mut cursor : @ui.CursorStyle
   mut editing : Bool
   mut composing : Bool
   mut area : @scene.Bounds?
@@ -150,18 +165,15 @@ priv struct DesktopInput {
 ///|
 fn DesktopInput::sync(self : DesktopInput, window : @ui.Window) -> Unit {
   let cursor = window.cursor_style()
-  if cursor != self.cursor {
-    self.cursor = cursor
-    sdl_cursor(
-      match cursor {
-        Arrow => 0
-        Pointer => 1
-        Text => 2
-        ResizeColumn => 3
-        ResizeRow => 4
-      },
-    )
-  }
+  sdl_cursor(
+    match cursor {
+      Arrow => 0
+      Pointer => 1
+      Text => 2
+      ResizeColumn => 3
+      ResizeRow => 4
+    },
+  )
   let editing = window.accepts_text_input() && window.is_active()
   if window.take_ime_reset() && self.editing {
     sdl_ime(false)
@@ -292,24 +304,216 @@ fn wait_ms(app : @ui.App, window : @ui.Window, visible : Bool) -> Int32 {
 }
 
 ///|
-fn run_sdl(
+priv struct SdlHost {
+  id : Int32
+  window : @ui.Window
+  input : DesktopInput
+  renderer : @gpu.Renderer
+  background : @scene.Rgba
+  on_error : (String) -> Unit
+  size : FixedArray[Int32]
+  mut scale : Float
+  mut expose : Bool
+  trace : LatencyTrace?
+}
+
+///|
+fn SdlHost::open(
   app : @ui.App,
-  options : WindowOptions,
-  init : (@ui.Window, @ui.App) -> Unit,
-) -> Unit raise {
+  options : @ui.WindowRequest,
+  fields : FixedArray[Int32],
+  coords : FixedArray[Float],
+) -> SdlHost raise {
   let error = sdl_open(c_string(options.title), options.width, options.height)
   if error.length() != 0 {
     fail(@utf8.decode_lossy(error))
   }
-  defer sdl_close()
+  errdefer sdl_close()
+  let id = sdl_id()
+  if options.minimum is Some((width, height)) {
+    sdl_minimum(width, height)
+  }
   let size = FixedArray::make(2, 0)
-  let mut scale = sdl_size(size)
+  let scale = sdl_size(size)
   let renderer = @gpu.Renderer::new(
     desktop_surface(),
     physical_u32(size[0]),
     physical_u32(size[1]),
   )
-  defer renderer.release()
+  let window = @ui.Window::new(app)
+  window.set_active(sdl_focused())
+  window.set_appearance(if sdl_dark() { Dark } else { Light })
+  let input : DesktopInput = {
+    fields,
+    coords,
+    editing: false,
+    composing: false,
+    area: None,
+    files: [],
+  }
+  app.update(() => (options.init)(window, app))
+  {
+    id,
+    window,
+    input,
+    renderer,
+    background: options.background,
+    on_error: options.on_error,
+    size,
+    scale,
+    expose: true,
+    trace: latency_trace(),
+  }
+}
+
+///|
+fn SdlHost::close(self : SdlHost) -> Unit {
+  sdl_select(self.id)
+  self.window.dispose()
+  self.renderer.release()
+  sdl_close()
+}
+
+///|
+fn SdlHost::draw(self : SdlHost) -> Int32 raise {
+  let window = self.window
+  let size = self.size
+  let input = self.input
+  let renderer = self.renderer
+  let expose = self.expose
+  let trace = self.trace
+  sdl_select(self.id)
+  if window.take_activation_request() {
+    sdl_raise()
+  }
+  if expose {
+    self.scale = sdl_size(size)
+    renderer.resize(physical_u32(size[0]), physical_u32(size[1]))
+    input.area = None
+  }
+  let scale = self.scale
+  let visible = size[0] > 0 && size[1] > 0
+  if visible {
+    window.advance_time() |> ignore
+    if expose || window.is_dirty() {
+      window.render_root(
+        Float::from_int(size[0]) / scale,
+        Float::from_int(size[1]) / scale,
+        scale,
+      )
+      |> ignore
+      let rendered = sdl_now()
+      renderer.draw(window.scene(), window.atlas(), self.background)
+      if trace is Some(t) && t.pending is Some(start) {
+        t.pending = None
+        t.samples.push((rendered - start, sdl_now() - start))
+        if t.samples.length() % latency_report_every == 0 {
+          t.report()
+        }
+      }
+    }
+  }
+  input.sync(window)
+  if window.take_title() is Some((title, edited)) {
+    sdl_title(c_string(if edited { "*" + title } else { title }))
+  }
+  self.expose = false
+  wait_ms(window.app(), window, visible)
+}
+
+///|
+fn run_sdl(app : @ui.App) -> Unit {
+  let hosts : Array[SdlHost] = []
+  let fields = FixedArray::make(4, 0)
+  let coords = FixedArray::make(4, 0.0F)
+  let mut timeout = 0
+  let mut initialized = false
+  while true {
+    while app.next_window_request() is Some(options) {
+      let host = SdlHost::open(app, options, fields, coords) catch {
+        err => {
+          (options.on_error)(err.to_string())
+          continue
+        }
+      }
+      hosts.push(host)
+      if !initialized {
+        initialized = true
+        setup_sdl(app)
+      }
+      timeout = 0
+    }
+    if hosts.is_empty() {
+      break
+    }
+    for _ in 0..<128 {
+      let kind = sdl_event(timeout, fields, coords)
+      timeout = 0
+      if kind == 0 {
+        break
+      }
+      if kind == 1 {
+        continue
+      }
+      if kind == 20 {
+        app.request_quit() |> ignore
+        break
+      }
+      let mut focus_changed = false
+      for host in hosts {
+        if kind != 6 && host.id != fields[3] {
+          continue
+        }
+        let w = host.window
+        if w.is_closing() {
+          continue
+        }
+        match kind {
+          2 => w.request_close() |> ignore
+          3 => host.expose = true
+          _ => {
+            let dirty = w.is_dirty()
+            let focus = w.focused_id()
+            host.input.dispatch(kind, w)
+            if host.trace is Some(t) &&
+              kind >= 8 &&
+              !dirty &&
+              w.is_dirty() &&
+              t.pending is None {
+              t.pending = Some(sdl_now())
+            }
+            focus_changed = w.focused_id() != focus
+          }
+        }
+      }
+      if focus_changed {
+        break
+      }
+    }
+    app.poll_background() |> ignore
+    timeout = -1
+    for i = hosts.length() - 1; i >= 0; i = i - 1 {
+      let host = hosts[i]
+      if host.window.is_closing() {
+        hosts.remove(i).close()
+        continue
+      }
+      let wait = host.draw() catch {
+        err => {
+          (host.on_error)(err.to_string())
+          hosts.remove(i).close()
+          continue
+        }
+      }
+      if wait >= 0 && (timeout < 0 || wait < timeout) {
+        timeout = wait
+      }
+    }
+  }
+}
+
+///|
+fn setup_sdl(app : @ui.App) -> Unit {
   app.set_clock(sdl_now)
   app.set_clipboard(
     () => {
@@ -330,78 +534,4 @@ fn run_sdl(
   app.set_system_layout_direction(
     @ui.LayoutDirection::from_locale(preferred_language()),
   )
-  let window = @ui.Window::new(app)
-  window.set_active(sdl_focused())
-  window.set_appearance(if sdl_dark() { Dark } else { Light })
-  app.update(() => init(window, app))
-  let input : DesktopInput = {
-    fields: FixedArray::make(3, 0),
-    coords: FixedArray::make(4, 0.0),
-    cursor: Arrow,
-    editing: false,
-    composing: false,
-    area: None,
-    files: [],
-  }
-  let mut expose = true
-  let mut timeout = 0
-  let trace : LatencyTrace? = if @env.get_env_var("GPUI_MBT_TRACE_LATENCY")
-    is Some(_) {
-    Some({ pending: None, samples: [], })
-  } else {
-    None
-  }
-  while true {
-    // 合并一批连续事件，限制每批数量以免持续移动鼠标饿死绘制和定时器。
-    for _ in 0..<128 {
-      let kind = sdl_event(timeout, input.fields, input.coords)
-      timeout = 0
-      match kind {
-        0 => break
-        2 => return
-        3 => expose = true
-        _ => {
-          let dirty = window.is_dirty()
-          input.dispatch(kind, window)
-          if trace is Some(t) &&
-            kind >= 8 &&
-            !dirty &&
-            window.is_dirty() &&
-            t.pending is None {
-            t.pending = Some(sdl_now())
-          }
-        }
-      }
-    }
-    app.poll_background() |> ignore
-    if expose {
-      scale = sdl_size(size)
-      renderer.resize(physical_u32(size[0]), physical_u32(size[1]))
-      input.area = None
-    }
-    let visible = size[0] > 0 && size[1] > 0
-    if visible {
-      window.advance_time() |> ignore
-      if expose || window.is_dirty() {
-        window.render_root(
-          Float::from_int(size[0]) / scale,
-          Float::from_int(size[1]) / scale,
-          scale,
-        )
-        |> ignore
-        let rendered = sdl_now()
-        renderer.draw(window.scene(), window.atlas(), options.background)
-        if trace is Some(t) && t.pending is Some(start) {
-          t.pending = None
-          t.samples.push((rendered - start, sdl_now() - start))
-          if t.samples.length() % latency_report_every == 0 {
-            t.report()
-          }
-        }
-      }
-    }
-    input.sync(window)
-    expose = false
-    timeout = wait_ms(app, window, visible)
-  }
 }

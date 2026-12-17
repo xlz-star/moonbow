@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/worker"
+
+import {
+  "xlz-star/moonbow/process",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub fn spawn(@ui.App, Array[String], String, (Worker, Bytes, @ui.App) -> Unit, on_finished~ : (Int32, @ui.App) -> Unit, interactive? : Bool, program? : String, on_stderr? : (Bytes, @ui.App) -> Unit) -> Worker raise @process.ProcessError
+
+// Errors
+
+// Types and methods
+type Worker
+pub fn Worker::cancel(Self) -> Unit
+pub fn Worker::finish_input(Self) -> Unit
+pub fn Worker::send(Self, String) -> Unit raise @process.ProcessError
+
+// Type aliases
+
+// Traits

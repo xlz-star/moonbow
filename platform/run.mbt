@@ -22,11 +22,11 @@ pub fn WindowOptions::new(
 /// 窗口变脏时请求重绘，重绘时画出根视图并用 GPU 呈现。
 priv struct Host {
   app : @ui.App
-  options : WindowOptions
-  init : (@ui.Window, @ui.App) -> Unit
-  mut native : @macos.Window?
-  mut renderer : @gpu.MetalRenderer?
-  mut window : @ui.Window?
+  background : @scene.Rgba
+  on_error : (String) -> Unit
+  native : @macos.Window
+  renderer : @gpu.MetalRenderer
+  window : @ui.Window
   /// CAMetalLayer 仍显示这一帧时，排队请求和系统通知只提交一次。
   mut presented_frame : Int32
   mut cursor : @ui.CursorStyle
@@ -36,6 +36,12 @@ priv struct Host {
   mut ime_area : @scene.Bounds?
   /// 设置了环境变量 `GPUI_MBT_TRACE_LATENCY` 时统计输入到呈现的延迟
   trace : LatencyTrace?
+}
+
+///|
+priv struct Desktop {
+  app : @ui.App
+  hosts : Array[Host]
 }
 
 ///|
@@ -53,17 +59,23 @@ priv struct LatencyTrace {
 let latency_report_every : Int32 = 30
 
 ///|
-/// 打开一个窗口并运行事件循环，直到窗口关闭。`init` 在窗口创建后调用，
+/// 打开初始窗口，事件循环持续到最后一个窗口关闭。后续窗口用 App::open_window。
 /// 通常在里面创建根视图实体并交给 `window.set_root`。必须在主线程调用。
 pub fn run(
   app : @ui.App,
   options : WindowOptions,
   init : (@ui.Window, @ui.App) -> Unit,
 ) -> Unit {
+  app.set_file_picker(choose_files)
+  app.open_window(
+    init,
+    title=options.title,
+    width=options.width,
+    height=options.height,
+    background=options.background,
+  )
   if !@host.MACOS {
-    run_sdl(app, options, init) catch {
-      err => println("Moonbow: \{err}")
-    }
+    run_sdl(app)
     return
   }
   app.set_clipboard(() => @clipboard.read_text().unwrap_or(None), text => {
@@ -85,23 +97,8 @@ pub fn run(
   // 后台任务完成时唤醒事件循环，在 `about_to_wait` 里交付结果
   macos_install_background_waker()
   let event_loop = @macos.EventLoop::EventLoop()
-  event_loop.run_app({
-    app,
-    options,
-    init,
-    native: None,
-    renderer: None,
-    window: None,
-    cursor: Arrow,
-    presented_frame: -1,
-    ime_enabled: false,
-    ime_area: None,
-    trace: if @env.get_env_var("GPUI_MBT_TRACE_LATENCY") is Some(_) {
-      Some({ pending: None, samples: [], })
-    } else {
-      None
-    },
-  })
+  let desktop : Desktop = { app, hosts: [], }
+  event_loop.run_app(desktop)
 }
 
 ///|
@@ -114,80 +111,101 @@ fn physical_u32(value : Int32) -> UInt32 {
 }
 
 ///|
-fn Host::fail(
-  self : Host,
-  event_loop : @macos.ActiveEventLoop,
-  err : Error,
-) -> Unit {
-  println("Moonbow: \{err}")
-  self.shutdown(event_loop)
+fn Host::fail(self : Host, err : Error) -> Unit {
+  (self.on_error)(err.to_string())
+  self.window.dispose()
 }
 
 ///|
-fn Host::shutdown(self : Host, event_loop : @macos.ActiveEventLoop) -> Unit {
-  if self.renderer is Some(renderer) {
-    renderer.release()
-    self.renderer = None
-  }
-  self.native = None
-  event_loop.exit()
-}
-
-///|
-impl @macos.ApplicationHandler for Host with fn can_create_surfaces(
+impl @macos.ApplicationHandler for Desktop with fn can_create_surfaces(
   self,
   event_loop,
 ) {
+  self.sync_windows(event_loop)
+}
+
+///|
+fn Desktop::open(
+  self : Desktop,
+  event_loop : @macos.ActiveEventLoop,
+  options : @ui.WindowRequest,
+) -> Unit raise {
   let attrs = @core.WindowAttributes::default()
-    .with_title(self.options.title)
+    .with_title(options.title)
     .with_surface_size(
       @dpi.LogicalSize::LogicalSize(
-        self.options.width.to_double(),
-        self.options.height.to_double(),
+        options.width.to_double(),
+        options.height.to_double(),
       ).into_size(),
     )
-  let native = event_loop.try_create_window(attrs) catch {
-    err => return self.fail(event_loop, err)
+  let native = event_loop.try_create_window(attrs)
+  errdefer native.drop()
+  if options.minimum is Some((width, height)) {
+    native.set_min_surface_size(
+      Some(
+        @dpi.LogicalSize::LogicalSize(width.to_double(), height.to_double()).into_size(),
+      ),
+    )
   }
   let size = native.surface_size()
   let renderer = @gpu.MetalRenderer::new(
     native,
     physical_u32(size.width()),
     physical_u32(size.height()),
-  ) catch {
-    err => return self.fail(event_loop, err)
-  }
-  configure_layer(native, self.options.background) catch {
-    err => {
-      renderer.release()
-      return self.fail(event_loop, err)
-    }
-  }
+  )
+  errdefer renderer.release()
+  configure_layer(native, options.background)
   let window = @ui.Window::new(self.app)
   window.on_invalidate(() => native.request_redraw())
   window.set_active(native.has_focus())
   // 系统外观：窗口没有单独设置时，`theme` 就是系统的浅色或深色
   window.set_appearance(appearance(native.theme()))
-  self.presented_frame = -1
-  self.native = Some(native)
-  self.renderer = Some(renderer)
-  self.window = Some(window)
-  self.app.update(() => (self.init)(window, self.app))
+  self.hosts.push({
+    app: self.app,
+    native,
+    renderer,
+    window,
+    background: options.background,
+    on_error: options.on_error,
+    cursor: Arrow,
+    presented_frame: -1,
+    ime_enabled: false,
+    ime_area: None,
+    trace: latency_trace(),
+  })
+  self.app.update(() => (options.init)(window, self.app))
   native.request_redraw()
 }
 
 ///|
-impl @macos.ApplicationHandler for Host with fn window_event(
+fn latency_trace() -> LatencyTrace? {
+  if @env.get_env_var("GPUI_MBT_TRACE_LATENCY") is Some(_) {
+    Some({ pending: None, samples: [], })
+  } else {
+    None
+  }
+}
+
+///|
+impl @macos.ApplicationHandler for Desktop with fn window_event(
   self,
-  event_loop,
-  _window_id,
+  _,
+  id,
   event,
 ) {
-  guard self.native is Some(native) &&
-    self.window is Some(window) &&
-    self.renderer is Some(renderer) else {
-    return
+  for host in self.hosts {
+    if host.native.id() == id && !host.window.is_closing() {
+      host.dispatch(event)
+      return
+    }
   }
+}
+
+///|
+fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
+  let native = self.native
+  let window = self.window
+  let renderer = self.renderer
   let scale = Float::from_double(native.scale_factor())
   let point = (p : @dpi.PhysicalPositionF64) => @ui.Point::{
     x: Float::from_double(p.x) / scale,
@@ -195,6 +213,7 @@ impl @macos.ApplicationHandler for Host with fn window_event(
   }
   let modifiers = window.modifiers()
   let was_dirty = window.is_dirty()
+  let focus = window.focused_id()
   let is_input = event
     is (KeyboardInput(_, _, _)
     | Ime(_)
@@ -202,19 +221,22 @@ impl @macos.ApplicationHandler for Host with fn window_event(
     | PointerMoved(_, _, _, _)
     | MouseWheel(_, _, _))
   match event {
-    CloseRequested => self.shutdown(event_loop)
+    CloseRequested => {
+      window.request_close() |> ignore
+      return
+    }
     SurfaceResized(_) | ScaleFactorChanged(_, _) => {
       let size = native.surface_size()
       renderer.resize(physical_u32(size.width()), physical_u32(size.height())) catch {
-        err => return self.fail(event_loop, err)
+        err => return self.fail(err)
       }
       // 当场画出新尺寸的一帧：AppKit 在改尺寸的回调里等绘制完成，等到下一轮
       // 事件循环再画，窗口会先以新尺寸显示旧画面
       self.presented_frame = -1
       window.refresh()
-      self.redraw(event_loop, native, window, renderer)
+      self.redraw()
     }
-    RedrawRequested => self.redraw(event_loop, native, window, renderer)
+    RedrawRequested => self.redraw()
     ModifiersChanged(m) =>
       window.set_modifiers({
         control: m.control_key(),
@@ -299,8 +321,6 @@ impl @macos.ApplicationHandler for Host with fn window_event(
     ThemeChanged(theme) => window.set_appearance(appearance(Some(theme)))
     _ => ()
   }
-  self.sync_cursor(native, window)
-  self.sync_ime(native, window)
   if self.trace is Some(trace) &&
     is_input &&
     !was_dirty &&
@@ -308,23 +328,27 @@ impl @macos.ApplicationHandler for Host with fn window_event(
     trace.pending is None {
     trace.pending = Some(macos_now_ms())
   }
-  // 输入法事件在 keyDown 的 interpretKeyEvents 里同步送来，之后 AppKit 不一定
-  // 及时回到绘制阶段（日志里的 IMKCFRunLoopWakeUpReliable 错误），按 setNeedsDisplay
-  // 等重绘平均要多等半帧。这里直接画出来。
-  if event is Ime(_) && window.is_dirty() {
-    self.redraw(event_loop, native, window, renderer)
+  // 同一批按键可能先打开编辑器，再送来后续字符。先画出新焦点的输入处理器，
+  // 再同步原生输入法，避免按旧帧关掉输入法或漏掉下一个字符。
+  // interpretKeyEvents 里的组字也直接重绘，避免再多等半帧。
+  if is_input &&
+    (event is Ime(_) || window.focused_id() != focus) &&
+    window.is_dirty() {
+    self.redraw()
   }
+  if window.is_closing() {
+    return
+  }
+  self.sync_cursor(native, window)
+  self.sync_ime(native, window)
 }
 
 ///|
 /// 按窗口当前尺寸画出根视图并呈现。
-fn Host::redraw(
-  self : Host,
-  event_loop : @macos.ActiveEventLoop,
-  native : @macos.Window,
-  window : @ui.Window,
-  renderer : @gpu.MetalRenderer,
-) -> Unit {
+fn Host::redraw(self : Host) -> Unit {
+  let native = self.native
+  let window = self.window
+  let renderer = self.renderer
   let scale = Float::from_double(native.scale_factor())
   let size = native.surface_size()
   window.render_root(
@@ -334,13 +358,12 @@ fn Host::redraw(
   )
   |> ignore
   if self.presented_frame == window.frame_count() {
-    self.schedule(event_loop, window)
     return
   }
   let rendered = macos_now_ms()
   native.pre_present_notify()
-  renderer.draw(window.scene(), window.atlas(), self.options.background) catch {
-    err => return self.fail(event_loop, err)
+  renderer.draw(window.scene(), window.atlas(), self.background) catch {
+    err => return self.fail(err)
   }
   self.presented_frame = window.frame_count()
   if self.trace is Some(trace) && trace.pending is Some(input) {
@@ -350,7 +373,6 @@ fn Host::redraw(
       trace.report()
     }
   }
-  self.schedule(event_loop, window)
 }
 
 ///|
@@ -368,21 +390,43 @@ fn LatencyTrace::report(self : LatencyTrace) -> Unit {
 }
 
 ///|
-/// 按窗口请求的下一帧时间和最早的定时器设置事件循环的唤醒时间；下一帧已经
-/// 到点时直接标脏重绘。
-fn Host::schedule(
-  self : Host,
+extern "C" fn macos_take_quit() -> Bool = "gpui_mbt_macos_take_quit"
+
+///|
+fn Desktop::sync_windows(
+  self : Desktop,
   event_loop : @macos.ActiveEventLoop,
-  window : @ui.Window,
 ) -> Unit {
-  let frame = match window.next_frame_at() {
-    Some(at) if !window.advance_time() => Some(at)
-    _ => None
+  while self.app.next_window_request() is Some(request) {
+    self.open(event_loop, request) catch {
+      err => (request.on_error)(err.to_string())
+    }
   }
-  let wake = match (frame, self.app.next_timer_at()) {
-    (Some(a), Some(b)) => Some(a.min(b))
-    (Some(a), None) => Some(a)
-    (None, b) => b
+  let mut wake = self.app.next_timer_at()
+  for i = self.hosts.length() - 1; i >= 0; i = i - 1 {
+    let host = self.hosts[i]
+    let w = host.window
+    if w.is_closing() {
+      self.hosts.remove(i) |> ignore
+      w.dispose()
+      host.renderer.release()
+      host.native.drop()
+      continue
+    }
+    if w.take_activation_request() {
+      host.native.focus_window()
+    }
+    if w.take_title() is Some((title, edited)) {
+      host.native.set_title(title)
+      host.native.set_document_edited(edited)
+    }
+    if w.next_frame_at() is Some(at) && !w.advance_time() {
+      wake = Some(at.min(wake.unwrap_or(at)))
+    }
+  }
+  if self.hosts.is_empty() {
+    event_loop.exit()
+    return
   }
   match wake {
     Some(at) => event_loop.set_control_flow(WaitUntil(at.ceil().to_int64()))
@@ -391,12 +435,15 @@ fn Host::schedule(
 }
 
 ///|
-impl @macos.ApplicationHandler for Host with fn about_to_wait(self, event_loop) {
-  // 回调改了状态时会让窗口变脏并请求重绘
-  self.app.poll_background() |> ignore
-  if self.window is Some(window) {
-    self.schedule(event_loop, window)
+impl @macos.ApplicationHandler for Desktop with fn about_to_wait(
+  self,
+  event_loop,
+) {
+  if macos_take_quit() {
+    self.app.request_quit() |> ignore
   }
+  self.app.poll_background() |> ignore
+  self.sync_windows(event_loop)
 }
 
 ///|
@@ -419,7 +466,7 @@ extern "C" fn macos_configure_layer(
 ) = "gpui_mbt_macos_configure_layer"
 
 ///|
-/// 改尺寸时露出的区域显示背景色而不是黑色，见 `macos_native.m`。
+/// 改尺寸时露出的区域显示图层底色，见 `macos_native.c`。
 fn configure_layer(
   native : @macos.Window,
   background : @scene.Rgba,
@@ -538,6 +585,30 @@ fn keystroke(
         End => "end"
         PageUp => "pageup"
         PageDown => "pagedown"
+        F1 => "f1"
+        F2 => "f2"
+        F3 => "f3"
+        F4 => "f4"
+        F5 => "f5"
+        F6 => "f6"
+        F7 => "f7"
+        F8 => "f8"
+        F9 => "f9"
+        F10 => "f10"
+        F11 => "f11"
+        F12 => "f12"
+        F13 => "f13"
+        F14 => "f14"
+        F15 => "f15"
+        F16 => "f16"
+        F17 => "f17"
+        F18 => "f18"
+        F19 => "f19"
+        F20 => "f20"
+        F21 => "f21"
+        F22 => "f22"
+        F23 => "f23"
+        F24 => "f24"
         _ => return None
       }
     Character(" ") => "space"

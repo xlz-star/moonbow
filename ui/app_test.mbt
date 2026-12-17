@@ -52,6 +52,27 @@ struct Watcher {
 }
 
 ///|
+test "构造期间收到子实体的通知时，父实体已可更新" {
+  let app = @ui.App::new()
+  let parent = app.new_entity(cx => {
+    let child = cx.new_entity(_ => {
+      value: 0,
+      changed: @ui.EventEmitter::new(),
+    })
+    cx.observe(child, (state : Watcher, source, cx) => {
+      state.seen.push(source.read(cx.app()).value)
+    })
+    |> ignore
+    child.update(cx.app(), (state, child_cx) => {
+      state.value = 42
+      child_cx.notify()
+    })
+    Watcher::{ seen: [], }
+  })
+  assert_eq(parent.read(app).seen, [42])
+}
+
+///|
 test "Context::observe：被观察实体变化后在观察者自己的更新里回调；观察者释放后不再回调" {
   let app = @ui.App::new()
   let m = model(app)

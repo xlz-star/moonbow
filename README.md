@@ -1748,6 +1748,30 @@ impl @ui.Render for Runner with fn render(self, _window, _cx) {
 
 - 任务必须由 C 代码创建，工作线程上不执行 MoonBit 代码。内置的任务有图片解码（`@image.decode_file_job` 等），`img` 元素在内部用的就是它。
 - 纯 MoonBit 的重计算，目前只能在主线程上分段做，或者放进子进程。
+- 桌面端可以用 `@worker.spawn(app, args, request, on_message, on_finished=...)` 把 MoonBit 计算放进独立进程，需要导入 `xlz-star/moonbow/worker`。默认重新启动当前程序，入口要先检查参数并执行任务。首条请求和每条结果各占一行，传给 `on_message` 的是 UTF-8 字节。需要连续发送请求时设 `interactive=true`，再用 `Worker::send`。`Worker::cancel` 会终止进程，之后不再触发回调。
+
+**多窗口与文件选择**：桌面端的窗口共用一个 `App` 和事件循环，最后一个窗口关闭后 `@platform.run` 返回。
+
+```moonbit
+///|
+fn open_documents(
+  app : @ui.App,
+  root : (String, @ui.Window, @ui.App) -> Unit,
+) -> Unit {
+  match app.choose_files(OpenFiles, title="打开文档") {
+    Selected(paths) =>
+      for path in paths {
+        app.open_window((window, app) => root(path, window, app), title=path)
+      }
+    Cancelled => ()
+    Unavailable => println("没有可用的系统文件选择器")
+  }
+}
+```
+
+- `choose_files` 支持 `OpenFile`、`OpenFiles` 和 `SaveFile(文件名或完整路径)`，在选择结束前阻塞主线程。Linux 需要 zenity 或 kdialog。
+- `window.on_close_requested` 返回 `false` 可以拦下关闭。`app.request_quit()` 会先询问所有窗口，有一个拒绝就全部保留。未保存的文档可以交给 `@ui.can_leave_documents` 逐个确认。
+- `window.on_closed` 里释放该窗口独占的实体和定时器。
 
 ### 12. Markdown 与代码高亮
 
@@ -2147,16 +2171,21 @@ fn file_actions() -> @ui.Div {
 | `Accordion` | 单开或多开，带边框或不带，每项可以有图标、禁用，展开按弹簧动画 |
 | `Alert`、`Label`、`Badge`、`Tag`、`Kbd`、`Separator` | 提示条（五种语气、四档尺寸、横幅、Markdown 正文、可关闭）；标签文字（次要文字、遮罩、高亮匹配）；角标；标签（含 Tailwind 色系和自定义颜色）；快捷键提示（按 macOS、Windows、Linux 的写法，也能按动作查出当前绑定）；分隔线（实线、虚线、横竖、带文字） |
 | `Progress`、`Skeleton`、`Spinner` | 进度条（含不确定进度），骨架屏，加载转圈 |
+| `NumberInput` | 给已有的 `TextInput` 加上减号、加号和上下方向键步进。组件只发出步长，上下界由调用方处理 |
+| `DatePicker` | 受控月历：选中日、今天、相邻月份、每周起始日，可自定义星期标题和单元格装饰 |
+| `Resizable` | 可拖动的双栏，支持左右和上下排列、最小尺寸 |
+| `Sheet` | 底部弹出面板，带遮罩和可中途反转的进出场动画 |
+| `kit/editor` 的 `Editor` | 多行文本编辑：行号、软换行、语法高亮、输入法、撤销重做、查找替换。文本模型来自 `xlz-star/editing` |
 
 和 gpui-kit 的差别：
 
 - 弹出框和右键菜单碰到窗口边缘时默认翻到另一侧；gpui-kit 只把它平移进窗口，要和它一样时用 `Popover::flip(false)`、`ContextMenu::fit(Snap)`。
 - 没有无障碍树，组件上的角色、标签和选中状态只是存着，没有交给系统的读屏。
-- 还没有移植的组件：Sheet、Sidebar、Notification、Dock、Resizable、Tree、Form、Input（gpui-kit 的完整输入框，这里用 `@ui.TextInput`）、日期和时间选择、Command、Pagination、Breadcrumb、Avatar、Stepper、Carousel、Chart、Color Picker、Description List、Hover Card、Rating、Setting、Title Bar、Toolbar、Status Bar 等。
+- 还没有移植的组件：Sidebar、Notification、Dock、Tree、Form、Input（gpui-kit 的完整输入框，这里用 `@ui.TextInput`）、时间选择、Command、Pagination、Breadcrumb、Avatar、Stepper、Carousel、Chart、Color Picker、Description List、Hover Card、Rating、Setting、Title Bar、Toolbar、Status Bar 等。
 
 #### 进阶：接自己的数据、自己组合
 
-上面的组件开箱即用。要接自己的数据、换掉外观或者拼出新的组件时，用下面这些接口。完整的签名见 `kit/pkg.generated.mbti`，每个组件在 `examples/kit_gallery` 里都有用法。
+上面的组件开箱即用。要接自己的数据、换掉外观或者拼出新的组件时，用下面这些接口。完整的签名见 `kit/pkg.generated.mbti` 和 `kit/editor/pkg.generated.mbti`。除 `NumberInput`、`DatePicker`、`Resizable`、`Sheet` 和 `Editor` 外，每个组件在 `examples/kit_gallery` 里都有用法。
 
 **接自己的数据**。列表、下拉选择、表格这类有内部状态的组件，由一个状态实体加每帧构建的元素组成，数据交给委托：
 
@@ -2730,6 +2759,7 @@ fn machine_prefix() -> Bytes? {
 |---|---|
 | `ui` | `App`、实体、上下文和效果队列；元素（`div`、`text`、`styled_text`、`svg`、`canvas`、`img`、`view`、`component`、`deferred`、`cached_view`、`motion_reveal`）；样式（含渐变背景、横向滚动、文字对齐和不折行）和变换、组悬停、动画（过渡、弹簧、关键帧、进出场、减少动态效果）、虚拟列表、定时器；输入事件、带类型的拖放、焦点（含 `:focus-visible`、焦点事件、焦点陷阱）、按 id 跨帧保存的状态、动作和按键绑定（上下文谓词、`NoAction`、向外传递）；弹层定位 `Positioner`；全局布局方向和逻辑样式；系统外观；`TextInput`；`Window` |
 | `kit` | 组件库：gpui-kit 的主题（配色令牌、浅色和深色、跟随系统）和组件，见[教程第 15 节](#15-组件库kit) |
+| `kit/editor` | 纯文本和代码编辑器，共用文本、选区、输入法、撤销和查找替换逻辑 |
 | `scene` | 几何、颜色、仿射变换、图元（矩形、阴影、背景模糊、单色和彩色精灵、图片）、按绘制顺序合批、字形图集和图片登记 |
 | `text` | 字体加载、塑形、富文本、折行、排版缓存、光标和偏移的换算、区间范围、下划线和删除线、字形光栅化 |
 | `markdown` | 可追加的 Markdown 文档（用 `moonbitstack/moonmd` 解析），渲染成元素树 |
@@ -2739,8 +2769,9 @@ fn machine_prefix() -> Bytes? {
 | `image` | 用 Wuffs 解码 PNG、JPEG、GIF、BMP、WebP，生成预乘 alpha 的 RGBA 和多级纹理，可以作为后台任务运行 |
 | `background` | C 线程池和消息流，结果在主线程交付 |
 | `process` | 子进程：后台写标准输入，按行读标准输出和标准错误 |
+| `worker` | 桌面端的 MoonBit 工作进程，按行交换请求和结果 |
 | `gpu` | macOS 窗口使用 `MetalRenderer`，`Renderer` 在 Windows 使用 D3D11，其他平台使用 wgpu。`render_offscreen` 使用 wgpu。各后端共用图元编码、合批顺序和着色器源码 |
-| `platform` | AppKit 和 SDL3 事件循环，窗口、输入和输入法、候选窗定位、系统剪贴板、通知、按需重绘 |
+| `platform` | AppKit 和 SDL3 事件循环，多窗口、输入和输入法、候选窗定位、系统剪贴板、文件选择、通知、按需重绘 |
 | `ios` | UIKit 场景、Metal 窗口、触控、系统键盘与输入法、安全区和键盘避让、[平台通道与原生缓冲区](#ios-原生互操作) |
 | `android` | Android Activity、OpenGL ES 3.1、触控、系统键盘与输入法、剪贴板、窗口避让、[平台通道与原生缓冲区](#android-原生互操作) |
 | `ohos` | HarmonyOS NEXT 的 ArkUI 宿主、XComponent、OpenGL ES 3.1、输入法、[ArkTS 通道与原生缓冲区](#鸿蒙原生互操作) |
@@ -2810,7 +2841,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 - `letter_spacing` 指定逻辑像素字距，支持负值。未指定时沿用字体的自动字距，设为 0 可取消自动字距。可变字体按选定的字重和光学字号绘制。
 - 窗口默认按逻辑像素取整。高密度屏幕上如需保留文字宽度、小数行高或绘制单个设备像素的分隔线，可调用 `window.set_layout_rounding(false)`，再用 `1.0 / window.scale()` 设置线高。字形横向保留四分之一像素精度，纵向按最终基线和字形偏移就近对齐到设备像素。
 - 需要按逻辑像素对齐文字基线时，调用 `window.set_text_baseline_rounding(true)`。它先将字体高度取整，再平分剩余行距，把基线相对每行顶部的距离取整。文字和装饰线共用这条基线。该选项默认关闭，独立于布局取整，保留小数行高、滚动位置和输入框选区。直接调用 `text_system.paint` 时可传 `round_baseline=true`。
-- 暂不做多窗口、系统菜单栏、托盘、无障碍（AccessKit 的平台适配）、Web 后端，也不做完整的代码编辑器。
+- 移动端只支持单窗口。暂不做系统菜单栏、托盘、无障碍（AccessKit 的平台适配）和 Web 后端。代码编辑器没有补全、折叠和多光标。
 - 后台线程只能运行 C 代码，要等 MoonBit 官方的多线程方案。
 - `vendor/` 下带着四个库的补丁版，上游发新版本时要重新比对补丁，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
@@ -2879,3 +2910,5 @@ Apache-2.0，见 [LICENSE](https://github.com/xlz-star/moonbow/blob/main/LICENSE
 - `icons/` 里内嵌的 Lucide 图标：ISC 许可（`icons/LICENSE`）。
 - `ui` 里的动画（`easing.mbt`、`timing.mbt`、`motion*.mbt`）移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的 `gpui-base`（Apache-2.0，Longbridge），弹簧的解析解移植自 [gpui-ce](https://github.com/gpui-ce/gpui-ce) 的 `spring.rs`（Apache-2.0）。
 - `kit` 移植自 gpui-kit 的 `gpui-component`（Apache-2.0，Longbridge）；默认主题和 Tailwind 调色板由它的 `default-theme.json`、`default-colors.json` 生成。
+- `kit/editor` 的部分实现来自 mdp（MIT，Eric Hamiter）和 GPUI Notepad（MIT，Ashutosh Swamy）的移植版，许可见 `kit/editor/LICENSE-mdp` 和 `kit/editor/LICENSE-notepad`。
+- Windows 和 Linux 的文件选择使用 [`justjavac/dialog`](https://github.com/justjavac/moonbit-dialog)（MIT，`platform/LICENSE-dialog`）。

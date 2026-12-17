@@ -1,9 +1,31 @@
+#ifdef __APPLE__
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "moonbit.h"
+
+// Cmd-Q 和 Dock 退出交给事件循环统一检查所有窗口，避免嵌套菜单回调。
+static int32_t quit_requested;
+int32_t gpui_mbt_macos_take_quit(void) {
+  int32_t requested = quit_requested;
+  quit_requested = 0;
+  return requested;
+}
+@interface MoonbowQuitDelegate : NSObject <NSApplicationDelegate>
+@end
+
+@implementation MoonbowQuitDelegate
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
+  if (app.modalWindow == nil) {
+    quit_requested = 1;
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+  }
+  return NSTerminateCancel;
+}
+@end
 
 // 改尺寸时窗口先变大，新尺寸的一帧要等下一次呈现才上屏。这段时间里露出的
 // 区域显示图层底色：把视图图层和 CAMetalLayer 的底色设成窗口背景色，并让旧
@@ -11,6 +33,13 @@
 void gpui_mbt_macos_configure_layer(uint64_t ns_view, double r, double g,
                                     double b, double a) {
   NSView *view = (NSView *)(uintptr_t)ns_view;
+  if (view.window && NSApp.delegate == nil) {
+    MoonbowQuitDelegate *delegate = [[MoonbowQuitDelegate alloc] init];
+    objc_setAssociatedObject(NSApp, @selector(applicationShouldTerminate:),
+                             delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSApp.delegate = delegate;
+    [delegate release];
+  }
   CALayer *root = view.layer;
   if (root == nil) {
     return;
@@ -106,14 +135,7 @@ moonbit_bytes_t gpui_mbt_clipboard_png(void) {
   }
 }
 
-// 剪贴板里的文件路径（访达里复制的文件、文件夹）：UTF-8，每条路径后跟一个
-// NUL。没有文件时返回长度为 0 的 Bytes。
-moonbit_bytes_t gpui_mbt_clipboard_files(void) {
-  @autoreleasepool {
-    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-    NSArray *urls = [pasteboard
-        readObjectsForClasses:@[ [NSURL class] ]
-                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+static moonbit_bytes_t file_paths(NSArray<NSURL *> *urls) {
     NSMutableData *out = [NSMutableData data];
     for (NSURL *url in urls) {
       // 访达有时给文件引用（file:///.file/id=…），换成真正的路径
@@ -125,6 +147,42 @@ moonbit_bytes_t gpui_mbt_clipboard_files(void) {
       [out appendBytes:utf8 length:strlen(utf8) + 1];
     }
     return gpui_mbt_bytes_from(out.bytes, out.length);
+}
+
+// 使用应用自己的模态窗口，让菜单和键盘事件由 AppKit 路由到文件面板。
+moonbit_bytes_t gpui_mbt_macos_pick_files(moonbit_bytes_t title, moonbit_bytes_t name,
+                                         int32_t save, int32_t multiple) {
+  @autoreleasepool {
+    NSSavePanel *panel;
+    if (save) {
+      panel = [NSSavePanel savePanel];
+      NSString *path = [NSString stringWithUTF8String:(const char *)name];
+      if (path.length) panel.nameFieldStringValue = path.lastPathComponent;
+      if (path.isAbsolutePath) {
+        panel.directoryURL = [NSURL fileURLWithPath:path.stringByDeletingLastPathComponent isDirectory:YES];
+      }
+    } else {
+      NSOpenPanel *open = [NSOpenPanel openPanel];
+      open.allowsMultipleSelection = multiple != 0;
+      panel = open;
+    }
+    if (title[0]) panel.title = [NSString stringWithUTF8String:(const char *)title];
+    NSModalResponse response = [panel runModal];
+    if (response == NSModalResponseCancel) return moonbit_empty_int8_array;
+    if (response != NSModalResponseOK) return gpui_mbt_bytes_from("", 1);
+    return file_paths(save ? @[panel.URL] : ((NSOpenPanel *)panel).URLs);
+  }
+}
+
+// 剪贴板里的文件路径（访达里复制的文件、文件夹）：UTF-8，每条路径后跟一个
+// NUL。没有文件时返回长度为 0 的 Bytes。
+moonbit_bytes_t gpui_mbt_clipboard_files(void) {
+  @autoreleasepool {
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    NSArray *urls = [pasteboard
+        readObjectsForClasses:@[ [NSURL class] ]
+                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    return file_paths(urls);
   }
 }
 
@@ -196,3 +254,4 @@ void gpui_mbt_attention(int32_t critical) {
   [[NSApplication sharedApplication]
       requestUserAttention:critical != 0 ? NSCriticalRequest : NSInformationalRequest];
 }
+#endif

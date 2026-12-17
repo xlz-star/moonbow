@@ -775,6 +775,12 @@ pub fn[D] DataTable::xsmall(Self[D]) -> Self[D]
 pub impl[D : TableDelegate] @ui.IntoElement for DataTable[D]
 pub impl[D : TableDelegate] @ui.RenderOnce for DataTable[D]
 
+pub struct DatePicker {
+  // private fields
+}
+pub fn DatePicker::new(String, Int32, (Int32, @ui.Window, @ui.App) -> Unit, week_start? : Int32) -> Self
+pub fn DatePicker::render(Self, Float, Float, selected? : Int32, today? : Int32, adjacent? : Bool, outline_today? : Bool, weekday? : (Int32) -> String, decorate? : (Int32, @ui.Div) -> Unit, foreground? : @scene.Rgba, muted? : @scene.Rgba, accent? : @scene.Rgba, hover? : @scene.Rgba) -> @ui.Div
+
 pub struct Dialog {
   // private fields
 }
@@ -1204,6 +1210,12 @@ pub(all) struct MotionTokens {
 }
 pub fn MotionTokens::new() -> Self
 
+pub struct NumberInput {
+  // private fields
+}
+pub fn NumberInput::new(String, @ui.Entity[@ui.TextInput], (Int32, @ui.Window, @ui.App) -> Unit, step? : Int32) -> Self
+pub fn NumberInput::render(Self, @ui.Window, size? : Float, separator? : @scene.Rgba) -> @ui.Div
+
 pub(all) struct OwnedMenu {
   name : String
   items : Array[OwnedMenuItem]
@@ -1395,6 +1407,14 @@ pub fn RadioGroup::selected_index(Self, Int32?) -> Self
 pub fn RadioGroup::vertical(String) -> Self
 pub impl @ui.IntoElement for RadioGroup
 pub impl @ui.RenderOnce for RadioGroup
+
+pub struct Resizable {
+  // private fields
+}
+pub fn Resizable::cancel(Self) -> Unit
+pub fn Resizable::new(ratio? : Float) -> Self
+pub fn Resizable::ratio(Self) -> Float
+pub fn Resizable::split(Self, @ui.Div, Float, vertical? : Bool, origin? : Float, thickness? : Float, minimum? : Float, line? : @scene.Rgba, active? : @scene.Rgba, hover? : @scene.Rgba) -> (Float, Float, @ui.Div)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RichText {
@@ -1668,6 +1688,14 @@ pub(all) enum SeparatorStyle {
   Solid
   Dashed
 }
+
+pub struct Sheet {
+  progress : Float
+  visible : Bool
+  // private fields
+}
+pub fn Sheet::new(@ui.Window, String, Bool, duration? : Double) -> Self
+pub fn Sheet::render(Self, @ui.Div, (@ui.Window, @ui.App) -> Unit, backdrop? : @ui.Div, inset? : Float, distance? : Float) -> @ui.Div
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Size {
@@ -1983,6 +2011,8 @@ pub struct TableState[D] {
   // private fields
 }
 pub fn[D] TableState::bounds(Self[D]) -> @scene.Bounds
+pub fn[D : TableDelegate] TableState::cell_at(Self[D], @ui.Point, @ui.App) -> (Int32, Int32)?
+pub fn[D : TableDelegate] TableState::cell_bounds(Self[D], Int32, Int32, @ui.App) -> @scene.Bounds?
 pub fn[D] TableState::cell_selectable(Self[D], Bool) -> Self[D]
 pub fn[D] TableState::clear_selection(Self[D], @ui.Context[Self[D]]) -> Unit
 pub fn[D] TableState::col_fixed(Self[D], Bool) -> Self[D]

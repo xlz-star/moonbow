@@ -1,0 +1,67 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/kit/editor"
+
+import {
+  "xlz-star/editing",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) struct CodeStyle {
+  language : String
+  size : Float
+  family : String
+  numbers : Bool
+  wrap : Bool
+  tab : Int32
+  dark : Bool
+  foreground : @scene.Rgba
+  muted : @scene.Rgba
+  accent : @scene.Rgba
+}
+
+pub struct Editor {
+  focus : @ui.FocusHandle
+  scroll : @ui.ScrollHandle
+  // private fields
+}
+pub fn Editor::activate(Self, @ui.Window) -> Unit
+pub fn Editor::document(Self) -> @editing.Document
+pub fn Editor::element(Self, Style, hits? : Array[(Int32, Int32)], on_change? : () -> Unit) -> @ui.Div
+pub fn Editor::find(Self, String, sensitive? : Bool) -> Unit
+pub fn Editor::focused(Self, @ui.Window) -> Bool
+pub fn Editor::line_top(Self, Int32) -> Float
+pub fn Editor::match_count(Self) -> (Int32, Int32)
+pub fn Editor::new(@ui.App, text? : String, placeholder? : String) -> Self
+pub fn Editor::next(Self, backwards? : Bool) -> Unit
+pub fn Editor::redo(Self) -> Unit
+pub fn Editor::replace(Self, String) -> Unit
+pub fn Editor::replace_match(Self, String, all? : Bool) -> Unit
+pub fn Editor::reveal_cursor(Self, @ui.Window) -> Unit
+pub fn Editor::selected_text(Self) -> String
+pub fn Editor::selection(Self) -> (Int32, Int32)
+pub fn Editor::text(Self) -> String
+pub fn Editor::undo(Self) -> Unit
+pub fn Editor::view(Self, @ui.Window, Float, Float, CodeStyle, placeholder? : String) -> @ui.Div
+
+pub(all) struct Style {
+  font : String
+  size : Float
+  wrap : Bool
+  numbers : Bool
+  ink : @scene.Rgba
+  muted : @scene.Rgba
+  accent : @scene.Rgba
+  highlight : @scene.Rgba
+  selection : @scene.Rgba
+}
+
+// Type aliases
+
+// Traits

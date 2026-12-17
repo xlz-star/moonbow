@@ -280,7 +280,7 @@
 
 ### MVP 之后：平台输入（剪贴板图片和文件、拖放、通知）✅
 
-- [x] 剪贴板图片和文件：`App::read_clipboard_image`（统一成 PNG 字节：已是 PNG 的原样返回，TIFF、JPEG 等按剪贴板声明的顺序转成 PNG）、`App::read_clipboard_files`（访达里复制的文件路径）；平台层在 `macos_native.m` 里用 NSPasteboard 读（`moonbit-community/clipboard` 只有文字），经 `App::set_clipboard_media` 注入，测试里可以换成假的
+- [x] 剪贴板图片和文件：`App::read_clipboard_image`（统一成 PNG 字节：已是 PNG 的原样返回，TIFF、JPEG 等按剪贴板声明的顺序转成 PNG）、`App::read_clipboard_files`（访达里复制的文件路径）；平台层在 `macos_native.c` 里用 NSPasteboard 读（`moonbit-community/clipboard` 只有文字），经 `App::set_clipboard_media` 注入，测试里可以换成假的
 - [x] 拖放文件：窗口库已有 `DragEntered` / `DragMoved` / `DragDropped` / `DragLeft`（`draggingUpdated` 带位置，不用补窗口库）；`Window::dispatch_file_drop(FileDropEvent)` 分发，位置同时更新 `mouse_position` 和悬停；`Div::on_drop` 只交给鼠标下最内层登记了回调的元素；`Div::drag_over` 是拖文件经过时的样式，拖文件期间 `hover` 不生效；`Window::dragged_files` 给“松开以添加”之类的提示用；缓存视图重放放下回调
 - [x] 窗口前台状态：`Window::is_active` / `set_active` / `observe_active`，平台层按 `Focused` 事件更新，创建时取 `has_focus`
 - [x] 系统通知、Dock 角标和跳动：`@platform.notify` / `set_dock_badge` / `request_user_attention`，经 `App::set_desktop` 注入后可用 `App::show_notification` / `set_dock_badge` / `request_attention` 调用，测试里默认什么也不做
@@ -600,6 +600,7 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 - [x] Windows 使用 SDL3 的 Win32 窗口和 D3D11，Linux 使用 SDL3 的 X11 或 Wayland 窗口和 wgpu。应用仍通过 `@platform.run` 启动，安装依赖见 [README](../README.md#环境要求)。
 - [x] 支持系统字体、中文回退、文字预编辑、鼠标和键盘、文件拖放、剪贴板、窗口缩放、后台任务和子进程。Windows 和 Linux 的常用编辑操作使用 Ctrl。
 - [x] Agent Chat 支持 Windows 盘符、文件链接、批处理启动命令和系统文件选择器。只有 macOS 在项目路径比较中使用 `/private` 目录别名。
+- [x] 桌面多窗口共用一个事件循环，支持关闭拦截、退出前逐窗口确认和系统文件选择器。macOS 已在真实窗口中验证，Windows 和 Linux 待实机验证。
 
 ## 其余待做
 
@@ -607,17 +608,17 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 
 - Agent 聊天的 P0、P1（见上）
 - 真实窗口里没测到的：拼音输入法组字（要切换系统输入法、把窗口拿到前台）；审批卡只用离屏驱动在真实 Claude Code 上验过，没有在真实窗口里点；Codex 的审批请求没碰到（模型网关不通），OpenCode 这次也没发权限请求
-- 组件库还没有移植的（gpui-kit 有）：Sheet、Sidebar、Notification、Dock、Resizable、Tree、Form、完整的 Input（代码编辑、搜索、多种输入类型）、日期和时间选择、Command、Pagination、Breadcrumb、Avatar、Stepper、Carousel、Chart、Color Picker、Description List、Hover Card、Rating、Setting、Title Bar、Toolbar、Status Bar 等
+- 组件库还没有移植的（gpui-kit 有）：Sidebar、Notification、Dock、Tree、Form、完整的 Input（搜索、多种输入类型）、时间选择、Command、Pagination、Breadcrumb、Avatar、Stepper、Carousel、Chart、Color Picker、Description List、Hover Card、Rating、Setting、Title Bar、Toolbar、Status Bar 等
 - 框架里 GPUI 有、这里还没有的：多键序列的按键绑定（如 `cmd-k cmd-s`）、绑定来源优先级和 `Unbind`；无障碍树
 
-暂不做多窗口、菜单、托盘、无障碍（AccessKit 平台适配）、Web 后端和完整的代码编辑器。
+暂不做菜单、托盘、无障碍（AccessKit 平台适配）、Web 后端，以及编辑器的补全、折叠和多光标。
 
 ## 风险
 
 - Windows 的 D3D11 和 Linux 的 wgpu 窗口后端仍需覆盖更多显卡驱动、混合 DPI 显示器和系统输入法组合。
 - 纯 MoonBit 塑形约 5 µs/字形（1 万字形 50 ms），靠两级缓存兜住；超长文档（编辑器）需要按可见区域增量排版。
   每帧重建 element 树约 0.23 ms（约 200 个元素，release，布局没变时，连续重画），按 120 帧/秒的节奏约 1.8 ms；整树重新布局约 1.1 ms
-- 后台任务只能用 C 写；要在后台跑 MoonBit 代码（例如纯 MoonBit 的解析器），得等 MoonBit 官方的多线程方案
+- 线程池里的后台任务只能用 C 写；桌面端要在后台跑 MoonBit 代码，用 `@worker.spawn` 放进独立进程。进程内多线程得等 MoonBit 官方方案
 - 从访达打开时 `PATH` 取自登录 shell（`$SHELL -ilc`，5 秒超时）：shell 启动脚本很慢、要交互或者出错时取不到，保持系统默认的 `PATH`，找不到装在 `~/.bun/bin` 之类目录里的 agent
 - 快照把文件内容写进仓库的对象库（`git add`），没有 ref 指着，`git gc` 过期后清掉（默认两周）：之后恢复的线程里那些轮次只能改用 agent 报的改动。开在 worktree 里的线程删除时可以一起删 worktree 和分支；不这样删的话，worktree 要自己 `git worktree remove`
 - 回放时用户消息按 `messageId` 分轮；不带 `messageId` 的 agent 回放里，连续两条没有回复的用户消息会并成一轮

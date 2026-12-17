@@ -1,0 +1,20 @@
+///|
+test "退出被拒绝时保留其他窗口，关闭只释放本窗口一次" {
+  let app = @ui.App::new()
+  let first = @ui.Window::new(app)
+  let second = @ui.Window::new(app)
+  let calls = Ref(0)
+  first.on_closed(() => calls.val += 1)
+  second.on_close_requested(() => !app.is_quit_request())
+  assert_false(app.request_quit())
+  assert_false(first.is_closing())
+  assert_true(second.take_activation_request())
+  assert_true(first.request_close())
+  first.dispose()
+  first.dispose()
+  assert_eq(calls.val, 1)
+  assert_true(app.active_window() is Some(w) && physical_equal(w, second))
+  assert_true(second.request_close())
+  second.dispose()
+  assert_true(app.active_window() is None)
+}

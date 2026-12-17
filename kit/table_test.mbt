@@ -2207,3 +2207,32 @@ test "Shift + 滚轮：竖向滚动拨成横向，到头也拦住、不带着纵
   wheel(narrow, -300.0)
   assert_eq(narrow.table().scroll_offset(), (0.0, 300.0))
 }
+
+///|
+test "固定列和冻结行在卷动后仍然命中，空白处不映射到单元格" {
+  let columns = table_columns(8)
+  columns[0] = columns[0].fixed_left()
+  columns[7] = columns[7].fixed_right()
+  let rig = table_rig(
+    TableTestDelegate::new(100, columns),
+    setup=s => s.frozen_rows(1),
+    configure=t => t.bordered(false),
+  )
+  rig.settle()
+  rig.state.update(rig.app, (table, cx) => {
+    table.scroll_to_col(6, rig.window, cx)
+    table.scroll_to_row(64, rig.window, cx)
+  })
+  rig.settle()
+  let state = rig.state.read(rig.app)
+  for (r, c) in [(0, 0), (0, 7), (64, 6), (64, 0), (64, 7)] {
+    let box = state.cell_bounds(r, c, rig.app).unwrap()
+    assert_eq(
+      state.cell_at({ x: box.x + 5.0, y: box.y + 5.0, }, rig.app),
+      Some((r, c)),
+    )
+  }
+  assert_true(state.cell_at({ x: 120.0, y: 1.0, }, rig.app) is None)
+  assert_true(state.cell_at({ x: 120.0, y: 215.0, }, rig.app) is None)
+  assert_true(state.cell_bounds(100, 1, rig.app) is None)
+}

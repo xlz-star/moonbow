@@ -20,6 +20,8 @@ pub fn bounds_from_anchor(Anchor, Float, Float, Float, Float) -> @scene.Bounds
 
 pub fn[V : Render] cached_view(Entity[V], Style) -> AnyElement
 
+pub fn[T] can_leave_documents(Array[T], (T) -> Bool, (Int32, T) -> SaveDecision, save? : (T) -> Bool) -> Bool
+
 pub fn canvas((@scene.Bounds, Window) -> Unit) -> Canvas
 
 pub fn[C : RenderOnce] component(C) -> AnyElement
@@ -222,15 +224,19 @@ pub fn App::after(Self, Double, (Self) -> Unit) -> Timer
 pub fn App::bind_keys(Self, Array[KeyBinding]) -> Unit
 pub fn App::binding_for_action_in_context(Self, Action, String?) -> KeyBinding?
 pub fn App::bindings_for_action(Self, Action) -> Array[KeyBinding]
+pub fn App::choose_files(Self, FileDialog, title? : String) -> FileSelection
 pub fn[E] App::emit(Self, EventEmitter[E], E) -> Unit
 pub fn App::focus_handle(Self) -> FocusHandle
 pub fn App::has_active_drag(Self) -> Bool
+pub fn App::is_quit_request(Self) -> Bool
 pub fn App::listen(Self, @background.Stream, (Bytes, Self) -> Unit, on_finished? : (Int32, Self) -> Unit) -> Unit
 pub fn App::new() -> Self
 pub fn[T] App::new_entity(Self, (Context[T]) -> T) -> Entity[T]
 pub fn App::next_timer_at(Self) -> Double?
+pub fn App::next_window_request(Self) -> WindowRequest?
 pub fn App::now(Self) -> Double
 pub fn[T] App::observe(Self, Entity[T], (Entity[T], Self) -> Unit) -> Subscription
+pub fn App::open_window(Self, (Window, Self) -> Unit, title? : String, width? : Float, height? : Float, minimum? : (Float, Float), background? : @scene.Rgba, on_error? : (String) -> Unit) -> Unit
 pub fn App::poll_background(Self) -> Int32
 pub fn App::read_clipboard(Self) -> String?
 pub fn App::read_clipboard_files(Self) -> Array[String]
@@ -239,12 +245,14 @@ pub fn App::reduce_motion(Self) -> Bool
 pub fn App::refresh_windows(Self) -> Unit
 pub fn[T] App::release(Self, Entity[T]) -> Unit
 pub fn App::request_attention(Self, critical? : Bool) -> Unit
+pub fn App::request_quit(Self) -> Bool
 pub fn App::set_active_drag_cursor_style(Self, CursorStyle, Window) -> Bool
 pub fn App::set_clipboard(Self, () -> String?, (String) -> Unit) -> Unit
 pub fn App::set_clipboard_media(Self, image? : () -> Bytes?, files? : () -> Array[String]) -> Unit
 pub fn App::set_clock(Self, () -> Double) -> Unit
 pub fn App::set_desktop(Self, notify? : (String, String) -> Unit, badge? : (String) -> Unit, attention? : (Bool) -> Unit) -> Unit
 pub fn App::set_dock_badge(Self, String) -> Unit
+pub fn App::set_file_picker(Self, (FileDialog, String) -> FileSelection) -> Unit
 pub fn App::set_reduce_motion(Self, Bool) -> Unit
 pub fn App::set_system_layout_direction(Self, LayoutDirection) -> Unit
 pub fn App::set_system_reduce_motion(Self, Bool) -> Unit
@@ -590,12 +598,24 @@ pub(all) struct ExternalPaths {
   paths : Array[String]
 }
 
+pub(all) enum FileDialog {
+  OpenFile
+  OpenFiles
+  SaveFile(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum FileDropEvent {
   Entered(paths~ : Array[String], position~ : Point)
   Pending(position~ : Point)
   Submit(paths~ : Array[String], position~ : Point)
   Exited
+}
+
+pub(all) enum FileSelection {
+  Selected(Array[String])
+  Cancelled
+  Unavailable
 }
 
 #derive(Eq, @debug.Debug)
@@ -1076,6 +1096,12 @@ pub(all) enum ReturnKey {
   Newline
 }
 
+pub(all) enum SaveDecision {
+  Save
+  Discard
+  Cancel
+}
+
 type ScrollHandle
 pub fn ScrollHandle::is_dragging(Self) -> Bool
 pub fn ScrollHandle::is_dragging_x(Self) -> Bool
@@ -1388,6 +1414,7 @@ pub fn Window::atlas(Self) -> @scene.Atlas
 pub fn Window::binding_for_action(Self, Action) -> KeyBinding?
 pub fn Window::binding_for_action_in(Self, Action, FocusHandle) -> KeyBinding?
 pub fn Window::blur(Self) -> Unit
+pub fn Window::can_close(Self) -> Bool
 pub fn Window::click_count(Self) -> Int32
 pub fn Window::content_mask(Self) -> @scene.ContentMask
 pub fn Window::current_view(Self) -> Int32
@@ -1402,6 +1429,7 @@ pub fn Window::dispatch_ime_selection(Self, (Int32, Int32)) -> Unit
 pub fn Window::dispatch_key_down(Self, KeyDownEvent) -> Bool
 pub fn Window::dispatch_mouse_event(Self, MouseEvent) -> Unit
 pub fn Window::dispatch_touch_scroll(Self, ScrollWheelEvent, momentum? : Bool) -> Bool
+pub fn Window::dispose(Self) -> Unit
 pub fn Window::draw(Self, AnyElement, Float, Float, Float) -> Unit
 pub fn Window::focus(Self, Int32) -> Unit
 pub fn Window::focus_lost_restore_target(Self) -> FocusHandle?
@@ -1417,6 +1445,7 @@ pub fn Window::ime_cursor_bounds(Self) -> @scene.Bounds?
 pub fn Window::inherited_text_color(Self, @scene.Rgba) -> @scene.Rgba
 pub fn Window::insert_hitbox(Self, @scene.Bounds, occlude? : Bool, cursor? : CursorStyle) -> HitboxId
 pub fn Window::is_active(Self) -> Bool
+pub fn Window::is_closing(Self) -> Bool
 pub fn Window::is_dirty(Self) -> Bool
 pub fn Window::is_focus_rendered(Self, Int32) -> Bool
 pub fn Window::is_group_active(Self, String) -> Bool
@@ -1432,6 +1461,8 @@ pub fn Window::next_frame_at(Self) -> Double?
 pub fn Window::observe_active(Self, (Bool, Self, App) -> Unit) -> Subscription
 pub fn Window::observe_appearance(Self, (WindowAppearance, Self, App) -> Unit) -> Subscription
 pub fn Window::on_blur(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
+pub fn Window::on_close_requested(Self, () -> Bool) -> Unit
+pub fn Window::on_closed(Self, () -> Unit) -> Unit
 pub fn Window::on_content_scroll(Self, ScrollHandle, HitboxId, DispatchPhase, (ScrollWheelEvent, Bool, Self, App) -> Unit, id? : String) -> Unit
 pub fn Window::on_focus(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_focus_in(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
@@ -1454,6 +1485,7 @@ pub fn Window::refresh(Self) -> Unit
 pub fn Window::release_image(Self, ImageSource) -> Unit
 pub fn Window::render_root(Self, Float, Float, Float) -> Bool
 pub fn Window::request_animation_frame(Self) -> Unit
+pub fn Window::request_close(Self) -> Bool
 pub fn Window::request_frame_at(Self, Double) -> Unit
 pub fn Window::request_layout(Self, Style, Array[LayoutId]) -> LayoutId
 pub fn Window::request_measured_layout(Self, Style, (Float?, Float?, AvailableSpace, AvailableSpace) -> (Float, Float), key? : String) -> LayoutId
@@ -1467,9 +1499,12 @@ pub fn Window::set_layout_rounding(Self, Bool) -> Unit
 pub fn Window::set_modifiers(Self, Modifiers) -> Unit
 pub fn[V : Render] Window::set_root(Self, Entity[V]) -> Unit
 pub fn Window::set_text_baseline_rounding(Self, Bool) -> Unit
+pub fn Window::set_title(Self, String, edited? : Bool) -> Unit
 pub fn[T : Animatable] Window::spring(Self, String, T, Spring) -> T
 pub fn Window::stop_propagation(Self) -> Unit
+pub fn Window::take_activation_request(Self) -> Bool
 pub fn Window::take_ime_reset(Self) -> Bool
+pub fn Window::take_title(Self) -> (String, Bool)?
 pub fn Window::text_style(Self) -> ResolvedText
 pub fn Window::text_system(Self) -> @text.TextSystem
 pub fn Window::to_local(Self, Point) -> Point
@@ -1490,6 +1525,16 @@ pub fn Window::with_transform(Self, @scene.Transform, () -> Unit) -> Unit
 pub(all) enum WindowAppearance {
   Light
   Dark
+}
+
+pub struct WindowRequest {
+  title : String
+  width : Float
+  height : Float
+  minimum : (Float, Float)?
+  background : @scene.Rgba
+  init : (Window, App) -> Unit
+  on_error : (String) -> Unit
 }
 
 // Type aliases

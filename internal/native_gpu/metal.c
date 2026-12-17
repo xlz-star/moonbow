@@ -96,29 +96,7 @@ Renderer *gpui_native_new(uint64_t handle) {
     if (!r) return NULL;
     r->device = MTLCreateSystemDefaultDevice();
     r->queue = [r->device newCommandQueueWithMaxCommandBufferCount:kFrames];
-    NSError *error = nil;
-    MTLCompileOptions *options = [[MTLCompileOptions alloc] init];
-    // 与 wgpu-hal 的语言版本及顶点位置精度设置一致，避免边缘像素的舍入差异。
-#if TARGET_OS_IPHONE
-    if (@available(iOS 18.0, *)) options.languageVersion = MTLLanguageVersion3_2;
-    else if (@available(iOS 17.0, *)) options.languageVersion = MTLLanguageVersion3_1;
-    else if (@available(iOS 16.0, *)) options.languageVersion = MTLLanguageVersion3_0;
-    else if (@available(iOS 15.0, *)) options.languageVersion = MTLLanguageVersion2_4;
-    else if (@available(iOS 14.0, *)) options.languageVersion = MTLLanguageVersion2_3;
-    if (@available(iOS 13.0, *)) options.preserveInvariance = YES;
-#else
-    if (@available(macOS 15.0, *)) options.languageVersion = MTLLanguageVersion3_2;
-    else if (@available(macOS 14.0, *)) options.languageVersion = MTLLanguageVersion3_1;
-    else if (@available(macOS 13.0, *)) options.languageVersion = MTLLanguageVersion3_0;
-    else if (@available(macOS 12.0, *)) options.languageVersion = MTLLanguageVersion2_4;
-    else if (@available(macOS 11.0, *)) options.languageVersion = MTLLanguageVersion2_3;
-    if (@available(macOS 11.0, *)) options.preserveInvariance = YES;
-#endif
-    r->library = [r->device newLibraryWithSource:[NSString stringWithUTF8String:gpui_msl]
-                                       options:options error:&error];
-    [options release];
-    if (!r->queue || !r->library) {
-      if (error) NSLog(@"Moonbow Metal: %@", error);
+    if (!r->queue) {
       gpui_native_release(r);
       return NULL;
     }
@@ -168,8 +146,37 @@ int32_t gpui_native_resize(Renderer *r, uint32_t width, uint32_t height) {
   }
 }
 
+// 仅清屏的窗口不需要着色器。首批图元到来时再编译。
+static BOOL ensure_library(Renderer *r) {
+    if (r->library) return YES;
+    NSError *error = nil;
+    MTLCompileOptions *options = [[MTLCompileOptions alloc] init];
+    // 与 wgpu-hal 的语言版本及顶点位置精度设置一致，避免边缘像素的舍入差异。
+#if TARGET_OS_IPHONE
+    if (@available(iOS 18.0, *)) options.languageVersion = MTLLanguageVersion3_2;
+    else if (@available(iOS 17.0, *)) options.languageVersion = MTLLanguageVersion3_1;
+    else if (@available(iOS 16.0, *)) options.languageVersion = MTLLanguageVersion3_0;
+    else if (@available(iOS 15.0, *)) options.languageVersion = MTLLanguageVersion2_4;
+    else if (@available(iOS 14.0, *)) options.languageVersion = MTLLanguageVersion2_3;
+    if (@available(iOS 13.0, *)) options.preserveInvariance = YES;
+#else
+    if (@available(macOS 15.0, *)) options.languageVersion = MTLLanguageVersion3_2;
+    else if (@available(macOS 14.0, *)) options.languageVersion = MTLLanguageVersion3_1;
+    else if (@available(macOS 13.0, *)) options.languageVersion = MTLLanguageVersion3_0;
+    else if (@available(macOS 12.0, *)) options.languageVersion = MTLLanguageVersion2_4;
+    else if (@available(macOS 11.0, *)) options.languageVersion = MTLLanguageVersion2_3;
+    if (@available(macOS 11.0, *)) options.preserveInvariance = YES;
+#endif
+    r->library = [r->device newLibraryWithSource:[NSString stringWithUTF8String:gpui_msl]
+                                       options:options error:&error];
+    [options release];
+    if (!r->library) NSLog(@"Moonbow Metal: %@", error);
+    return r->library != nil;
+}
+
 static id<MTLRenderPipelineState> pipeline(Renderer *r, int index) {
   @autoreleasepool {
+    if (!ensure_library(r)) return nil;
     MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor alloc] init];
     id<MTLFunction> vertex = [r->library newFunctionWithName:[@"vs_" stringByAppendingString:names[index]]];
     id<MTLFunction> fragment = [r->library newFunctionWithName:[@"fs_" stringByAppendingString:names[index]]];
@@ -296,6 +303,13 @@ static void bind_frame(Renderer *r, NSUInteger width, NSUInteger height) {
 
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
                           int32_t bw, int32_t bh, int32_t layers) {
+  // 已提交的命令缓冲保留正在使用的纹理。面板收起后不再持有整窗大小的临时图层。
+  for (int i = 0; i < r->capacity; i++) {
+    if ((i < 3 && !bw) || i >= 3 + layers) {
+      [r->attachments[i] release];
+      r->attachments[i] = nil;
+    }
+  }
   r->pool = [[NSAutoreleasePool alloc] init];
   r->drawable = [r->layer nextDrawable];
   id<MTLTexture> target = r->layer ? r->drawable.texture : r->offscreen;

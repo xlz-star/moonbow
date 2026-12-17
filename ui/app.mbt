@@ -39,6 +39,9 @@ struct App {
   mut update_depth : Int32
   mut flushing : Bool
   windows : Array[Window]
+  mut file_picker : ((FileDialog, String) -> FileSelection)?
+  window_requests : Array[WindowRequest]
+  mut checking_quit : Bool
   bindings : Array[KeyBinding]
   /// 剪贴板读写；默认只在进程内保存，平台层换成系统剪贴板
   mut clipboard : (() -> String?, (String) -> Unit)
@@ -93,6 +96,9 @@ pub fn App::new() -> App {
     update_depth: 0,
     flushing: false,
     windows: [],
+    file_picker: None,
+    window_requests: [],
+    checking_quit: false,
     bindings: [],
     clipboard: (() => memory.val, text => memory.val = Some(text)),
     clipboard_image: () => None,
@@ -382,9 +388,11 @@ pub fn[T] App::new_entity(self : App, build : (Context[T]) -> T) -> Entity[T] {
     id: self.next_id(),
     slot: { value: None, leased: true, released: false, },
   }
-  let value = self.update(() => build({ app: self, entity, }))
-  entity.slot.value = Some(value)
-  entity.slot.leased = false
+  // 构造期间子实体发出的通知可能回调到当前实体，必须先完成初始化再投递。
+  self.update(() => {
+    entity.slot.value = Some(build({ app: self, entity, }))
+    entity.slot.leased = false
+  })
   entity
 }
 

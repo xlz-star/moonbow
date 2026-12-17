@@ -20,12 +20,23 @@ fn loaded_system_text() -> TextSystem raise {
 }
 
 ///|
-test "加载系统字体：UI 字体、等宽字体和中文字体都在" {
+test "系统字体可用于界面、等宽文本及中文" {
   let text = TextSystem::new()
   let loaded = text.load_system_fonts()
   match current_os {
-    // SF、SF Mono 和苹方（或备用中文字体）
-    Apple => assert_eq(loaded, 3)
+    Apple => {
+      assert_true(loaded > 0)
+      let before = text.font_count()
+      text.layout("Hello", TextStyle::new()) |> ignore
+      assert_eq(text.font_count(), before)
+      let mono = TextStyle::new(family=monospace)
+      let narrow = text.layout("iiii", mono).width()
+      let wide = text.layout("WWWW", mono).width()
+      assert_true(narrow > 0 && (wide - narrow).abs() < 0.01)
+      text.layout("中文", TextStyle::new()) |> ignore
+      assert_true(text.has_glyph(han_probe))
+      assert_eq(text.load_system_fonts(), 0)
+    }
     // Segoe UI、Consolas、微软雅黑，各自的粗体，再加符号字体
     Win32 => assert_true(loaded >= 3)
     // 装了哪些字体取决于系统，至少有 fontconfig 的默认无衬线字体
@@ -191,8 +202,8 @@ test "emoji 字体：“✓”“★”“⚠”有现成字形时不加载" {
   let base = text.font_count()
   text.layout("✓ 读代码\n★ 改代码 ⚠ 注意", TextStyle::new())
   |> ignore
-  if current_os is Android || current_os is Ohos {
-    // 移动端可以按需补入单色符号字体，检查是否误载了 emoji 字体。
+  if current_os is Android || current_os is Ohos || current_os is Apple {
+    // 可按需补入中文或单色符号字体，检查是否误载了表情字体。
     assert_true(text.font_system.fonts().iter().all(font => font.not_emoji()))
   } else {
     assert_eq(text.font_count(), base)

@@ -440,6 +440,8 @@ struct TextSystem {
   /// 还没加载的回退字体，文本里第一次出现它覆盖的字符时才加载（见
   /// `load_system_fonts`）
   pending_fonts : Array[PendingFont]
+  mut pending_mac_mono : Bool
+  mut pending_mac_cjk : Bool
   /// 默认字体的 `trak` 字距表，见 `tracking.mbt`
   mut tracking : Tracking?
   /// 相邻普通文本常用同一组字体属性和字距。富文本的段号只在该段内有效。
@@ -471,6 +473,8 @@ pub fn TextSystem::new() -> TextSystem {
     layouts: FrameCache::new(),
     usage: [],
     pending_fonts: [],
+    pending_mac_mono: false,
+    pending_mac_cjk: false,
     tracking: None,
     last_attrs: None,
     pending_italic: [],
@@ -719,6 +723,24 @@ fn TextSystem::shape(
   style : TextStyle,
   runs : Array[TextRun],
 ) -> @cosmic.Buffer {
+  if self.pending_mac_mono &&
+    (
+      style.family == monospace ||
+      style.family == ".SF NS Mono" ||
+      runs
+      .iter()
+      .any(r => r.style.family == monospace || r.style.family == ".SF NS Mono")
+    ) {
+    self.pending_mac_mono = false
+    self.load_font_file(mac_mono_font) |> ignore
+  }
+  if self.pending_mac_cjk &&
+    (
+      style.family.has_prefix("PingFang") ||
+      runs.iter().any(r => r.style.family.has_prefix("PingFang"))
+    ) {
+    self.load_mac_cjk()
+  }
   self.load_pending_fonts(text)
   if !self.pending_italic.is_empty() &&
     (style.italic || runs.iter().any(run => run.style.italic)) {
@@ -766,7 +788,9 @@ fn TextSystem::shape(
 /// 都没有这个字形（`force` 的字体不看这一条）；U+FE0F 要求前一个字符按 emoji
 /// 显示，见到它就加载 emoji 字体。其他按需查询的字体见 `load_fallback_fonts`。
 fn TextSystem::load_pending_fonts(self : TextSystem, text : String) -> Unit {
-  if self.pending_fonts.is_empty() && self.fallback_probed is None {
+  if !self.pending_mac_cjk &&
+    self.pending_fonts.is_empty() &&
+    self.fallback_probed is None {
     return
   }
   // 系统延迟加载的字体均不覆盖 ASCII，避免按候选字体反复遍历普通标签。
@@ -776,6 +800,20 @@ fn TextSystem::load_pending_fonts(self : TextSystem, text : String) -> Unit {
   }
   if start == text.length() {
     return
+  }
+  // 在彩色表情字体之前查找苹方，以保留普通符号的单色字形。
+  if self.pending_mac_cjk &&
+    text[start:]
+    .iter()
+    .any(c => {
+      let code = c.to_int()
+      needs_fallback_font(code) &&
+      !is_color_emoji(code) &&
+      !is_hebrew(code) &&
+      !is_arabic(code) &&
+      !self.has_glyph(code)
+    }) {
+    self.load_mac_cjk()
   }
   let mut i = 0
   while i < self.pending_fonts.length() {

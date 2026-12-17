@@ -134,6 +134,7 @@ pub fn[T] Window::set_keyed_state(
   id : String,
   value : T,
 ) -> Unit {
+  self.prune_keyed_state(store)
   let key = self.keyed_state_key(store, id)
   self.set_element_state(key, ExternalSlot)
   store.values.set(key, value)
@@ -154,8 +155,23 @@ fn[T] Window::prune_keyed_state(self : Window, store : KeyedState[T]) -> Unit {
   if store.pruned.get(self.id) == Some(self.frame_count) {
     return
   }
-  store.pruned.set(self.id, self.frame_count)
   let prefix = "w\{self.id}:"
+  if !store.pruned.contains(self.id) {
+    let id = self.id
+    self.on_closed(() => {
+      store.pruned.remove(id)
+      let keys = []
+      for key, _ in store.values {
+        if key.has_prefix(prefix) {
+          keys.push(key)
+        }
+      }
+      for key in keys {
+        store.values.remove(key)
+      }
+    })
+  }
+  store.pruned.set(self.id, self.frame_count)
   let dead = []
   for key, _ in store.values {
     if key.has_prefix(prefix) &&

@@ -158,6 +158,12 @@ struct Window {
   mut appearance : WindowAppearance
   /// 外观变化的观察者（订阅编号, 回调）
   appearance_observers : Array[(Int32, (WindowAppearance, Window, App) -> Unit)]
+  mut close_guard : (() -> Bool)?
+  mut closing : Bool
+  mut disposed : Bool
+  closed : Array[() -> Unit]
+  mut pending_title : (String, Bool)?
+  mut raise_window : Bool
   // ---- 重绘调度 ----
   mut dirty : Bool
   mut on_invalidate : (() -> Unit)?
@@ -245,6 +251,12 @@ pub fn Window::new(app : App) -> Window {
     keyboard_input: false,
     appearance: Light,
     appearance_observers: [],
+    close_guard: None,
+    closing: false,
+    disposed: false,
+    closed: [],
+    pending_title: None,
+    raise_window: false,
     dirty: true,
     on_invalidate: None,
     root: None,
@@ -552,6 +564,21 @@ fn Window::draw_frame(
   self.paint_drag_preview(preview)
   self.end_interaction_frame()
   self.app.text_system.finish_frame()
+}
+
+///|
+/// 设置桌面窗口关闭请求的处理函数。返回 false 取消关闭，例如用户取消保存时。
+pub fn Window::on_close_requested(self : Window, allow : () -> Bool) -> Unit {
+  self.close_guard = Some(allow)
+}
+
+///|
+/// 桌面宿主在释放窗口之前调用。没有注册处理函数时直接关闭。
+pub fn Window::can_close(self : Window) -> Bool {
+  match self.close_guard {
+    Some(allow) => allow()
+    None => true
+  }
 }
 
 ///|

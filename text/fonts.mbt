@@ -571,8 +571,7 @@ fn TextSystem::load_source(self : TextSystem, source : FontSource) -> String? {
 ///|
 /// 加载系统字体，返回成功加载的文件数。
 ///
-/// - macOS：SF（拉丁文字）、SF Mono（等宽）和苹方（中文），苹方缺失时退回冬青
-///   黑体或华文黑体。
+/// - macOS：先加载 SF。首次需要等宽、中文或缺失的符号时加载 SF Mono、苹方等字体。
 /// - Windows：Segoe UI（拉丁文字）、Consolas（等宽）、微软雅黑（中文）和 Segoe
 ///   UI Symbol（符号），各自的粗体一并加载。
 /// - Linux：fontconfig 里的 `sans-serif`（拉丁文字）、`monospace`（等宽）和中文
@@ -602,25 +601,18 @@ pub fn TextSystem::load_system_fonts(self : TextSystem) -> Int32 {
 ///|
 fn TextSystem::load_mac_fonts(self : TextSystem) -> Int32 {
   let mut loaded = 0
+  if self.loaded_files.contains(mac_ui_font) {
+    return 0
+  }
   if read_font_file(mac_ui_font) is Some(data) {
+    self.loaded_files.set(mac_ui_font, true)
     self.load_font(data)
     loaded += 1
     self.default_family = Name(".SF NS")
     self.tracking = Tracking::parse(data)
   }
-  if self.load_font_file(mac_mono_font) {
-    loaded += 1
-  }
-  let cjk = match find_pingfang() {
-    Some(path) => [path]
-    None => mac_cjk_fallbacks
-  }
-  for path in cjk {
-    if self.load_font_file(path) {
-      loaded += 1
-      break
-    }
-  }
+  self.pending_mac_mono = true
+  self.pending_mac_cjk = true
   for font in mac_pending_fonts {
     if font.source.resolve() is Some(_) {
       self.pending_fonts.push(font)
@@ -632,6 +624,19 @@ fn TextSystem::load_mac_fonts(self : TextSystem) -> Int32 {
     }
   }
   loaded
+}
+
+///|
+fn TextSystem::load_mac_cjk(self : TextSystem) -> Unit {
+  self.pending_mac_cjk = false
+  if find_pingfang() is Some(path) && self.load_font_file(path) {
+    return
+  }
+  for path in mac_cjk_fallbacks {
+    if self.load_font_file(path) {
+      break
+    }
+  }
 }
 
 ///|

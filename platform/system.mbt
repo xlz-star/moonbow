@@ -42,7 +42,11 @@ pub fn clipboard_image() -> Bytes? {
 /// 系统剪贴板里的本地文件路径，没有时返回空数组。
 /// 必须在主线程调用。
 pub fn clipboard_files() -> Array[String] {
-  let raw = native_clipboard_files()
+  decode_file_paths(native_clipboard_files())
+}
+
+///|
+fn decode_file_paths(raw : Bytes) -> Array[String] {
   let paths = []
   let mut start = 0
   for i in 0..<raw.length() {

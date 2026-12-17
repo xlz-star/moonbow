@@ -1,0 +1,9 @@
+import {
+  "xlz-star/editing",
+  "xlz-star/moonbow/highlight",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/text",
+  "xlz-star/moonbow/ui",
+}
+
+supported_targets = "native"

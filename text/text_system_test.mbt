@@ -348,9 +348,10 @@ test "光标位置：换行符后的偏移在下一行行首，按 y 选行" {
 ///|
 test "彩色 emoji：字体在第一次遇到 emoji 时才加载，emoji 画成彩色精灵、文字仍是单色精灵" {
   let text = system_text()
-  let fonts_before = text.font_count()
   let style = @text.TextStyle::new(font_size=20.0, line_height=24.0)
   text.layout("没有表情 plain", style) |> ignore
+  let fonts_before = text.font_count()
+  text.layout("好 plain", style) |> ignore
   assert_eq(text.font_count(), fonts_before)
   let layout = text.layout("好👍", style)
   assert_true(text.font_count() > fonts_before)

@@ -142,19 +142,23 @@ pub fn Atlas::upload_pixels(
   page : Int32,
   color~ : Bool,
 ) -> (Bytes, Int32) {
-  let pixels = if color {
-    self.color_pages[page].pixels
-  } else {
-    self.pages[page].pixels
-  }
+  let data = if color { self.color_pages[page] } else { self.pages[page] }
   let stride = if color { self.page_size * 4 } else { self.page_size }
-  (Bytes::from_array(pixels[:]), pixels.length() / stride)
+  // GPU 只需要有货架的行。next_y 已经包含最后一行透明间隔。
+  (Bytes::from_array(data.pixels[:data.next_y * stride]), data.next_y)
 }
 
 ///|
-fn AtlasPage::new(size : Int32, bytes_per_pixel : Int32) -> AtlasPage {
+fn AtlasPage::new(
+  size : Int32,
+  bytes_per_pixel : Int32,
+  height : Int32,
+) -> AtlasPage {
   {
-    pixels: FixedArray::make(size * size.min(64) * bytes_per_pixel, b'\x00'),
+    pixels: FixedArray::make(
+      size * (height + TILE_GAP) * bytes_per_pixel,
+      b'\x00',
+    ),
     shelves: [],
     next_y: 0,
     version: 0,
@@ -238,7 +242,7 @@ fn insert_into(
   let (index, x, y) = match found {
     Some(slot) => slot
     None => {
-      let page = AtlasPage::new(page_size, bytes_per_pixel)
+      let page = AtlasPage::new(page_size, bytes_per_pixel, height)
       pages.push(page)
       // 新页一定放得下：尺寸已在开头检查过
       guard page.allocate(page_size, width, height) is Some((x, y)) else {

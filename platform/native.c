@@ -1,15 +1,14 @@
-#ifdef __APPLE__
-#import "macos_native.m"
-#else
+#ifndef __APPLE__
 #include <SDL3/SDL.h>
 #include <stdint.h>
 #include <string.h>
 #include "moonbit.h"
 #include "../background/background.h"
 
-// platform.run 只拥有一个窗口。SDL 的视频和输入 API 都在这个线程上调用。
+// 仅在事件分发和更新对应窗口时选中。原生窗口的生命周期由 MoonBit 宿主管理。
 static SDL_Window *window;
-static char *window_title;
+static int live_windows;
+static const char title_key[] = "moonbow.title";
 static SDL_Cursor *cursors[5];
 #ifdef _WIN32
 static void remove_icon(void);
@@ -46,14 +45,16 @@ moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height) 
   // Windows/X11 的窗口坐标通常是物理像素，Wayland 通常是逻辑像素。
   float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
   if (scale <= 0) scale = 1;
-  window = SDL_CreateWindow((const char *)title, SDL_max(1, SDL_roundf(width * scale)),
+  SDL_Window *created = SDL_CreateWindow((const char *)title, SDL_max(1, SDL_roundf(width * scale)),
       SDL_max(1, SDL_roundf(height * scale)), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
-  if (!window) {
+  if (!created) {
     moonbit_bytes_t error = copy_text(SDL_GetError());
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return error;
   }
-  window_title = SDL_strdup((const char *)title);
+  window = created;
+  SDL_SetStringProperty(SDL_GetWindowProperties(window), title_key, (const char *)title);
+  if (++live_windows > 1) return moonbit_empty_int8_array;
   SDL_LockSpinlock(&wake_lock);
   listening = true;
   queued = false;
@@ -62,22 +63,33 @@ moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height) 
   return moonbit_empty_int8_array;
 }
 
+int32_t gpui_sdl_id(void) { return (int32_t)SDL_GetWindowID(window); }
+void gpui_sdl_select(int32_t id) { window = SDL_GetWindowFromID((SDL_WindowID)id); }
+void gpui_sdl_raise(void) { SDL_RaiseWindow(window); }
+void gpui_sdl_minimum(float width, float height) {
+  float scale = SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
+  SDL_SetWindowMinimumSize(window, SDL_roundf(width * scale), SDL_roundf(height * scale));
+}
+void gpui_sdl_title(moonbit_bytes_t title) {
+  SDL_SetStringProperty(SDL_GetWindowProperties(window), title_key, (const char *)title);
+  SDL_SetWindowTitle(window, (const char *)title);
+}
+
 void gpui_sdl_close(void) {
+#ifdef _WIN32
+  remove_icon();
+#endif
+  SDL_DestroyWindow(window);
+  window = SDL_GetKeyboardFocus();
+  if (--live_windows) { SDL_QuitSubSystem(SDL_INIT_VIDEO); return; }
   gpui_bg_set_waker(NULL);
   SDL_LockSpinlock(&wake_lock);
   listening = false;
   SDL_UnlockSpinlock(&wake_lock);
-#ifdef _WIN32
-  remove_icon();
-#endif
   for (int i = 0; i < 5; ++i) {
     if (cursors[i]) SDL_DestroyCursor(cursors[i]);
     cursors[i] = NULL;
   }
-  SDL_DestroyWindow(window);
-  SDL_free(window_title);
-  window_title = NULL;
-  window = NULL;
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -126,11 +138,12 @@ static float logical_units(void) {
 }
 
 void gpui_sdl_cursor(int32_t icon) {
+  if (SDL_GetMouseFocus() != window) return;
   static const SDL_SystemCursor styles[] = { SDL_SYSTEM_CURSOR_DEFAULT,
     SDL_SYSTEM_CURSOR_POINTER, SDL_SYSTEM_CURSOR_TEXT,
     SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE };
   if (!cursors[icon]) cursors[icon] = SDL_CreateSystemCursor(styles[icon]);
-  if (cursors[icon]) SDL_SetCursor(cursors[icon]);
+  if (cursors[icon] && SDL_GetCursor() != cursors[icon]) SDL_SetCursor(cursors[icon]);
 }
 
 void gpui_sdl_ime(int32_t enabled) {
@@ -177,13 +190,21 @@ static int modifiers(SDL_Keymod m) {
 int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
   SDL_Event e;
   if (!(timeout == 0 ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, timeout))) return 0;
+  i[3] = 0;
+  if (e.type != SDL_EVENT_USER && e.type != SDL_EVENT_SYSTEM_THEME_CHANGED && e.type != SDL_EVENT_QUIT) {
+    SDL_Window *target = SDL_GetWindowFromEvent(&e);
+    if (!target) return 1;
+    window = target;
+    i[3] = (int32_t)SDL_GetWindowID(target);
+  }
   switch (e.type) {
     case SDL_EVENT_USER:
       SDL_LockSpinlock(&wake_lock);
       queued = false;
       SDL_UnlockSpinlock(&wake_lock);
       return 1;
-    case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return 2;
+    case SDL_EVENT_QUIT: return 20;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return 2;
     case SDL_EVENT_WINDOW_EXPOSED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_RESTORED: return 3;
@@ -255,7 +276,8 @@ void gpui_mbt_attention(int32_t critical) {
 }
 
 void gpui_mbt_badge(moonbit_bytes_t text) {
-  if (!window || !window_title) return;
+  if (!window) return;
+  const char *window_title = SDL_GetStringProperty(SDL_GetWindowProperties(window), title_key, "");
   if (!text[0]) { SDL_SetWindowTitle(window, window_title); return; }
   char *label;
   if (SDL_asprintf(&label, "(%s) %s", (char *)text, window_title) >= 0) {

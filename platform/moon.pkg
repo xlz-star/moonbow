@@ -1,4 +1,6 @@
 import {
+  "justjavac/dialog",
+  "moonbitlang/x/path",
   "xlz-star/moonbow/gpu",
   "xlz-star/moonbow/internal/host",
   "xlz-star/moonbow/scene",
@@ -17,6 +19,6 @@ supported_targets = "native"
 pkgtype(kind: "library")
 
 options(
-  "native-stub": [ "native.c" ],
+  "native-stub": [ "native.c", "macos_native.c" ],
   link: { "native": { "stub-cc-flags": "${build.PLATFORM_FLAGS}" } },
 )
