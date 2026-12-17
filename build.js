@@ -34,11 +34,20 @@ function d3d11Shaders() {
   return dir.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "").replaceAll("\\", "/");
 }
 
-const ios = process.env.GPUI_MBT_IOS === "1";
-const android = process.env.GPUI_MBT_ANDROID === "1";
-const ohos = process.env.GPUI_MBT_OHOS === "1";
-const mobile = [ios, android, ohos].filter(Boolean).length;
+// 构建脚本在移动端工作区的框架副本里写入此文件。编辑器的语言服务也会在工作区里运行 moon，
+// 但没有构建脚本的环境变量，需要据此得到相同的平台，否则会在编译期间把常量改回桌面端。
+const marker = path.join(__dirname, ".mobile-target");
+const platforms = ["ios", "android", "ohos"];
+const requested = platforms.filter((name) => process.env[`GPUI_MBT_${name.toUpperCase()}`] === "1");
+if (requested.length === 0 && fs.existsSync(marker)) {
+  requested.push(fs.readFileSync(marker, "utf8").trim());
+  if (!platforms.includes(requested[0])) throw new Error(`${marker} 的内容无效：${requested[0]}`);
+}
+const mobile = requested.length;
 if (mobile > 1) throw new Error("请只指定一个移动平台");
+const ios = requested[0] === "ios";
+const android = requested[0] === "android";
+const ohos = requested[0] === "ohos";
 const mac = !mobile && process.platform === "darwin";
 const win = !mobile && process.platform === "win32";
 if (ios && process.platform !== "darwin") throw new Error("iOS 构建需要 Xcode");

@@ -38,6 +38,7 @@ if [ -z "$ndk" ]; then
 fi
 bin=$ndk/toolchains/llvm/prebuilt/$host/bin
 export GPUI_MOBILE_CC="$bin/${triple}29-clang" GPUI_MBT_ANDROID=1
+mobile_target=android
 [ -x "$GPUI_MOBILE_CC" ] || die '请安装 Android NDK 或设置 ANDROID_NDK_HOME'
 out=$app/_build/android
 work=$out/$abi

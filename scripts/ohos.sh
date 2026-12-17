@@ -28,6 +28,7 @@ ndk=$sdk/openharmony/native
 bin=$ndk/llvm/bin
 version=$(node -p 'require(process.argv[1]).data.version' "$sdk/sdk-pkg.json")
 export GPUI_MBT_OHOS=1 GPUI_MOBILE_CC="$bin/clang" GPUI_OHOS_SYSROOT="$ndk/sysroot"
+mobile_target=ohos
 [ -x "$GPUI_MOBILE_CC" ] || die "找不到鸿蒙 NDK 编译器 $GPUI_MOBILE_CC"
 work=$app/_build/ohos/$abi
 lib=$work/$name/libgpui.so

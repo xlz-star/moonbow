@@ -57,14 +57,16 @@ command -v node >/dev/null 2>&1 || die "找不到 node（Moonbow 的 build.js �
 
 sdkroot=$(xcrun --sdk "$platform" --show-sdk-path)
 out=${PROJECT_TEMP_DIR:-$app/_build/ios}/GPUIMoon/$platform-$minimum-$profile
-mkdir -p "$out/ws"
+mkdir -p "$out/ws/gpui"
 out=$(cd "$out" && pwd -P)
 
 # 暂存目录里放框架副本和指向应用的链接，由 moon.work 组成工作区。框架的 build.js 会改写
 # internal/host/target.mbt，写在副本里就不影响桌面构建，每种 SDK 也各有独立的增量构建目录。
+# 先写平台标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
+echo ios > "$out/ws/gpui/.mobile-target"
 rsync -a --delete \
   --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/_build' --exclude='target/' \
-  --exclude='/.mooncakes' --exclude='/internal/host/target.mbt' --exclude='.DS_Store' \
+  --exclude='/.mooncakes' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' --exclude='.DS_Store' \
   --exclude='/scripts/ios-template' --exclude='/scripts/ios-xcode' \
   "$GPUI_ROOT/" "$out/ws/gpui/"
 [ "$(readlink "$out/ws/app" 2>/dev/null || true)" = "$app" ] || ln -sfn "$app" "$out/ws/app"

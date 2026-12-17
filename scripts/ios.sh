@@ -53,8 +53,10 @@ chmod +x "$out/bin/$MOON_CC"
 
 # 只复制框架，避免把应用里的 .mooncakes 或构建目录递归带入工作区。
 # build.js 在每个 SDK 的副本中改写 internal/host/target.mbt，不改动已安装的依赖。
+# 先写平台标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
+echo ios > "$out/ws/gpui/.mobile-target"
 rsync -a --delete --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='_build/' --exclude='target/' \
-  --exclude='.mooncakes/' --exclude='/internal/host/target.mbt' "$root/" "$out/ws/gpui/"
+  --exclude='.mooncakes/' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' "$root/" "$out/ws/gpui/"
 if [ "$app" = "$root" ]; then
   work=$out/ws/gpui
   entry=$package
