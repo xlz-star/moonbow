@@ -126,7 +126,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 if ((options & ONE_TIME_CODE) == 0) return;
                 AutofillValue value = values.get(focus);
                 if (value == null || !value.isText()) return;
-                connection = null;
+                dropConnections();
                 text = new SpannableStringBuilder(value.getTextValue());
                 Selection.setSelection(text, text.length());
                 dirty = true;
@@ -569,7 +569,10 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private InputMethodManager ime;
     private final TextKeyListener keys = TextKeyListener.getInstance(false, TextKeyListener.Capitalize.NONE);
     private Editable text;
+    // 一次编辑从框架重启输入（切换字段、重置组字区、关闭编辑器）开始，到下一次重启为止。
+    // 连接只在创建它的那次编辑里有效；connection 是最近实际使用的那条。
     private Connection connection;
+    private int editSession;
     private int focus = -1;
     private boolean dirty, showOnTap;
     private float caretX, caretY, caretHeight;
@@ -591,7 +594,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         boolean restart = fieldChanged || reset;
         boolean replaced = !restart && value != null && !value.contentEquals(text);
         if (restart) {
-            connection = null;
+            dropConnections();
             if (value != null) text = new SpannableStringBuilder(value);
             else BaseInputConnection.removeComposingSpans(text);
         } else if (replaced) {
@@ -619,12 +622,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         exitCodeField();
         setKeyboardOptions(0);
         focus = -1;
-        connection = null;
+        dropConnections();
         text = null;
         dirty = false;
         showOnTap = false;
         ime.hideSoftInputFromWindow(view.getWindowToken(), 0);
         ime.restartInput(view);
+    }
+
+    private void dropConnections() {
+        connection = null;
+        editSession++;
     }
 
     private void updateSelection() {
@@ -656,13 +664,25 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // BaseInputConnection 负责处理代理对、选区和组字区的替换。整批操作结束后再交给框架，
     // 即使只是结束拼音组字、文字本身没变，也要同步新的 composing 范围。
     private final class Connection extends BaseInputConnection {
+        private final int session = editSession;
+        private boolean closed;
         private int batch;
         private boolean monitorCursor;
         private ExtractedTextRequest extract;
 
         Connection() { super(view, true); }
-        // 系统重连时，旧连接的 closeConnection 可能晚于新一轮组字，不能再修改选区或组字区。
-        @Override public Editable getEditable() { return connection == this ? text : null; }
+        // 上一次编辑的连接可能迟到，不能再读写选区或组字区。同一次编辑里系统可能连续创建两条连接，
+        // 却继续使用第一条（vivo 安全键盘冷启动），所以本次编辑内未关闭的连接都可用。
+        private boolean valid() { return !closed && session == editSession && text != null; }
+
+        // 输入法实际使用的连接接管光标和抽取文本的回报。
+        private boolean claim() {
+            if (!valid()) return false;
+            connection = this;
+            return true;
+        }
+
+        @Override public Editable getEditable() { return valid() ? text : null; }
         @Override public boolean beginBatchEdit() { batch++; return true; }
         @Override public boolean endBatchEdit() {
             if (batch > 0) batch--;
@@ -670,8 +690,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             return batch > 0;
         }
 
-        private void changed() {
+        // 只有正在使用的连接关闭时收尾组字。同一次编辑里备用的连接关闭时不能动共享的 Editable。
+        @Override public void closeConnection() {
             if (connection == this) {
+                super.closeConnection();
+                connection = null;
+            }
+            closed = true;
+        }
+
+        private void changed() {
+            if (claim()) {
                 // 同一批里可能先提交候选词再发送 Enter，按键必须能立即取到已提交的文字。
                 dirty = true;
                 if (batch == 0) wake();
@@ -685,14 +714,14 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
 
         @Override public boolean deleteSurroundingText(int before, int after) {
-            if (connection != this) return false;
+            if (!claim()) return false;
             // 空输入框的退格仍可由外层处理，例如返回上一级命令面板。
             if (before == 1 && after == 0 && text.length() == 0) return press("backspace", 0);
             return super.deleteSurroundingText(before, after);
         }
 
         @Override public boolean commitText(CharSequence value, int cursor) {
-            if (connection != this) return false;
+            if (!claim()) return false;
             if ("\n".contentEquals(value)) {
                 finishComposition();
                 if (press("enter", 0)) return true;
@@ -704,12 +733,12 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
         // 按键直接交给框架，不经窗口派发，与 Flutter 的 InputConnectionAdaptor 相同。
         @Override public boolean sendKeyEvent(KeyEvent event) {
-            if (connection != this) return false;
+            if (!claim()) return false;
             return key(event) || super.sendKeyEvent(event);
         }
 
         @Override public boolean performContextMenuAction(int id) {
-            if (connection != this) return false;
+            if (!claim()) return false;
             if (password() && (id == android.R.id.copy || id == android.R.id.cut)) return false;
             return switch (id) {
                 case android.R.id.copy -> press("c", 1);
@@ -740,7 +769,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
 
         @Override public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
-            if (connection != this || password()) return null;
+            if (!claim() || password()) return null;
             if ((flags & GET_EXTRACTED_TEXT_MONITOR) != 0) extract = request;
             ExtractedText result = new ExtractedText();
             result.text = text.toString();
@@ -751,7 +780,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
 
         @Override public boolean requestCursorUpdates(int mode) {
-            if (connection != this) return false;
+            if (!claim()) return false;
             monitorCursor = (mode & CURSOR_UPDATE_MONITOR) != 0;
             if ((mode & CURSOR_UPDATE_IMMEDIATE) != 0) updateCursor();
             return true;
