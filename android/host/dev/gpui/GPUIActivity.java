@@ -89,21 +89,20 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(background);
         view = new SurfaceView(this) {
-            @Override public boolean onCheckIsTextEditor() { return text != null; }
+            @Override public boolean onCheckIsTextEditor() { return session != null; }
 
             @Override public InputConnection onCreateInputConnection(EditorInfo info) {
-                if (text == null) return null;
+                if (session == null) return null;
                 info.inputType = editorInputType();
                 int action = (options & NEXT) != 0 ? EditorInfo.IME_ACTION_NEXT
                         : (options & NEWLINE) != 0 ? EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_ENTER_ACTION
                         : EditorInfo.IME_ACTION_DONE;
                 info.imeOptions = action | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
                 if (password()) info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
-                info.initialSelStart = Selection.getSelectionStart(text);
-                info.initialSelEnd = Selection.getSelectionEnd(text);
-                if (Build.VERSION.SDK_INT >= 30 && !password()) info.setInitialSurroundingText(text);
-                connection = new Connection();
-                return connection;
+                info.initialSelStart = Selection.getSelectionStart(session.text);
+                info.initialSelEnd = Selection.getSelectionEnd(session.text);
+                if (Build.VERSION.SDK_INT >= 30 && !password()) info.setInitialSurroundingText(session.text);
+                return new Connection(session);
             }
 
             // 一个 SurfaceView 承载多个字段。虚拟 ID 将迟到的自动填充限制在原字段。
@@ -119,16 +118,15 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 field.setFocused(true);
                 field.setDimens(Math.round(caretX * scale), Math.round(caretY * scale), 0, 0,
                         1, Math.max(1, Math.round(caretHeight * scale)));
-                field.setAutofillValue(AutofillValue.forText(text));
+                field.setAutofillValue(AutofillValue.forText(session.text));
             }
 
             @Override public void autofill(SparseArray<AutofillValue> values) {
                 if ((options & ONE_TIME_CODE) == 0) return;
                 AutofillValue value = values.get(focus);
                 if (value == null || !value.isText()) return;
-                dropConnections();
-                text = new SpannableStringBuilder(value.getTextValue());
-                Selection.setSelection(text, text.length());
+                startSession(new SpannableStringBuilder(value.getTextValue()));
+                Selection.setSelection(session.text, session.text.length());
                 dirty = true;
                 flushEdits();
                 ime.restartInput(this);
@@ -285,7 +283,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         deactivate();
         finishComposition();
         flushEdits();
-        if (text != null) closeEditor();
+        if (session != null) closeEditor();
         nativeDetach();
         current = null;
     }
@@ -422,7 +420,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private void tap(float x, float y) {
         flushEdits();
         // 已聚焦的输入框可能被系统收起键盘。忙帧不更新编辑器，请求保留到下次同步。
-        showOnTap = text != null;
+        showOnTap = session != null;
         nativeEvent(TAP, x, y, 0, 0);
         view.performClick();
     }
@@ -568,11 +566,20 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private InputMethodManager ime;
     private final TextKeyListener keys = TextKeyListener.getInstance(false, TextKeyListener.Capitalize.NONE);
-    private Editable text;
-    // 一次编辑从框架重启输入（切换字段、重置组字区、关闭编辑器）开始，到下一次重启为止。
-    // 连接只在创建它的那次编辑里有效；connection 是最近实际使用的那条。
-    private Connection connection;
-    private int editSession;
+    // 一次编辑会话的状态，与 Flutter 每次 setTextInputClient 新建的 ListenableEditingState 相同。
+    // 切换字段、重置组字区、自动填充替换或关闭编辑器时整体换掉；同一会话里系统多次创建的连接都持有它。
+    private static final class Session {
+        final Editable text;
+        boolean ended;
+        // 最近实际编辑的连接。只有它关闭时才收尾组字。
+        Connection serving;
+        boolean monitorCursor;
+        ExtractedTextRequest extract;
+
+        Session(Editable text) { this.text = text; }
+    }
+
+    private Session session;
     private int focus = -1;
     private boolean dirty, showOnTap;
     private float caretX, caretY, caretHeight;
@@ -592,14 +599,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         // 只有切换字段或组字区失效才重启输入。框架自己改了文字（例如处理退格键）时原地替换并保留连接，
         // 与 Flutter 相同：安全键盘等系统窗口拿着焦点时，重启后可能没有新连接接上。
         boolean restart = fieldChanged || reset;
-        boolean replaced = !restart && value != null && !value.contentEquals(text);
+        boolean replaced = false;
         if (restart) {
-            dropConnections();
-            if (value != null) text = new SpannableStringBuilder(value);
-            else BaseInputConnection.removeComposingSpans(text);
-        } else if (replaced) {
-            text.replace(0, text.length(), value);
+            // 只是组字区失效时沿用同一份 Editable。旧会话已结束，它的连接读写不到，不必复制。
+            Editable next = value != null ? new SpannableStringBuilder(value) : session.text;
+            if (value == null) BaseInputConnection.removeComposingSpans(next);
+            startSession(next);
+        } else if (value != null && !value.contentEquals(session.text)) {
+            session.text.replace(0, session.text.length(), value);
+            replaced = true;
         }
+        Editable text = session.text;
         int a = Selection.getSelectionStart(text), b = Selection.getSelectionEnd(text);
         boolean moved = Math.min(a, b) != start || Math.max(a, b) != end;
         if (moved) Selection.setSelection(text, start, end);
@@ -609,7 +619,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         caretHeight = height;
         if (restart) ime.restartInput(view);
         else if (moved || replaced) updateSelection();
-        else if (caretMoved && connection != null && connection.monitorCursor) connection.updateCursor();
+        else if (caretMoved && session.monitorCursor) updateCursor();
         if (fieldChanged && (options & ONE_TIME_CODE) != 0) enterCodeField();
         if (show) {
             // 窗口没有焦点时系统不受理 showSoftInput，留到下次轻点。
@@ -622,32 +632,62 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         exitCodeField();
         setKeyboardOptions(0);
         focus = -1;
-        dropConnections();
-        text = null;
+        endSession();
         dirty = false;
         showOnTap = false;
         ime.hideSoftInputFromWindow(view.getWindowToken(), 0);
         ime.restartInput(view);
     }
 
-    private void dropConnections() {
-        connection = null;
-        editSession++;
+    private void startSession(Editable text) {
+        endSession();
+        session = new Session(text);
+    }
+
+    // 结束后旧会话不再回报，迟到的连接也读写不到它的文字。
+    private void endSession() {
+        if (session == null) return;
+        session.ended = true;
+        session = null;
     }
 
     private void updateSelection() {
+        Editable text = session.text;
         ime.updateSelection(view, Selection.getSelectionStart(text), Selection.getSelectionEnd(text),
                 BaseInputConnection.getComposingSpanStart(text), BaseInputConnection.getComposingSpanEnd(text));
-        if (connection != null) {
-            if (connection.monitorCursor) connection.updateCursor();
-            if (connection.extract != null) ime.updateExtractedText(view, connection.extract.token,
-                    connection.getExtractedText(connection.extract, 0));
-        }
+        if (session.monitorCursor) updateCursor();
+        if (session.extract != null) ime.updateExtractedText(view, session.extract.token, extractedText());
+    }
+
+    private ExtractedText extractedText() {
+        Editable text = session.text;
+        ExtractedText result = new ExtractedText();
+        result.text = text.toString();
+        result.partialStartOffset = result.partialEndOffset = -1;
+        result.selectionStart = Selection.getSelectionStart(text);
+        result.selectionEnd = Selection.getSelectionEnd(text);
+        return result;
+    }
+
+    private void updateCursor() {
+        Editable text = session.text;
+        int[] position = new int[2];
+        view.getLocationOnScreen(position);
+        Matrix matrix = new Matrix();
+        matrix.setTranslate(position[0], position[1]);
+        float bottom = (caretY + caretHeight) * scale;
+        CursorAnchorInfo.Builder info = new CursorAnchorInfo.Builder().setMatrix(matrix)
+                .setSelectionRange(Selection.getSelectionStart(text), Selection.getSelectionEnd(text))
+                .setInsertionMarkerLocation(caretX * scale, caretY * scale, bottom, bottom,
+                        CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION);
+        int lo = BaseInputConnection.getComposingSpanStart(text), hi = BaseInputConnection.getComposingSpanEnd(text);
+        if (lo >= 0 && !password()) info.setComposingText(lo, text.subSequence(lo, hi));
+        ime.updateCursorAnchorInfo(view, info.build());
     }
 
     private void finishComposition() {
-        if (text != null && BaseInputConnection.getComposingSpanStart(text) >= 0) {
-            BaseInputConnection.removeComposingSpans(text);
+        if (session != null && BaseInputConnection.getComposingSpanStart(session.text) >= 0) {
+            BaseInputConnection.removeComposingSpans(session.text);
             dirty = true;
         }
     }
@@ -655,34 +695,37 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private void flushEdits() {
         if (!dirty) return;
         dirty = false;
+        Editable text = session.text;
         int a = Selection.getSelectionStart(text), b = Selection.getSelectionEnd(text);
         nativeEdit(text.toString(), Math.min(a, b), Math.max(a, b),
                 BaseInputConnection.getComposingSpanStart(text), BaseInputConnection.getComposingSpanEnd(text));
         updateSelection();
     }
 
+    // 与 Flutter 的 InputConnectionAdaptor 相同，连接创建时拿到当前会话的稳定引用，编辑都落在会话的 Editable 上。
+    // 系统可能在同一会话里连续创建多条连接，却继续使用先创建的那条（vivo 安全键盘冷启动），所以不按最新连接拒收。
+    // 会话结束或连接关闭后，迟到的调用读不到文字，也不能编辑、回报或派发按键。
     // BaseInputConnection 负责处理代理对、选区和组字区的替换。整批操作结束后再交给框架，
     // 即使只是结束拼音组字、文字本身没变，也要同步新的 composing 范围。
     private final class Connection extends BaseInputConnection {
-        private final int session = editSession;
+        private final Session state;
         private boolean closed;
         private int batch;
-        private boolean monitorCursor;
-        private ExtractedTextRequest extract;
 
-        Connection() { super(view, true); }
-        // 上一次编辑的连接可能迟到，不能再读写选区或组字区。同一次编辑里系统可能连续创建两条连接，
-        // 却继续使用第一条（vivo 安全键盘冷启动），所以本次编辑内未关闭的连接都可用。
-        private boolean valid() { return !closed && session == editSession && text != null; }
+        Connection(Session state) {
+            super(view, true);
+            this.state = state;
+        }
 
-        // 输入法实际使用的连接接管光标和抽取文本的回报。
+        private boolean valid() { return !closed && !state.ended; }
+
         private boolean claim() {
             if (!valid()) return false;
-            connection = this;
+            state.serving = this;
             return true;
         }
 
-        @Override public Editable getEditable() { return valid() ? text : null; }
+        @Override public Editable getEditable() { return valid() ? state.text : null; }
         @Override public boolean beginBatchEdit() { batch++; return true; }
         @Override public boolean endBatchEdit() {
             if (batch > 0) batch--;
@@ -690,11 +733,12 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             return batch > 0;
         }
 
-        // 只有正在使用的连接关闭时收尾组字。同一次编辑里备用的连接关闭时不能动共享的 Editable。
+        // 只有正在使用的连接关闭时收尾组字和未结束的批量编辑。备用连接关闭时不能动共享的 Editable。
         @Override public void closeConnection() {
-            if (connection == this) {
+            if (state.serving == this) {
+                batch = 0;
                 super.closeConnection();
-                connection = null;
+                state.serving = null;
             }
             closed = true;
         }
@@ -716,7 +760,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         @Override public boolean deleteSurroundingText(int before, int after) {
             if (!claim()) return false;
             // 空输入框的退格仍可由外层处理，例如返回上一级命令面板。
-            if (before == 1 && after == 0 && text.length() == 0) return press("backspace", 0);
+            if (before == 1 && after == 0 && state.text.length() == 0) return press("backspace", 0);
             return super.deleteSurroundingText(before, after);
         }
 
@@ -732,9 +776,10 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         @Override public boolean performEditorAction(int action) { return commitText("\n", 1); }
 
         // 按键直接交给框架，不经窗口派发，与 Flutter 的 InputConnectionAdaptor 相同。
+        // 框架处理按键时可能已切换字段，此时不再交给窗口。
         @Override public boolean sendKeyEvent(KeyEvent event) {
             if (!claim()) return false;
-            return key(event) || super.sendKeyEvent(event);
+            return key(event) || valid() && super.sendKeyEvent(event);
         }
 
         @Override public boolean performContextMenuAction(int id) {
@@ -769,36 +814,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         }
 
         @Override public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
-            if (!claim() || password()) return null;
-            if ((flags & GET_EXTRACTED_TEXT_MONITOR) != 0) extract = request;
-            ExtractedText result = new ExtractedText();
-            result.text = text.toString();
-            result.partialStartOffset = result.partialEndOffset = -1;
-            result.selectionStart = Selection.getSelectionStart(text);
-            result.selectionEnd = Selection.getSelectionEnd(text);
-            return result;
+            if (!valid() || password()) return null;
+            if ((flags & GET_EXTRACTED_TEXT_MONITOR) != 0) state.extract = request;
+            return extractedText();
         }
 
         @Override public boolean requestCursorUpdates(int mode) {
-            if (!claim()) return false;
-            monitorCursor = (mode & CURSOR_UPDATE_MONITOR) != 0;
+            if (!valid()) return false;
+            state.monitorCursor = (mode & CURSOR_UPDATE_MONITOR) != 0;
             if ((mode & CURSOR_UPDATE_IMMEDIATE) != 0) updateCursor();
             return true;
-        }
-
-        private void updateCursor() {
-            int[] position = new int[2];
-            view.getLocationOnScreen(position);
-            Matrix matrix = new Matrix();
-            matrix.setTranslate(position[0], position[1]);
-            float bottom = (caretY + caretHeight) * scale;
-            CursorAnchorInfo.Builder info = new CursorAnchorInfo.Builder().setMatrix(matrix)
-                    .setSelectionRange(Selection.getSelectionStart(text), Selection.getSelectionEnd(text))
-                    .setInsertionMarkerLocation(caretX * scale, caretY * scale, bottom, bottom,
-                            CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION);
-            int lo = getComposingSpanStart(text), hi = getComposingSpanEnd(text);
-            if (lo >= 0 && !password()) info.setComposingText(lo, text.subSequence(lo, hi));
-            ime.updateCursorAnchorInfo(view, info.build());
         }
     }
 
@@ -838,6 +863,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     // 物理键盘和输入法的按键，返回是否已处理。
     private boolean key(KeyEvent event) {
+        Session owner = session;
         int code = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             String name = keyName(event);
@@ -848,7 +874,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             }
         }
         // 未被框架快捷键消费的文字交给系统处理，包括组合音标和硬件键盘布局。
-        if (text == null) return false;
+        // 框架处理按键时可能已切换字段，剩下的文字不能落进新会话。
+        if (owner == null || owner.ended) return false;
+        Editable text = owner.text;
         if (event.getAction() == KeyEvent.ACTION_UP) return keys.onKeyUp(view, text, code, event);
         if (event.getAction() == KeyEvent.ACTION_DOWN
                 ? keys.onKeyDown(view, text, code, event) : keys.onKeyOther(view, text, event)) {
