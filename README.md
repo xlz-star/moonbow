@@ -477,7 +477,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.6.2",
+  "xlz-star/moonbow@0.6.3",
 }
 ```
 
