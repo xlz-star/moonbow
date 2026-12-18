@@ -371,8 +371,16 @@ pub impl Element for Img with fn request_layout(self, window) {
 
 ///|
 pub impl Element for Img with fn prepaint(self, bounds, window) {
+  let index = if window.inspecting {
+    window.inspect_record(Image, bounds, enter=true)
+  } else {
+    -1
+  }
   if self.placeholder is Some(child) {
     child.prepaint_at(bounds.x, bounds.y, window)
+  }
+  if index >= 0 {
+    window.inspect_exit(index)
   }
 }
 

@@ -533,6 +533,42 @@ fn Div::update_scroll(
 
 ///|
 pub impl Element for Div with fn prepaint(self, bounds, window) {
+  guard window.inspecting else { return self.prepaint_element(bounds, window) }
+  let id = match self.interactivity {
+    Some(ia) => ia.id
+    None => None
+  }
+  let index = window.inspect_record(Div, bounds, id?, enter=true)
+  self.prepaint_element(bounds, window)
+  let record = window.inspect_records[index]
+  record.background = match self.style.background {
+    Some(Solid(color)) => Some(color)
+    _ => None
+  }
+  record.scrollable = self.scroll is Some(_)
+  if self.interactivity is Some(ia) {
+    record.hitbox = match ia.hitbox {
+      Some(HitboxId(id)) => Some(id)
+      None => None
+    }
+    record.focus = match ia.focus {
+      Some(handle) => Some(handle.id)
+      None => None
+    }
+    record.clickable = !ia.click.is_empty() ||
+      !ia.mouse_down.is_empty() ||
+      !ia.mouse_up.is_empty() ||
+      ia.dnd is Some({ source: Some(_), .. })
+  }
+  window.inspect_exit(index)
+}
+
+///|
+fn Div::prepaint_element(
+  self : Div,
+  bounds : @scene.Bounds,
+  window : Window,
+) -> Unit {
   guard self.interactivity is Some(ia) else {
     return self.prepaint_transformed(bounds, window)
   }

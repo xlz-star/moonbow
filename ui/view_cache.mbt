@@ -33,6 +33,7 @@ priv struct PhaseMark {
   text : Int32
   hitboxes : Int32
   deferred : Int32
+  inspect : Int32
 }
 
 ///|
@@ -48,6 +49,8 @@ priv struct PhaseRecord {
   hitboxes : Array[Hitbox]
   /// 登记过推迟绘制的元素：它们在整棵树之后才画，录不进来，所以不能沿用
   deferred : Bool
+  /// 登记的检查记录，父记录在阶段之外的是 -1，见 `Window::record_inspect`
+  inspect : Array[InspectRecord]
 }
 
 ///|
@@ -201,6 +204,7 @@ fn Window::phase_mark(self : Window) -> PhaseMark {
     text: self.app.text_system.usage_mark(),
     hitboxes: self.hitboxes.length(),
     deferred: self.deferred_draws.length(),
+    inspect: self.inspect_records.length(),
   }
 }
 
@@ -222,6 +226,7 @@ fn Window::record_phase(self : Window, mark : PhaseMark) -> PhaseRecord {
     text: self.app.text_system.usage_since(mark.text),
     hitboxes: self.hitboxes[mark.hitboxes:].to_owned(),
     deferred: self.deferred_draws.length() > mark.deferred,
+    inspect: self.record_inspect(mark.inspect),
   }
 }
 
@@ -247,6 +252,9 @@ fn Window::replay_phase(self : Window, record : PhaseRecord) -> Unit {
   for hitbox in record.hitboxes {
     self.hitboxes.push(hitbox)
     self.caches.replayed_hitboxes.push(hitbox.id)
+  }
+  if !record.inspect.is_empty() {
+    self.replay_inspect(record.inspect)
   }
 }
 

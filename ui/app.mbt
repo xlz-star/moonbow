@@ -79,6 +79,8 @@ struct App {
   mut layout_direction_owned : Bool
   /// 正在进行的拖动（元素的拖动，或从系统拖进窗口的文件），见 `drag_drop.mbt`
   mut active_drag : AnyDrag?
+  /// 输入框的光标是否闪烁，见 `App::set_caret_blink`
+  mut caret_blink : Bool
 }
 
 ///|
@@ -116,9 +118,21 @@ pub fn App::new() -> App {
     layout_direction: Ltr,
     layout_direction_owned: false,
     active_drag: None,
+    caret_blink: true,
   }
   app.bind_keys(text_input_bindings())
   app
+}
+
+///|
+/// 设置输入框的光标是否闪烁（默认闪烁）。关闭后光标常亮，聚焦的输入框不再每半秒
+/// 请求重绘；界面测试用它让动画能停下来（与 Flutter 的
+/// `EditableText.debugDeterministicCursor` 相同）。
+pub fn App::set_caret_blink(self : App, blink : Bool) -> Unit {
+  if self.caret_blink != blink {
+    self.caret_blink = blink
+    self.refresh_windows()
+  }
 }
 
 ///|

@@ -222,6 +222,15 @@ fn layout_text(
 
 ///|
 pub impl Element for Text with fn prepaint(self, bounds, window) {
+  if window.inspecting {
+    window.inspect_record(
+      Text,
+      bounds,
+      text=self.content,
+      color=self.resolved.color,
+    )
+    |> ignore
+  }
   let text_system = window.text_system()
   // 同一叶子测量时或上一帧已经排过。布局树配对时核对内容和样式，
   // 这里只需再核对最终宽度和可能新增的回退字体。
@@ -545,6 +554,17 @@ pub impl Element for StyledText with fn request_layout(self, window) {
 
 ///|
 pub impl Element for StyledText with fn prepaint(self, bounds, window) {
+  if window.inspecting {
+    window.inspect_record(
+      Text,
+      bounds,
+      id?=self.id,
+      text=self.content,
+      color=self.resolved.color,
+      clickable=self.on_click is Some(_),
+    )
+    |> ignore
+  }
   window.with_element_id(self.id, () => {
     self.global_id = window.global_element_id()
     let text_system = window.text_system()

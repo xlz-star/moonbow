@@ -1610,6 +1610,31 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
       cursor=Text,
     ),
   )
+  if window.inspecting {
+    let index = window.inspect_record(
+      Input,
+      bounds,
+      text=match state.mask {
+        Some(mask) => mask.text
+        None => state.content
+      },
+      color=self.text_style.color,
+      focus=state.focus.id,
+      hitbox?=self.hitbox,
+      clickable=true,
+      enter=true,
+    )
+    if state.content.is_empty() && !state.placeholder.is_empty() {
+      window.inspect_record(
+        Text,
+        self.placeholder_bounds.unwrap_or(state.bounds),
+        text=state.placeholder,
+        color=state.style.placeholder_color,
+      )
+      |> ignore
+    }
+    window.inspect_exit(index)
+  }
 }
 
 ///|
@@ -1678,16 +1703,22 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
       if !state.was_focused {
         state.blink_epoch = now
       }
-      let phase = ((now - state.blink_epoch) / caret_blink_interval).floor()
+      let phase = if app.caret_blink {
+        ((now - state.blink_epoch) / caret_blink_interval).floor()
+      } else {
+        0.0
+      }
       if phase.to_int() % 2 == 0 {
         window.paint_quad(
           state.caret_bounds(state.cursor_offset()),
           background=state.style.caret_color,
         )
       }
-      window.request_frame_at(
-        state.blink_epoch + (phase + 1.0) * caret_blink_interval,
-      )
+      if app.caret_blink {
+        window.request_frame_at(
+          state.blink_epoch + (phase + 1.0) * caret_blink_interval,
+        )
+      }
     }
   })
   // 组字时失去焦点：按原样接受预编辑文字，平台层关输入法时会丢掉组字

@@ -1,0 +1,427 @@
+///|
+/// 测试用的视图：每次重画调用 `build`。
+priv struct Fixture {
+  build : (@ui.Window, @ui.Context[Fixture]) -> @ui.AnyElement
+}
+
+///|
+impl @ui.Render for Fixture with fn render(self, window, cx) {
+  (self.build)(window, cx)
+}
+
+///|
+fn fixture(
+  build : (@ui.Window, @ui.Context[Fixture]) -> @ui.AnyElement,
+) -> (@ui.Context[Fixture]) -> Fixture {
+  _ => { build, }
+}
+
+///|
+/// `f` 抛出的错误；没抛出时是 `None`。
+fn raised(f : () -> Unit raise) -> Error? {
+  f() catch {
+    e => return Some(e)
+  }
+  None
+}
+
+///|
+fn describe(error : Error?) -> String {
+  match error {
+    None => "没有报错"
+    Some(e) => e.to_string()
+  }
+}
+
+///|
+fn button(id : String, label : String, on_click : () -> Unit) -> @ui.Div {
+  @ui.div()
+  .id(id)
+  .w(120.0)
+  .h(48.0)
+  .on_click((_, _, _) => on_click())
+  .child(label)
+}
+
+///|
+test "计数器：按编号点按钮、按文字找结果，按键绑定在焦点路径上生效" {
+  @testing.run(setup=@showcase.bind_counter_keys, t => {
+    let counter = t.mount(@showcase.Counter::new)
+    t.expect_one(@testing.by_text("0"))
+    t.tap(@testing.by_id("increment"))
+    t.tap(@testing.by_id("increment"))
+    assert_eq(t.read(counter).count(), 2)
+    t.expect_one(@testing.by_text("2"))
+    t.tap(@testing.by_id("decrement"))
+    t.press("= = =")
+    assert_eq(t.read(counter).count(), 4)
+    t.tap(@testing.by_text("清零"))
+    assert_eq(t.read(counter).count(), 0)
+  })
+}
+
+///|
+test "检查树快照：省略没有编号、文字和交互的 Div" {
+  @testing.run(width=400.0, height=300.0, t => {
+    t.mount(@showcase.Counter::new) |> ignore
+    inspect(
+      t.dump(),
+      content=(
+        #|Div [0, 0, 400x300] 焦点
+        #|  Text "0" [168, 61, 64x90]
+        #|  Div #decrement [56, 167, 88x40] 可点
+        #|    Text "减一 −" [68, 175, 64x23]
+        #|  Div #reset [156, 167, 88x40] 可点
+        #|    Text "清零" [184, 175, 32x23]
+        #|  Div #increment [256, 167, 88x40] 可点
+        #|    Text "加一 +" [268, 175, 64x23]
+        #|  Text "按 + / − / R 改数；Tab 切换按钮，回车或空格触发" [14, 223, 372x17]
+        #|
+      ),
+    )
+  })
+}
+
+///|
+test "找不到时列出界面上的元素；找到多个时列出全部" {
+  @testing.run(t => {
+    t.mount(
+      fixture((_, _) => {
+        @ui.div()
+        .child(button("a", "确定", () => ()))
+        .child(button("b", "确定", () => ()))
+        .into_any()
+      }),
+    )
+    |> ignore
+    let missing = raised(() => t.tap(@testing.by_text("取消")))
+    guard missing is Some(@testing.NotFound(finder~, near~)) else {
+      fail("应当找不到：\{describe(missing)}")
+    }
+    assert_eq(finder, "文字 \"取消\"")
+    assert_eq(near.length(), 4)
+    let ambiguous = raised(() => t.tap(@testing.by_text("确定")))
+    guard ambiguous is Some(@testing.Ambiguous(found~, ..)) else {
+      fail("应当找到两个：\{describe(ambiguous)}")
+    }
+    assert_eq(found.length(), 2)
+    // 限定在某个元素里面就只剩一个
+    t.expect_one(@testing.by_text("确定").descendant(of=@testing.by_id("b")))
+    t.expect_one(@testing.by_text("确定").last())
+    t.expect_none(@testing.by_text("确定").at(2))
+  })
+}
+
+///|
+test "被弹层挡住时点不到，报出挡住它的元素" {
+  @testing.run(t => {
+    let clicks = Ref(0)
+    let covered = Ref(true)
+    t.mount(
+      fixture((_, _) => {
+        let root = @ui.div()
+          .size_full()
+          .child(button("save", "保存", () => clicks.val += 1))
+        if covered.val {
+          root.child(
+            @ui.div()
+            .id("veil")
+            .absolute()
+            .top(0.0)
+            .left(0.0)
+            .w(400.0)
+            .h(400.0)
+            .occlude(),
+          )
+          |> ignore
+        }
+        root.into_any()
+      }),
+    )
+    |> ignore
+    let blocked = raised(() => t.tap(@testing.by_id("save")))
+    guard blocked is Some(@testing.WouldNotHit(blocked_by~, ..)) else {
+      fail("应当被挡住：\{describe(blocked)}")
+    }
+    assert_true(blocked_by.has_prefix("Div #veil"))
+    assert_eq(clicks.val, 0)
+    covered.val = false
+    t.window().refresh()
+    t.pump()
+    t.tap(@testing.by_id("save"))
+    assert_eq(clicks.val, 1)
+  })
+}
+
+///|
+test "pump_and_settle：动画到点停下；一直在动时到时限报错" {
+  @testing.run(t => {
+    let until = Ref(500.0)
+    let frames = Ref(0)
+    t.mount(
+      fixture((window, _) => {
+        frames.val += 1
+        if window.app().now() < until.val {
+          window.request_animation_frame()
+        }
+        @ui.div().into_any()
+      }),
+    )
+    |> ignore
+    t.pump_and_settle()
+    assert_true(t.now() >= 500.0 && t.now() < 520.0)
+    assert_eq(frames.val, 32)
+    until.val = 1.0e9
+    t.window().refresh()
+    let result = raised(() => t.pump_and_settle(timeout=1000.0))
+    guard result is Some(@testing.Unsettled(pending~)) else {
+      fail("应当停不下来：\{describe(result)}")
+    }
+    assert_true(pending.contains("再画一帧"))
+    t.allow_pending()
+  })
+}
+
+///|
+test "测试结束时还有定时器：报错，说明还剩什么" {
+  let result = raised(() => {
+    @testing.run(t => {
+      t.mount(
+        fixture((_, cx) => {
+          cx.app().after(1000.0, _ => ()) |> ignore
+          @ui.div().into_any()
+        }),
+      )
+      |> ignore
+    })
+  })
+  guard result is Some(@testing.PendingAtEnd(pending~)) else {
+    fail("应当报出遗留的定时器：\{describe(result)}")
+  }
+  assert_eq(pending, "1 个定时器，最早的在 1000 毫秒后")
+}
+
+///|
+test "多个种子：失败时报出种子" {
+  let seen = []
+  let result = raised(() => {
+    @testing.run(iterations=3, t => {
+      seen.push(t.seed())
+      if t.seed() == 2UL {
+        fail("第三轮失败")
+      }
+    })
+  })
+  assert_eq(seen, [0UL, 1UL, 2UL])
+  guard result is Some(@testing.SeedFailed(seed~, message~)) else {
+    fail("应当报出种子：\{describe(result)}")
+  }
+  assert_eq(seed, 2UL)
+  assert_true(message.contains("第三轮失败"))
+}
+
+///|
+test "待办：输入框自动获得焦点，输入法提交、回车添加，点勾选框切换" {
+  @testing.run(setup=@showcase.bind_todo_keys, t => {
+    let todo = t.mount(@showcase.Todo::new)
+    t.type_text("买菜")
+    t.press("enter")
+    t.enter_text(@testing.by_kind(Input), "写周报")
+    t.press("enter")
+    assert_eq(t.read(todo).items(), [("买菜", false), ("写周报", false)])
+    t.tap(@testing.by_id("check").descendant(of=@testing.by_id("todo-1")))
+    assert_eq(t.read(todo).items(), [("买菜", false), ("写周报", true)])
+    t.expect_one(@testing.by_text("1 项未完成 · 共 2 项"))
+  })
+}
+
+///|
+test "模拟输入法：拼音组字、选词提交、删字都走原生编辑器的协议" {
+  @testing.run(input=Touch, width=360.0, height=640.0, t => {
+    let todo = t.mount(cx => @showcase.Todo::touch(cx))
+    let ime = t.text_input()
+    assert_false(ime.is_active())
+    t.tap(@testing.by_kind(Input))
+    assert_true(ime.is_active())
+    ime.clear_log()
+    ime.compose("ni")
+    ime.compose("ni hao")
+    ime.commit("你好")
+    ime.delete_surrounding(1, 0)
+    ime.commit("们")
+    let input = t.read(todo).input()
+    assert_eq(t.read(input).text(), "你们")
+    assert_eq(ime.text(), "你们")
+    assert_eq(ime.selection(), (2, 2))
+    // 框架把每次变化都同步回原生编辑器；组字中框架不重启输入
+    assert_eq(ime.log().map(s => (s.text, s.start, s.end, s.reset)), [
+      ("ni", 2, 2, false),
+      ("ni hao", 6, 6, false),
+      ("你好", 2, 2, false),
+      ("你", 1, 1, false),
+      ("你们", 2, 2, false),
+    ])
+    // 失焦后关闭编辑器、收起键盘
+    t.window().blur()
+    t.pump()
+    assert_false(ime.is_active())
+    assert_eq(ime.log()[ime.log().length() - 1].focus, -1)
+  })
+}
+
+///|
+test "手势：按住拖动，中途失败时 defer 松开" {
+  @testing.run(t => {
+    let events = []
+    t.mount(
+      fixture((_, _) => {
+        @ui.div()
+        .id("pad")
+        .w(300.0)
+        .h(300.0)
+        .on_mouse_down(Left, (e, _, _) => {
+          events.push("down \{e.position.x.to_int()},\{e.position.y.to_int()}")
+        })
+        .on_mouse_up(Left, (e, _, _) => {
+          events.push("up \{e.position.x.to_int()},\{e.position.y.to_int()}")
+        })
+        .into_any()
+      }),
+    )
+    |> ignore
+    t.drag(@testing.by_id("pad"), 40.0, -20.0)
+    assert_eq(events, ["down 150,150", "up 190,130"])
+    let gesture = t.start_gesture({ x: 10.0, y: 10.0, })
+    gesture.move_by(5.0, 5.0)
+    gesture.cancel()
+    gesture.cancel()
+    assert_eq(events, ["down 150,150", "up 190,130", "down 10,10", "up 15,15"])
+  })
+}
+
+///|
+test "滚动到看得见：列表滚到第 40 行再点它" {
+  for input in [@testing.InputMode::Mouse, Touch] {
+    @testing.run(input~, width=300.0, height=300.0, t => {
+      let tapped = Ref(-1)
+      let scroll = @ui.ScrollHandle::new()
+      t.mount(
+        fixture((_, _) => {
+          let list = @ui.div()
+            .id("list")
+            .w(300.0)
+            .h(300.0)
+            .flex_col()
+            .overflow_y_scroll(scroll)
+          for i in 0..<60 {
+            list.child(
+              @ui.div()
+              .id("row-\{i}")
+              .h(48.0)
+              .flex_none()
+              .on_click((_, _, _) => tapped.val = i)
+              .child("第 \{i} 行"),
+            )
+            |> ignore
+          }
+          list.into_any()
+        }),
+      )
+      |> ignore
+      let row = @testing.by_id("row-40")
+      t.scroll_until_visible(row, @testing.by_id("list"), step=100.0)
+      t.tap(row)
+      assert_eq(tapped.val, 40)
+      t.pump_and_settle()
+    })
+  }
+}
+
+///|
+test "无障碍：点击区域太小、文字对比度不够都列出来" {
+  @testing.run(t => {
+    t.mount(
+      fixture((_, _) => {
+        @ui.div()
+        .bg(@scene.rgb(0xFFFFFFU))
+        .child(button("ok", "OK", () => ()).text_color(@scene.rgb(0x111111U)))
+        .child(
+          @ui.div()
+          .id("tiny")
+          .w(20.0)
+          .h(20.0)
+          .on_click((_, _, _) => ())
+          .text_color(@scene.rgb(0xCCCCCCU))
+          .child("x"),
+        )
+        .into_any()
+      }),
+    )
+    |> ignore
+    let small = raised(() => t.expect_guideline(@testing.tap_target()))
+    guard small is Some(@testing.GuidelineFailed(violations~, ..)) else {
+      fail("应当报出点击区域太小：\{describe(small)}")
+    }
+    assert_eq(violations, ["Div #tiny [0, 48, 20x20]：只有 20x20"])
+    let faint = raised(() => t.expect_guideline(@testing.text_contrast()))
+    guard faint is Some(@testing.GuidelineFailed(violations~, ..)) else {
+      fail("应当报出对比度不够：\{describe(faint)}")
+    }
+    assert_eq(violations, ["Text \"x\" [0, 48, 20x20]：对比度 1.61"])
+    assert_true(
+      @testing.contrast_ratio(@scene.rgb(0x000000U), @scene.rgb(0xFFFFFFU)) >
+      20.9,
+    )
+  })
+}
+
+///|
+test "变体：浅色和深色、鼠标和触屏下各跑一次" {
+  let results = @testing.variants(
+    appearance=[Light, Dark],
+    input=[Mouse, Touch],
+    setup=@showcase.bind_counter_keys,
+    t => {
+      let counter = t.mount(@showcase.Counter::new)
+      t.tap(@testing.by_id("increment"))
+      t.read(counter).count()
+    },
+  )
+  assert_eq(results.map(r => ("\{r.0}", r.1)), [
+    ("浅色/从左到右/鼠标", 1),
+    ("浅色/从左到右/触屏", 1),
+    ("深色/从左到右/鼠标", 1),
+    ("深色/从左到右/触屏", 1),
+  ])
+}
+
+///|
+test "假平台：剪贴板、通知、文件选择都有记录" {
+  @testing.run(t => {
+    let picked = Ref(@ui.FileSelection::Unavailable)
+    t.mount(
+      fixture((_, cx) => {
+        @ui.div()
+        .child(
+          button("copy", "复制", () => {
+            cx.app().write_clipboard("hello")
+            cx.app().show_notification("已复制", "hello")
+          }),
+        )
+        .child(
+          button("open", "打开", () => {
+            picked.val = cx.app().choose_files(OpenFile)
+          }),
+        )
+        .into_any()
+      }),
+    )
+    |> ignore
+    t.tap(@testing.by_id("copy"))
+    assert_eq(t.clipboard(), Some("hello"))
+    assert_eq(t.notifications(), [("已复制", "hello")])
+    t.set_file_picker_result(Selected(["/tmp/a.txt"]))
+    t.tap(@testing.by_id("open"))
+    assert_true(picked.val is Selected(["/tmp/a.txt"]))
+  })
+}

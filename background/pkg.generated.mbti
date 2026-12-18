@@ -12,6 +12,7 @@ import {
 // Types and methods
 type Executor
 pub fn Executor::cancel(Self, TaskId) -> Unit
+pub fn Executor::deterministic(UInt64) -> Self
 pub fn Executor::new() -> Self
 pub fn Executor::outstanding(Self) -> Int32
 pub fn Executor::spawn(Self, Job) -> TaskId

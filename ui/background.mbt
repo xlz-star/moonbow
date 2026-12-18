@@ -101,6 +101,41 @@ pub fn App::wait_background(self : App) -> Unit {
 }
 
 ///|
+/// 改用确定性的后台执行器（见 `@background.Executor::deterministic`）：之后提交的
+/// 后台任务不在工作线程上执行，而是在 `poll_background` / `wait_background`
+/// 时于当前线程按 `seed` 决定的顺序执行并交付。界面测试用它让后台任务的完成
+/// 顺序可以重现。必须在提交任何后台任务之前调用。
+pub fn App::set_deterministic_background(self : App, seed : UInt64) -> Unit {
+  guard self.background_callbacks.is_empty() else {
+    abort(
+      "set_deterministic_background 必须在提交后台任务之前调用",
+    )
+  }
+  self.background = Some(@background.Executor::deterministic(seed))
+}
+
+///|
+/// 还没完成的异步工作，测试结束时据此检查有没有遗留。
+#derive(Eq, Debug)
+pub(all) struct PendingWork {
+  /// 还没交付的后台任务
+  background : Int32
+  /// 还没调用的定时器
+  timers : Int32
+  /// 还在收听的消息流
+  streams : Int32
+}
+
+///|
+pub fn App::pending_work(self : App) -> PendingWork {
+  {
+    background: self.background_callbacks.length(),
+    timers: self.timers.length(),
+    streams: self.streams.length(),
+  }
+}
+
+///|
 /// `App::listen` 登记的一个消息流。
 priv struct StreamListener {
   stream : @background.Stream

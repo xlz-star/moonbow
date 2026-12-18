@@ -237,6 +237,7 @@ pub fn App::next_window_request(Self) -> WindowRequest?
 pub fn App::now(Self) -> Double
 pub fn[T] App::observe(Self, Entity[T], (Entity[T], Self) -> Unit) -> Subscription
 pub fn App::open_window(Self, (Window, Self) -> Unit, title? : String, width? : Float, height? : Float, minimum? : (Float, Float), background? : @scene.Rgba, on_error? : (String) -> Unit) -> Unit
+pub fn App::pending_work(Self) -> PendingWork
 pub fn App::poll_background(Self) -> Int32
 pub fn App::read_clipboard(Self) -> String?
 pub fn App::read_clipboard_files(Self) -> Array[String]
@@ -247,10 +248,12 @@ pub fn[T] App::release(Self, Entity[T]) -> Unit
 pub fn App::request_attention(Self, critical? : Bool) -> Unit
 pub fn App::request_quit(Self) -> Bool
 pub fn App::set_active_drag_cursor_style(Self, CursorStyle, Window) -> Bool
+pub fn App::set_caret_blink(Self, Bool) -> Unit
 pub fn App::set_clipboard(Self, () -> String?, (String) -> Unit) -> Unit
 pub fn App::set_clipboard_media(Self, image? : () -> Bytes?, files? : () -> Array[String]) -> Unit
 pub fn App::set_clock(Self, () -> Double) -> Unit
 pub fn App::set_desktop(Self, notify? : (String, String) -> Unit, badge? : (String) -> Unit, attention? : (Bool) -> Unit) -> Unit
+pub fn App::set_deterministic_background(Self, UInt64) -> Unit
 pub fn App::set_dock_badge(Self, String) -> Unit
 pub fn App::set_file_picker(Self, (FileDialog, String) -> FileSelection) -> Unit
 pub fn App::set_reduce_motion(Self, Bool) -> Unit
@@ -577,6 +580,18 @@ pub fn Easing::sample(Self, Float) -> Float
 pub fn Easing::steps(Int32, StepPosition) -> Self raise EasingError
 pub impl Default for Easing
 
+#derive(Eq, @debug.Debug)
+pub(all) struct EditorSync {
+  focus : Int32
+  text : String
+  changed : Bool
+  start : Int32
+  end : Int32
+  reset : Bool
+  keyboard : KeyboardOptions?
+  caret : @scene.Bounds
+}
+
 pub(all) struct Empty {
 }
 pub fn Empty::view(App) -> Entity[Self]
@@ -693,6 +708,34 @@ pub(all) struct InputHandler {
   cursor_bounds : () -> @scene.Bounds?
   text : () -> String
   selected_range : () -> (Int32, Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InspectKind {
+  Root
+  Div
+  Text
+  Input
+  Image
+  Svg
+}
+
+pub struct InspectNode {
+  kind : InspectKind
+  id : String?
+  path : String
+  bounds : @scene.Bounds
+  visible : @scene.Bounds?
+  text : String?
+  view : Int32
+  color : @scene.Rgba?
+  background : @scene.Rgba?
+  focus : Int32?
+  focused : Bool
+  hitbox : HitboxId?
+  clickable : Bool
+  scrollable : Bool
+  children : Array[InspectNode]
 }
 
 #derive(Eq, @debug.Debug)
@@ -974,6 +1017,13 @@ pub(all) enum Overflow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PendingWork {
+  background : Int32
+  timers : Int32
+  streams : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Placement {
   Top
   Bottom
@@ -983,6 +1033,14 @@ pub(all) enum Placement {
 pub fn Placement::is_horizontal(Self) -> Bool
 pub fn Placement::is_vertical(Self) -> Bool
 pub fn Placement::opposite(Self) -> Self
+
+type PlatformEditor
+pub fn PlatformEditor::detach(Self) -> Unit
+pub fn PlatformEditor::edit(Self, String, (Int32, Int32), (Int32, Int32)?) -> Unit
+pub fn PlatformEditor::editing(Self) -> Int32?
+pub fn PlatformEditor::editing_focused(Self) -> Bool
+pub fn PlatformEditor::new(Window) -> Self
+pub fn PlatformEditor::sync(Self) -> EditorSync?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PlaybackDirection {
@@ -1428,6 +1486,7 @@ pub fn Window::dispatch_ime_preedit(Self, String, (Int32, Int32)?) -> Unit
 pub fn Window::dispatch_ime_selection(Self, (Int32, Int32)) -> Unit
 pub fn Window::dispatch_key_down(Self, KeyDownEvent) -> Bool
 pub fn Window::dispatch_mouse_event(Self, MouseEvent) -> Unit
+pub fn Window::dispatch_soft_key(Self, String, Modifiers) -> Bool
 pub fn Window::dispatch_touch_scroll(Self, ScrollWheelEvent, momentum? : Bool) -> Bool
 pub fn Window::dispose(Self) -> Unit
 pub fn Window::draw(Self, AnyElement, Float, Float, Float) -> Unit
@@ -1439,11 +1498,13 @@ pub fn Window::focused_id(Self) -> Int32?
 pub fn Window::frame_count(Self) -> Int32
 pub fn Window::global_element_id(Self) -> String
 pub fn Window::handle_input(Self, FocusHandle, InputHandler, set_selection? : ((Int32, Int32)) -> Unit, keyboard? : KeyboardOptions) -> Unit
+pub fn Window::hitboxes_at(Self, Point) -> Array[HitboxId]
 pub fn Window::image_error(Self, ImageSource) -> String?
 pub fn Window::image_size(Self, ImageSource) -> (Int32, Int32)?
 pub fn Window::ime_cursor_bounds(Self) -> @scene.Bounds?
 pub fn Window::inherited_text_color(Self, @scene.Rgba) -> @scene.Rgba
 pub fn Window::insert_hitbox(Self, @scene.Bounds, occlude? : Bool, cursor? : CursorStyle) -> HitboxId
+pub fn Window::inspect(Self) -> InspectNode
 pub fn Window::is_active(Self) -> Bool
 pub fn Window::is_closing(Self) -> Bool
 pub fn Window::is_dirty(Self) -> Bool
@@ -1451,6 +1512,7 @@ pub fn Window::is_focus_rendered(Self, Int32) -> Bool
 pub fn Window::is_group_active(Self, String) -> Bool
 pub fn Window::is_group_hovered(Self, String) -> Bool
 pub fn Window::is_hovered(Self, HitboxId) -> Bool
+pub fn Window::is_inspecting(Self) -> Bool
 pub fn Window::keyboard_options(Self) -> KeyboardOptions?
 pub fn Window::last_input_was_keyboard(Self) -> Bool
 pub fn Window::modifiers(Self) -> Modifiers
@@ -1494,6 +1556,7 @@ pub fn Window::scale(Self) -> Float
 pub fn Window::scene(Self) -> @scene.Scene
 pub fn Window::set_active(Self, Bool) -> Unit
 pub fn Window::set_appearance(Self, WindowAppearance) -> Unit
+pub fn Window::set_inspect(Self, Bool) -> Unit
 pub fn[T] Window::set_keyed_state(Self, KeyedState[T], String, T) -> Unit
 pub fn Window::set_layout_rounding(Self, Bool) -> Unit
 pub fn Window::set_modifiers(Self, Modifiers) -> Unit

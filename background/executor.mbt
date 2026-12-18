@@ -56,28 +56,73 @@ pub struct TaskId(Int64)
 /// 一定是提交顺序。每个 `Executor` 只能取回自己提交的任务。`Executor` 被释放时，
 /// 它排队中的任务和还没取走的结果都被丢弃。
 ///
+/// 测试用 `Executor::deterministic` 创建的执行器不启动线程，见它的说明。
+///
 /// `Executor` 的方法只能在创建它的线程上调用。
 struct Executor {
-  channel : Channel
+  backend : Backend
+}
+
+///|
+priv enum Backend {
+  Threads(Channel)
+  Manual(ManualQueue)
+}
+
+///|
+/// 确定性执行器的队列：任务在取结果时才在调用线程上执行。
+priv struct ManualQueue {
+  jobs : Array[(Int64, Job)]
+  mut next_id : Int64
+  /// splitmix64 的状态，决定完成顺序
+  mut state : UInt64
 }
 
 ///|
 pub fn Executor::new() -> Executor {
-  { channel: channel_new(), }
+  { backend: Threads(channel_new()), }
+}
+
+///|
+/// 测试用的确定性执行器：不启动工作线程，提交的任务先排队，`try_next` /
+/// `wait_next` 时从排队的任务里按 `seed` 决定的伪随机顺序挑一个，在调用线程上
+/// 执行后交回（与 GPUI 测试调度器的做法相同）。同一个 `seed` 每次的完成顺序都
+/// 一样；换不同的 `seed` 多跑几遍可以暴露依赖完成顺序的竞态。
+pub fn Executor::deterministic(seed : UInt64) -> Executor {
+  { backend: Manual({ jobs: [], next_id: 0L, state: seed, }), }
+}
+
+///|
+fn ManualQueue::next_random(self : ManualQueue) -> UInt64 {
+  self.state = self.state + 0x9E3779B97F4A7C15UL
+  let mut z = self.state
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
+  z ^ (z >> 31)
 }
 
 ///|
 /// 提交任务，返回它的编号。之后 `job` 不能再提交或执行；任务完成后由
 /// `try_next` / `wait_next` 交回。
 pub fn Executor::spawn(self : Executor, job : Job) -> TaskId {
-  TaskId(channel_submit(self.channel, job))
+  match self.backend {
+    Threads(channel) => TaskId(channel_submit(channel, job))
+    Manual(queue) => {
+      queue.next_id += 1L
+      queue.jobs.push((queue.next_id, job))
+      TaskId(queue.next_id)
+    }
+  }
 }
 
 ///|
 /// 取消任务：还没开始的不再执行；正在执行的跑完后丢弃；已完成、还没取走的
 /// 直接丢弃。对已经取走的任务没有效果。
 pub fn Executor::cancel(self : Executor, task : TaskId) -> Unit {
-  channel_cancel(self.channel, task.0)
+  match self.backend {
+    Threads(channel) => channel_cancel(channel, task.0)
+    Manual(queue) => queue.jobs.retain(entry => entry.0 != task.0)
+  }
 }
 
 ///|
@@ -94,16 +139,30 @@ pub fn Executor::wait_next(self : Executor) -> (TaskId, Job)? {
 
 ///|
 fn Executor::next(self : Executor, block : Bool) -> (TaskId, Job)? {
-  let id = channel_next(self.channel, block)
-  if id == 0L {
-    None
-  } else {
-    Some((TaskId(id), channel_take(self.channel)))
+  match self.backend {
+    Threads(channel) => {
+      let id = channel_next(channel, block)
+      if id == 0L {
+        None
+      } else {
+        Some((TaskId(id), channel_take(channel)))
+      }
+    }
+    Manual(queue) => {
+      guard !queue.jobs.is_empty() else { return None }
+      let index = (queue.next_random() % queue.jobs.length().to_uint64()).to_int()
+      let (id, job) = queue.jobs.remove(index)
+      job.run_now()
+      Some((TaskId(id), job))
+    }
   }
 }
 
 ///|
 /// 排队中和执行中、没有取消的任务数（不含已完成、还没取走的）。
 pub fn Executor::outstanding(self : Executor) -> Int32 {
-  channel_outstanding(self.channel)
+  match self.backend {
+    Threads(channel) => channel_outstanding(channel)
+    Manual(queue) => queue.jobs.length()
+  }
 }

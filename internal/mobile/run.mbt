@@ -6,9 +6,8 @@ priv struct Host {
   on_render_error : (String) -> Unit
   mut renderer : @native_gpu.Renderer?
   mut size : (UInt32, UInt32)
-  mut editing : Int32?
-  mut marked : (Int32, Int32)?
-  mut last_text : String?
+  /// 和原生编辑器的同步状态，见 `@ui.PlatformEditor`
+  editor : @ui.PlatformEditor
 }
 
 ///|
@@ -40,16 +39,15 @@ pub fn start(
     },
     set_clipboard_text,
   )
+  let window = @ui.Window::new(app)
   running.val = Some({
-    window: @ui.Window::new(app),
+    window,
     background,
     init: Some(init),
     on_render_error,
     renderer: None,
     size: (0U, 0U),
-    editing: None,
-    marked: None,
-    last_text: None,
+    editor: @ui.PlatformEditor::new(window),
   })
 }
 
@@ -203,9 +201,7 @@ pub fn event(
       window.set_active(false)
       if kind == 2 {
         host.release_renderer()
-        host.editing = None
-        host.last_text = None
-        host.marked = None
+        host.editor.detach()
       }
     }
     // 后台收到内存警告时先释放 GPU 资源，回到前台由 draw 重建，保留输入和应用状态。

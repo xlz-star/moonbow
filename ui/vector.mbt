@@ -69,8 +69,10 @@ pub impl Element for Svg with fn request_layout(self, window) {
 }
 
 ///|
-pub impl Element for Svg with fn prepaint(_, _, _) {
-
+pub impl Element for Svg with fn prepaint(self, bounds, window) {
+  if window.inspecting {
+    window.inspect_record(Svg, bounds, color=self.resolved_color) |> ignore
+  }
 }
 
 ///|

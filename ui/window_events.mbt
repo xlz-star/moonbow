@@ -68,6 +68,8 @@ fn Window::begin_interaction_frame(self : Window) -> Unit {
   self.dispatch_current = 0
   self.tab_stops.clear()
   self.element_ids.clear()
+  self.inspect_records.clear()
+  self.inspect_parent = -1
   self.parent_bounds.clear()
   self.parent_borders.clear()
   self.next_element_states.clear()

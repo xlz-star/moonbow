@@ -176,6 +176,12 @@ struct Window {
   mut next_element_states : @hashmap.HashMap[String, ElementState]
   /// 视图缓存，见 `view_cache.mbt`
   caches : ViewCaches
+  /// 预绘制时登记检查记录，见 `inspect.mbt`
+  mut inspecting : Bool
+  /// 本帧登记的检查记录，按预绘制顺序
+  inspect_records : Array[InspectRecord]
+  /// 正在预绘制的元素的检查记录（`inspect_records` 的下标），没有时是 -1
+  mut inspect_parent : Int32
 }
 
 ///|
@@ -265,6 +271,9 @@ pub fn Window::new(app : App) -> Window {
     element_states: @hashmap.HashMap([]),
     next_element_states: @hashmap.HashMap([]),
     caches: ViewCaches::new(),
+    inspecting: false,
+    inspect_records: [],
+    inspect_parent: -1,
   }
   app.windows.push(window)
   window

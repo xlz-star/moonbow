@@ -40,6 +40,8 @@ priv struct DeferredDraw {
   mut paint_colors : Array[@scene.Rgba]
   /// 原位置的键盘分发节点，推迟绘制的内容挂在它下面
   mut dispatch_parent : Int32
+  /// 原位置的检查记录，推迟预绘制的内容挂在它下面，见 `inspect.mbt`
+  inspect_parent : Int32
 }
 
 ///|
@@ -114,6 +116,7 @@ pub impl Element for Deferred with fn prepaint(self, bounds, window) {
     priority,
     processed: false,
     dispatch_parent: 0,
+    inspect_parent: window.inspect_parent,
   })
 }
 
@@ -168,6 +171,7 @@ fn Window::prepaint_deferred(self : Window) -> Unit {
     self.enter_element_path(draw.element_ids)
     self.painting_view = draw.view
     self.deferred_floor = Some(draw.priority)
+    self.inspect_parent = draw.inspect_parent
     // 原位置的父元素：树已经预绘制完，栈是空的，换成登记时记下的
     self.parent_bounds.clear()
     if draw.parent is Some(parent) {
@@ -182,6 +186,7 @@ fn Window::prepaint_deferred(self : Window) -> Unit {
     self.text_styles.pop() |> ignore
   }
   self.parent_bounds.clear()
+  self.inspect_parent = -1
   self.deferred_floor = None
   self.element_ids.clear()
   self.painting_view = -1

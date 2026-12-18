@@ -188,3 +188,50 @@ test "压力：两个 Executor 交替提交大量任务，结果都正确" {
   }
   assert_eq(received, 500)
 }
+
+///|
+fn deterministic_order(seed : UInt64) -> Array[Int32] {
+  let executor = @background.Executor::deterministic(seed)
+  for i in 0..<8 {
+    executor.spawn(test_job(i, 0)) |> ignore
+  }
+  let order = []
+  while executor.try_next() is Some((_, job)) {
+    order.push(test_result(job) / 2)
+  }
+  order
+}
+
+///|
+test "确定性执行器：同一个种子完成顺序相同，换种子顺序会变，任务在调用线程上执行" {
+  let first = deterministic_order(7UL)
+  assert_eq(first.length(), 8)
+  assert_eq(deterministic_order(7UL), first)
+  let mut differs = false
+  for seed in 0UL..<20UL {
+    if deterministic_order(seed) != first {
+      differs = true
+    }
+  }
+  assert_true(differs)
+  let sorted = first.copy()
+  sorted.sort()
+  assert_eq(sorted, [0, 1, 2, 3, 4, 5, 6, 7])
+}
+
+///|
+test "确定性执行器：取消的任务不执行，outstanding 只算排队中的任务" {
+  let executor = @background.Executor::deterministic(1UL)
+  let keep = executor.spawn(test_job(3, 0))
+  let dropped = executor.spawn(test_job(4, 0))
+  assert_eq(executor.outstanding(), 2)
+  executor.cancel(dropped)
+  assert_eq(executor.outstanding(), 1)
+  guard executor.wait_next() is Some((id, job)) else {
+    fail("没有交回任务")
+  }
+  assert_eq(id, keep)
+  assert_eq(test_result(job), 6)
+  assert_true(executor.wait_next() is None)
+  assert_eq(executor.outstanding(), 0)
+}

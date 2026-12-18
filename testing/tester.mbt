@@ -1,0 +1,381 @@
+// 界面测试的入口：在没有窗口的情况下运行应用，注入输入，推进时间，按检查树
+// 断言。运行时参照 GPUI 的 `TestAppContext`（确定性调度、假时钟、假平台），写
+// 测试用的 API 参照 Flutter 的 `WidgetTester`。
+//
+// 每个 `Tester` 有自己的应用和窗口，测试之间不共享状态：
+// - 时钟从 0 开始，只在 `pump`、`pump_and_settle` 时前进；
+// - 后台任务不起线程，在 `run_until_parked` 时按种子决定的顺序在当前线程上执行；
+// - 默认加载方块测试字体（见 `test_font`），排版不受本机字体影响；
+// - 剪贴板、文件选择、桌面通知都是假的，测试可以读取记录；
+// - 输入框的光标不闪烁，动画能停下来。
+
+///|
+/// 测试用的字体。
+pub(all) enum Fonts {
+  /// 方块测试字体：每个字符都是 1em 宽的方块，结果在各平台一致
+  Block
+  /// 本机系统字体：离屏渲染出来能看到真实文字，换台机器排版结果可能不同
+  System
+}
+
+///|
+/// 输入方式。
+#derive(Eq, Debug)
+pub(all) enum InputMode {
+  /// 桌面：点按前先移过去（有悬停），连击、右键
+  Mouse
+  /// 触屏：和移动端宿主一样，轻点一次交付按下和松开，之后没有悬停
+  Touch
+}
+
+///|
+/// 每一帧的时长（60 帧每秒），`pump_and_settle` 推进动画时用。
+pub const FRAME_MS : Double = 1000.0 / 60.0
+
+///|
+struct Tester {
+  app : @ui.App
+  window : @ui.Window
+  clock : Ref[Double]
+  seed : UInt64
+  mut width : Float
+  mut height : Float
+  scale : Float
+  input : InputMode
+  mut appearance : @ui.WindowAppearance
+  mut direction : @ui.LayoutDirection
+  mut allow_pending : Bool
+  clipboard : Ref[String?]
+  notifications : Array[(String, String)]
+  mut file_picker : @ui.FileSelection
+  text_input : FakeTextInput
+}
+
+///|
+/// 方块测试字体，所有 `Tester` 共用一份。
+let block_font : Ref[Bytes?] = Ref(None)
+
+///|
+/// 新建测试环境。`setup` 在打开窗口之前调用，用来登记按键绑定、组件库等
+/// （例如 `@kit.setup`）。
+pub fn Tester::new(
+  width~ : Float = 800.0,
+  height~ : Float = 600.0,
+  scale~ : Float = 1.0,
+  seed~ : UInt64 = 0UL,
+  fonts~ : Fonts = Block,
+  input~ : InputMode = Mouse,
+  appearance~ : @ui.WindowAppearance = Light,
+  direction~ : @ui.LayoutDirection = Ltr,
+  setup? : (@ui.App) -> Unit,
+) -> Tester {
+  let app = @ui.App::new()
+  let clock = Ref(0.0)
+  app.set_clock(() => clock.val)
+  app.set_deterministic_background(seed)
+  app.set_caret_blink(false)
+  app.set_system_reduce_motion(false)
+  app.set_system_layout_direction(direction)
+  match fonts {
+    Block => {
+      let data = match block_font.val {
+        Some(data) => data
+        None => {
+          let data = test_font()
+          block_font.val = Some(data)
+          data
+        }
+      }
+      app.text_system().load_font(data)
+      app.text_system().set_default_family(TEST_FONT_FAMILY)
+    }
+    System => app.text_system().load_system_fonts() |> ignore
+  }
+  let clipboard : Ref[String?] = Ref(None)
+  app.set_clipboard(() => clipboard.val, text => clipboard.val = Some(text))
+  let notifications = []
+  app.set_desktop(notify=(title, body) => notifications.push((title, body)))
+  if setup is Some(setup) {
+    setup(app)
+  }
+  let window = @ui.Window::new(app)
+  window.set_appearance(appearance)
+  window.set_active(true)
+  window.set_inspect(true)
+  let tester = {
+    app,
+    window,
+    clock,
+    seed,
+    width,
+    height,
+    scale,
+    input,
+    appearance,
+    direction,
+    allow_pending: false,
+    clipboard,
+    notifications,
+    file_picker: Cancelled,
+    text_input: FakeTextInput::new(window),
+  }
+  app.set_file_picker((_, _) => tester.file_picker)
+  tester.text_input.after_edit = () => tester.pump()
+  tester
+}
+
+///|
+pub fn Tester::app(self : Tester) -> @ui.App {
+  self.app
+}
+
+///|
+pub fn Tester::window(self : Tester) -> @ui.Window {
+  self.window
+}
+
+///|
+/// 这个测试环境的种子（`run` 的每一轮不同）。
+pub fn Tester::seed(self : Tester) -> UInt64 {
+  self.seed
+}
+
+///|
+pub fn Tester::input_mode(self : Tester) -> InputMode {
+  self.input
+}
+
+///|
+pub fn Tester::appearance(self : Tester) -> @ui.WindowAppearance {
+  self.appearance
+}
+
+///|
+pub fn Tester::direction(self : Tester) -> @ui.LayoutDirection {
+  self.direction
+}
+
+///|
+/// 假时钟的当前时间，毫秒。
+pub fn Tester::now(self : Tester) -> Double {
+  self.clock.val
+}
+
+///|
+/// 新建视图作为窗口的根，画一帧，返回视图实体。
+pub fn[V : @ui.Render] Tester::mount(
+  self : Tester,
+  build : (@ui.Context[V]) -> V,
+) -> @ui.Entity[V] {
+  let entity = self.app.new_entity(build)
+  self.window.set_root(entity)
+  self.pump()
+  entity
+}
+
+///|
+/// 读取视图状态（相当于 `entity.read(app)`）。
+pub fn[V] Tester::read(self : Tester, entity : @ui.Entity[V]) -> V {
+  entity.read(self.app)
+}
+
+///|
+/// 修改视图状态（相当于 `entity.update(app, f)`），之后画一帧。
+pub fn[V, R] Tester::update(
+  self : Tester,
+  entity : @ui.Entity[V],
+  f : (V, @ui.Context[V]) -> R,
+) -> R {
+  let result = entity.update(self.app, f)
+  self.pump()
+  result
+}
+
+///|
+/// 改变窗口大小（逻辑像素），画一帧。
+pub fn Tester::resize(self : Tester, width : Float, height : Float) -> Unit {
+  self.width = width
+  self.height = height
+  self.pump()
+}
+
+///|
+/// 切换浅色或深色外观，画一帧。
+pub fn Tester::set_appearance(
+  self : Tester,
+  appearance : @ui.WindowAppearance,
+) -> Unit {
+  self.appearance = appearance
+  self.window.set_appearance(appearance)
+  self.pump()
+}
+
+///|
+/// 切换布局方向，画一帧。
+pub fn Tester::set_direction(
+  self : Tester,
+  direction : @ui.LayoutDirection,
+) -> Unit {
+  self.direction = direction
+  self.app.set_system_layout_direction(direction)
+  self.pump()
+}
+
+///|
+/// 窗口脏了就画一帧，返回是否画了。
+fn Tester::frame(self : Tester) -> Bool {
+  let drawn = self.window.render_root(self.width, self.height, self.scale)
+  self.text_input.sync()
+  drawn
+}
+
+///|
+/// 时钟前进 `ms` 毫秒，交付完成的后台任务、到点的定时器和消息流，到了请求的
+/// 时间就画一帧。不执行还没开始的后台任务，见 `run_until_parked`。
+pub fn Tester::pump(self : Tester, ms~ : Double = 0.0) -> Unit {
+  self.clock.val += ms
+  self.app.poll_background() |> ignore
+  self.window.advance_time() |> ignore
+  self.frame() |> ignore
+}
+
+///|
+/// 时钟不动，把能做的都做完：执行所有已提交的后台任务（按种子决定的顺序）并
+/// 交付，调用到点的定时器，交付消息流，画帧，直到没有新的事情发生。
+/// 动画请求的下一帧只推进一次：时钟不动，再画也是同一帧。
+pub fn Tester::run_until_parked(self : Tester) -> Unit {
+  let mut ticked = false
+  for _ in 0..<10000 {
+    let delivered = self.app.poll_background()
+    let due = !ticked && self.window.advance_time()
+    ticked = ticked || due
+    let drawn = self.frame()
+    if delivered == 0 && !due && !drawn {
+      return
+    }
+  }
+  abort(
+    "run_until_parked：一万轮之后仍有新的工作，可能是零延迟的定时器互相触发",
+  )
+}
+
+///|
+/// 反复推进时钟到下一个定时器或下一帧（动画每帧前进 `FRAME_MS`），直到没有
+/// 定时器、没有帧请求为止。超过 `timeout` 毫秒还没停下来时报错，说明是什么
+/// 一直没停（例如无限转圈的加载动画）。消息流不在等待之列。
+pub fn Tester::pump_and_settle(
+  self : Tester,
+  timeout~ : Double = 10000.0,
+) -> Unit raise TesterError {
+  let start = self.clock.val
+  while true {
+    self.run_until_parked()
+    let next = earliest(self.window.next_frame_at(), self.app.next_timer_at())
+    guard next is Some(at) else { return }
+    let target = if at <= self.clock.val {
+      self.clock.val + FRAME_MS
+    } else {
+      at
+    }
+    if target - start > timeout {
+      raise Unsettled(pending=self.describe_pending())
+    }
+    self.clock.val = target
+  }
+}
+
+///|
+fn earliest(a : Double?, b : Double?) -> Double? {
+  match (a, b) {
+    (Some(x), Some(y)) => Some(x.min(y))
+    (Some(x), None) => Some(x)
+    (None, y) => y
+  }
+}
+
+///|
+/// 还在进行的工作，报错时用。
+fn Tester::describe_pending(self : Tester) -> String {
+  let parts = []
+  let now = self.clock.val
+  if self.window.next_frame_at() is Some(at) {
+    parts.push(
+      "窗口请求在 \{(at - now).to_int()} 毫秒后再画一帧（动画还在进行）",
+    )
+  }
+  let work = self.app.pending_work()
+  if work.timers > 0 {
+    let first = match self.app.next_timer_at() {
+      Some(at) => "，最早的在 \{(at - now).to_int()} 毫秒后"
+      None => ""
+    }
+    parts.push("\{work.timers} 个定时器\{first}")
+  }
+  if work.background > 0 {
+    parts.push("\{work.background} 个后台任务")
+  }
+  if work.streams > 0 {
+    parts.push("\{work.streams} 个消息流还在收听")
+  }
+  if parts.is_empty() {
+    "没有"
+  } else {
+    parts.join("；")
+  }
+}
+
+///|
+/// 允许测试结束时还有没完成的工作（例如一直在转的加载动画），见 `run`。
+pub fn Tester::allow_pending(self : Tester) -> Unit {
+  self.allow_pending = true
+}
+
+///|
+/// 测试结束：把能做的做完，检查没有遗留的定时器、帧请求、后台任务和消息流，
+/// 再释放窗口。`run` 会自动调用。
+pub fn Tester::finish(self : Tester) -> Unit raise TesterError {
+  self.run_until_parked()
+  let work = self.app.pending_work()
+  let idle = work == { background: 0, timers: 0, streams: 0, } &&
+    self.window.next_frame_at() is None
+  if !idle && !self.allow_pending {
+    let pending = self.describe_pending()
+    self.window.dispose()
+    raise PendingAtEnd(pending~)
+  }
+  self.window.dispose()
+}
+
+// ---- 假平台 ----
+
+///|
+/// 假剪贴板里的文字。
+pub fn Tester::clipboard(self : Tester) -> String? {
+  self.clipboard.val
+}
+
+///|
+pub fn Tester::set_clipboard(self : Tester, text : String?) -> Unit {
+  self.clipboard.val = text
+}
+
+///|
+/// 发出的桌面通知（标题、正文），按顺序。
+pub fn Tester::notifications(self : Tester) -> Array[(String, String)] {
+  self.notifications
+}
+
+///|
+/// 之后打开的文件选择框返回 `selection`（默认是用户取消）。
+pub fn Tester::set_file_picker_result(
+  self : Tester,
+  selection : @ui.FileSelection,
+) -> Unit {
+  self.file_picker = selection
+}
+
+///|
+/// 模拟平台输入法，见 `FakeTextInput`。
+pub fn Tester::text_input(self : Tester) -> FakeTextInput {
+  self.text_input
+}

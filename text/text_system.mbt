@@ -498,6 +498,18 @@ pub fn TextSystem::load_font(self : TextSystem, data : Bytes) -> Unit {
 }
 
 ///|
+/// 把没有指定字体族的文字（以及 `monospace`）都改用字体族 `family`。测试里只加载
+/// 一份测试字体时用它，排版结果不受本机系统字体影响。
+pub fn TextSystem::set_default_family(
+  self : TextSystem,
+  family : String,
+) -> Unit {
+  self.default_family = Name(family)
+  self.mono_family = Name(family)
+  self.last_attrs = None
+}
+
+///|
 /// 已加载的字体里有没有 `code` 的字形。
 fn TextSystem::has_glyph(self : TextSystem, code : Int32) -> Bool {
   if self.coverage.get(code) is Some(found) {

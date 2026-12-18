@@ -146,6 +146,7 @@ pub fn Window::dispose(self : Window) -> Unit {
   self.layout_state.next_nodes.clear()
   self.caches.entries.clear()
   self.caches.next_entries.clear()
+  self.inspect_records.clear()
   for cleanup in self.closed {
     cleanup()
   }
