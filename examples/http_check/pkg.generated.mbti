@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/examples/http_check"
+
+import {
+  "xlz-star/moonbow/http",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub fn run(@ui.App, () -> @http.Client, String, String, (Outcome) -> Unit, (Array[Outcome]) -> Unit) -> Unit
+
+pub let tls_bad_url : String
+
+pub let tls_ok_url : String
+
+// Errors
+
+// Types and methods
+pub struct HttpCheckView {
+  outcomes : Array[Outcome]
+  scroll : @ui.ScrollHandle
+  mut finished : Bool
+}
+pub fn HttpCheckView::new(@ui.Context[Self], () -> @http.Client, String, String) -> Self
+pub impl @ui.Render for HttpCheckView
+
+pub struct Outcome {
+  name : String
+  ok : Bool
+  detail : String
+}
+
+// Type aliases
+
+// Traits

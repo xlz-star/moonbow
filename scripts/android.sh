@@ -63,20 +63,63 @@ elif [ -n "${MOONBOW_APP_NAME:-}" ]; then
 fi
 stage=$(mktemp -d "$work/apk.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
+
+# 框架包的 Java 依赖（例如 http/okhttp 用的 OkHttp），见各包的 android-deps.txt：
+# libgpui.so 导出了声明的符号时才下载、校验 sha256 并编进 dex。lib 模式不走这里，
+# 由应用的 Gradle 工程自己声明依赖。
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+symbols=$stage/symbols
+"$bin/llvm-nm" -D --defined-only "$lib" | awk '{print $NF}' > "$symbols"
+deps=$out/deps
+jars=$stage/jars
+: > "$jars"
+find "$root" "$app" -name android-deps.txt -not -path '*/_build/*' -not -path '*/.mooncakes/*' -type f |
+  sort -u > "$stage/deps"
+while IFS= read -r list; do
+  wanted=0
+  while read -r kind value digest; do
+    case "$kind" in
+      symbol) if grep -qx "$value" "$symbols"; then wanted=1; else wanted=0; fi ;;
+      jar)
+        [ "$wanted" = 1 ] || continue
+        file=$deps/$digest.jar
+        if [ ! -f "$file" ] || [ "$(sha256 "$file")" != "$digest" ]; then
+          mkdir -p "$deps"
+          curl -fsSL --retry 2 -o "$file.tmp" "$value" || die "下载失败：$value"
+          [ "$(sha256 "$file.tmp")" = "$digest" ] || { rm -f "$file.tmp"; die "sha256 不符：$value"; }
+          mv "$file.tmp" "$file"
+        fi
+        grep -qx "$file" "$jars" || echo "$file" >> "$jars"
+        ;;
+    esac
+  done < "$list"
+done < "$stage/deps"
+
 cd "$stage"
-mkdir -p classes "lib/$abi"
+mkdir -p classes "lib/$abi" resources
 cp "$lib" "lib/$abi/libgpui.so"
+classpath=$sdkjar
+set --
+while IFS= read -r jar; do
+  set -- "$@" "$jar"
+  classpath=$classpath:$jar
+  # jar 里的资源（例如 OkHttp 的公共后缀表）放到 APK 根目录，和 Gradle 打包一致
+  unzip -qo "$jar" -x '*.class' 'META-INF/*' -d resources
+done < "$jars"
+dex_inputs="$*"
 set -- "$host_src"/dev/gpui/*.java
 if [ -d "$main_src/java" ]; then
   find "$main_src/java" -name '*.java' -type f -print > sources
   while IFS= read -r src; do set -- "$@" "$src"; done < sources
 fi
-javac -encoding UTF-8 --release 17 -classpath "$sdkjar" -d classes "$@"
+javac -encoding UTF-8 --release 17 -classpath "$classpath" -d classes "$@"
 jar --create --file classes.jar -C classes .
-"$tools/d8" --release --lib "$sdkjar" --min-api 29 --output . classes.jar
+# shellcheck disable=SC2086 # 路径由本脚本生成，不含空格
+"$tools/d8" --release --lib "$sdkjar" --min-api 29 --output . classes.jar $dex_inputs
 "$tools/aapt2" link -I "$sdkjar" --manifest "$manifest" \
   --rename-manifest-package "$bundle" -o unsigned.apk
-zip -q -0 unsigned.apk classes.dex "lib/$abi/libgpui.so"
+zip -q -0 unsigned.apk classes*.dex "lib/$abi/libgpui.so"
+if [ -n "$(ls resources)" ]; then (cd resources && zip -q -r ../unsigned.apk .); fi
 "$tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
 # 使用本地生成的测试密钥。发布时由应用自己的 Android 工程负责签名。
 key=$out/debug.keystore

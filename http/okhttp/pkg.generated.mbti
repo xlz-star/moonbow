@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/http/okhttp"
+
+import {
+  "xlz-star/moonbow/http",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub fn app_info() -> @http.AppInfo
+
+pub fn available() -> Bool
+
+pub fn client(@ui.App) -> @http.Client
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

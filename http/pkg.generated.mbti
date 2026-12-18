@@ -1,0 +1,94 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/http"
+
+import {
+  "moonbitlang/core/debug",
+  "xlz-star/moonbow/background",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub const DEFAULT_MAX_BYTES : Int32 = 16777216
+
+pub const DEFAULT_TIMEOUT_MS : Int32 = 12000
+
+pub fn c_string(String) -> Bytes
+
+// Errors
+
+// Types and methods
+pub(all) struct AppInfo {
+  name : String
+  id : String
+  version : String
+  os : String
+  os_version : String
+}
+pub fn AppInfo::decode(Bytes) -> Self
+pub fn AppInfo::user_agent(Self) -> String
+
+type Client
+pub fn Client::close(Self) -> Unit
+pub fn Client::mock(@ui.App, (Outgoing) -> Result[Response, HttpError], user_agent? : String) -> Self
+pub fn Client::new(@ui.App, &Transport, user_agent? : String) -> Self
+pub fn Client::send(Self, Request, (Result[Response, HttpError]) -> Unit) -> HttpTask
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HttpError {
+  InvalidRequest
+  Timeout
+  Unavailable
+  Tls
+  TooLarge
+  Canceled
+}
+
+type HttpTask
+pub fn HttpTask::cancel(Self) -> Unit
+pub fn HttpTask::is_pending(Self) -> Bool
+
+pub struct Outgoing {
+  url : String
+  verb : String
+  headers : Array[(String, String)]
+  body : Bytes
+  timeout_ms : Int32
+  max_bytes : Int32
+  follow_redirects : Bool
+}
+pub fn Outgoing::header_block(Self) -> Bytes
+pub fn Outgoing::sends_body(Self) -> Bool
+
+pub(all) struct Request {
+  url : String
+  verb : String
+  headers : Array[(String, String)]
+  body : Bytes
+  timeout_ms : Int32
+  max_bytes : Int32
+  follow_redirects : Bool
+}
+pub fn Request::new(String, verb? : String, headers? : Array[(String, String)], body? : Bytes, timeout_ms? : Int32, max_bytes? : Int32, follow_redirects? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Response {
+  status : Int32
+  headers : Array[(String, String)]
+  body : Bytes
+}
+pub fn Response::header(Self, String) -> String?
+pub fn Response::header_values(Self, String) -> Array[String]
+
+type Sink
+pub fn Sink::chunk(Self, BytesView) -> Unit
+pub fn Sink::finish(Self, Result[Unit, HttpError]) -> Unit
+pub fn Sink::head(Self, Int32, Array[(String, String)]) -> Unit
+pub fn Sink::listen(Self, @ui.App, @background.Stream) -> Unit
+
+// Type aliases
+
+// Traits
+pub(open) trait Transport {
+  fn start(Self, Outgoing, Sink) -> () -> Unit
+  fn close(Self) -> Unit
+}

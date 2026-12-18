@@ -75,10 +75,14 @@ const vars = {
   OBJC_FLAGS: mac || ios ? "-ObjC" : "",
   UIKIT_FLAGS: ios ? "-ObjC -fobjc-arc" : "",
 };
+// http/cupertino 在 Apple 平台用 NSURLSession，按 ARC 编译。
+vars.HTTP_APPLE_FLAGS = mac || ios ? "-ObjC -fobjc-arc" : vars.NATIVE_FLAGS;
+vars.HTTP_RCP_FLAGS = vars.NATIVE_FLAGS;
 vars.GPU_FLAGS = vars.OBJC_FLAGS;
 vars.PLATFORM_FLAGS = mac ? vars.OBJC_FLAGS : vars.NATIVE_FLAGS;
 if (ios || mac) {
   link("internal/native_gpu", "-framework Metal -framework QuartzCore -framework Foundation" + (ios ? " -framework UIKit" : " -framework AppKit"));
+  link("http/cupertino", "-framework Foundation");
 }
 if (ios) {
   link("ios", "-Wl,-dead_strip -framework UIKit -framework QuartzCore -framework Foundation");
@@ -91,6 +95,10 @@ if (ios) {
   link("ohos", "-lace_napi.z -lnative_window");
   link("internal/native_gpu", "-lEGL -lGLESv3 -lhilog_ndk.z");
   link("text", "-lnative_drawing");
+  // http/rcp 用 HMS 的 Remote Communication Kit，头文件和库不在 OpenHarmony 的 sysroot 里
+  const hms = `${process.env.DEVECO_SDK_HOME}/default/hms/native/sysroot/usr`;
+  vars.HTTP_RCP_FLAGS = `-I"${hms}/include"`;
+  link("http/rcp", `-L"${hms}/lib/${process.env.GPUI_OHOS_TRIPLE}" -lrcp_c -lbundle_ndk.z -ldeviceinfo_ndk.z`);
 } else if (mac) {
   link("vendor/window/macos", "-Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreGraphics -framework CoreVideo -framework ApplicationServices");
 } else if (win) {
@@ -101,9 +109,12 @@ if (ios) {
   if (root) vars.PLATFORM_FLAGS += ` /I"${root}/include"`;
   const sdl = root ? `"${root}/lib/${arch}/SDL3.lib"` : "SDL3.lib";
   link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib`);
+  link("http/winhttp", "winhttp.lib");
 } else {
   link("platform", "-lSDL3 -ldl");
   link("text", "-lfontconfig");
   link("background", "-pthread");
+  // libcurl 在运行时加载，没有安装时请求返回不可用
+  link("http/curl", "-ldl -pthread");
 }
 console.log(JSON.stringify({ vars, link_configs }));

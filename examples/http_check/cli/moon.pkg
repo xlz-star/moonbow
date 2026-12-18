@@ -1,0 +1,14 @@
+import {
+  "xlz-star/moonbow/examples/http_check",
+  "xlz-star/moonbow/http/system" @http_system,
+  "xlz-star/moonbow/ui",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "sleep.c" ],
+)

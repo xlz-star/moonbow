@@ -2449,6 +2449,87 @@ fn invoices() -> @ui.AnyElement {
 
 **按键**。`setup` 一次登记所有组件的按键绑定；列表、下拉选择、组合框、表格的绑定也可以单独取出（`list_bindings()`、`select_bindings()`、`combobox_bindings()`、`table_bindings()`，返回 `Array[@ui.KeyBinding]`），用来查看或自己登记。
 
+## HTTP 请求
+
+`http` 的设计和 Dart 的 `package:http` 一样：
+- `Client` 负责各端一致的规则：校验请求、补默认 User-Agent、限制正文大小和总时长、在主线程交付结果。
+- 收发交给可替换的 `Transport`，各平台用系统自带的网络栈。
+- 框架不缓存，不保存 Cookie 和凭据，也不记录 URL、请求头或正文。Cookie 由调用方自己管理。
+
+```moonbit
+// moon.pkg 里导入 "xlz-star/moonbow/http" 和 "xlz-star/moonbow/http/system" @http_system
+let client = @http_system.client(app) // 一般整个应用共用一个，持有连接池
+let task = client.send(
+  @http.Request::new(
+    "https://example.com/api/items",
+    verb="PATCH",
+    headers=[("Content-Type", "application/json"), ("Cookie", session)],
+    body=@utf8.encode("{\"done\":true}"),
+    timeout_ms=12000, // 默认 12 秒，连接、发送、收完正文的总时长
+    max_bytes=1048576, // 默认 16 MiB，超出时中止，结果是 TooLarge
+  ),
+  result => match result {
+    Ok(response) => {
+      // 非 2xx 也是 Ok；同名头逐条保留
+      let cookies = response.header_values("set-cookie")
+      ...
+    }
+    Err(Timeout) => ...
+    Err(_) => ...
+  },
+)
+task.cancel() // 中止传输，之后不再回调
+client.close() // 进行中的请求得到 Canceled
+```
+
+**统一的规则**
+
+| 项目 | 规则 |
+|---|---|
+| URL | 只接受 `http`、`https`，不能带用户信息（`user@host`）。只能是可见 ASCII，其他字符先做百分号编码；`#` 之后的部分不发送 |
+| 方法 | `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`。`GET`、`HEAD` 不能带正文，`DELETE` 可以；`POST`、`PUT`、`PATCH` 正文为空时发送 0 字节正文 |
+| 请求头 | 名字必须是 RFC 9110 的 token，值只能是可见 ASCII、空格和制表符。不能设置 `Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Keep-Alive`、`Upgrade`、`TE`、`Trailer`、`Expect`、`Accept-Encoding` 和 `Proxy-*`。不合法的请求不会发出，结果是 `InvalidRequest` |
+| User-Agent | 调用方没有设置时补 `<应用名>/<版本> (<系统> <版本>)`，只含可见 ASCII，不会用平台网络栈的默认值（`okhttp/x.y`、`Dalvik`、`CFNetwork`） |
+| 压缩 | 一律请求不压缩的正文（`Accept-Encoding: identity`），`max_bytes` 按实际收到的字节计数 |
+| 重定向 | 默认不跟随，直接返回 3xx 响应本身；`follow_redirects=true` 时跟随 |
+| 错误 | `Timeout` 超时，`Tls` 证书或握手失败，`Unavailable` 域名解析、连接失败或连接中断，`TooLarge` 正文过大，`Canceled` 被取消或客户端已关闭 |
+
+**各平台的实现**
+
+| 平台 | 包 | 网络栈 | 说明 |
+|---|---|---|---|
+| macOS、iOS | `http/cupertino` | NSURLSession（临时会话） | 系统会把同名响应头合并：`Set-Cookie` 拆回逐条，其他头按名字排序 |
+| Android | `http/okhttp` | OkHttp 4.12，C 经由 JNI 调用 | 见下文 |
+| 鸿蒙 | `http/rcp` | HMS Remote Communication Kit 的 C 接口（API 13 起） | C 接口取不到版本号，默认 User-Agent 里的版本是 `0`。目前只做了编译和链接检查，没有在设备上实测 |
+| Windows | `http/winhttp` | WinHTTP | 使用系统的证书和代理设置 |
+| Linux | `http/curl` | 运行时加载的 libcurl（`libcurl.so.4`） | 不在链接时依赖 libcurl，没有安装时请求都得到 `Unavailable` |
+
+`@http_system.client(app)` 按平台选一个实现。桌面的命令行程序没有应用信息，默认 User-Agent 用可执行文件名，版本是 `0`。
+
+**网络权限由应用声明。**
+- Android：在清单里加 `<uses-permission android:name="android.permission.INTERNET" />`。要访问明文 `http://`，还要配 `android:usesCleartextTraffic` 或网络安全配置。
+- 鸿蒙：在 `module.json5` 的 `requestPermissions` 里加 `ohos.permission.INTERNET`。
+- 框架自带的宿主清单不声明这些权限。
+
+**Android 上的 OkHttp**
+- `scripts/android.sh apk` 和 `run`：libgpui.so 用到 `http/okhttp` 时，构建脚本从 Maven Central 下载 okhttp 4.12.0、okio-jvm 3.6.0、kotlin-stdlib 1.9.10，按 [http/okhttp/android-deps.txt](http/okhttp/android-deps.txt) 校验 sha256 后编进 dex。APK 会增大约 3 MB。
+- 用 Gradle 集成（`android.sh lib` 只生成 .so）：
+  - `lib` 模式不打包 OkHttp，应用自己声明 `implementation("com.squareup.okhttp3:okhttp:4.12.0")`。
+  - OkHttp 的类和方法由 JNI 按名字查找。开启 R8 时，在 `proguardFiles(...)` 里加上 [http/okhttp/proguard-rules.pro](http/okhttp/proguard-rules.pro)。
+- `@okhttp.available()` 可以检查 OkHttp 是否可用。找不到时请求都得到 `Unavailable`，logcat 里有一条 `Moonbow` 错误。
+
+**测试**
+- `@http.Client::mock(app, handler)` 不联网，由 `handler` 根据校验过的请求给出结果，校验、正文上限和时限与真实客户端相同。
+- 也可以实现 `@http.Transport` 换成别的网络栈。
+- [examples/http_check](examples/http_check) 逐项检查各端行为是否一致，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
+
+```bash
+deno run --allow-net tools/http_check/server.ts 8787 &
+moon run examples/http_check/cli --target native
+adb reverse tcp:8787 tcp:8787 && scripts/android.sh run examples/android_http_check   # 清单要允许 INTERNET 和明文 http
+scripts/ios.sh run examples/ios_http_check
+```
+
 ## Android 原生互操作
 
 Android 和 iOS 的 MoonBit 入口分别是 `@android` 和 `@ios`，共用同一套通道类型和二进制协议。绘制、触摸、键盘和光标同步直接调用 JNI。只有业务主动发送的消息才经过通道编码。
@@ -2776,6 +2857,8 @@ fn machine_prefix() -> Bytes? {
 | `android` | Android Activity、OpenGL ES 3.1、触控、系统键盘与输入法、剪贴板、窗口避让、[平台通道与原生缓冲区](#android-原生互操作) |
 | `ohos` | HarmonyOS NEXT 的 ArkUI 宿主、XComponent、OpenGL ES 3.1、输入法、[ArkTS 通道与原生缓冲区](#鸿蒙原生互操作) |
 | `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
+| `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
+| `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
 
 `vendor/` 下是带补丁的第三方库，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
