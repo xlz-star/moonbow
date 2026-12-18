@@ -7,6 +7,7 @@
 #if defined(_WIN32)
 
 #include <process.h>
+#include <stdio.h>
 #include <winhttp.h>
 
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
@@ -278,7 +279,7 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t moonbow_winhttp_info(void) {
   winhttp_rtl_get_version get = (winhttp_rtl_get_version)(void *)GetProcAddress(
       GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
   if (get != NULL && get(&os) == 0) {
-    _snprintf(version, sizeof(version), "%lu.%lu.%lu", os.dwMajorVersion, os.dwMinorVersion,
+    snprintf(version, sizeof(version), "%lu.%lu.%lu", os.dwMajorVersion, os.dwMinorVersion,
               os.dwBuildNumber);
   }
   const char *fields[5] = {name, name, "", "Windows", version};
