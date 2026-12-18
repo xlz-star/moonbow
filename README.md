@@ -176,7 +176,7 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
   - 系统剪贴板（文字、图片、文件）、系统通知、Dock 角标。
   - [iOS 原生互操作](#ios-原生互操作)支持异步调用 Swift、直接调用 C ABI 函数和共享只读缓冲区。
 - **组件库**：`kit` 包移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的主题和组件，有浅色、深色两套主题（可以跟随系统），支持从右往左的布局。组件包括按钮、开关按钮、复选框、单选组、开关、滑块、标签栏、弹出框、提示气泡、对话框、菜单（下拉、右键、菜单栏）、下拉选择、组合框、列表、数据表格、折叠面板、提示条、角标、标签、进度条等，都支持键盘操作。
-- **可测试**：不开窗口也能完整地布局、绘制、分发事件，离屏渲染出像素。
+- **可测试**：不开窗口也能完整地布局、绘制、分发事件，离屏渲染出像素。`testing` 包提供假时钟、确定性的后台任务和假平台，可以按 id 或文字找元素、模拟点击和输入法，测试结束时检查遗留的定时器和后台任务，见[教程第 14 节](#14-测试与离屏渲染)。
 
 桌面端支持 macOS、Windows 和 Linux，使用同一套 `@platform.run` 接口。移动端使用 `@android.run`、`@ohos.run` 或 `@ios.run`。Windows、Linux 和移动端后端处于实验阶段。
 
@@ -1904,89 +1904,105 @@ fn palette() -> @ui.Div {
 
 ### 14. 测试与离屏渲染
 
-`Window::new(app)` 创建的窗口不接平台层，照样能布局、绘制、分发事件，所以界面逻辑可以直接写成单元测试。教程里的结构体都是包内私有的，测试要写在同一个包的白盒测试文件（`*_wbtest.mbt`）里：
+`testing` 包在没有窗口的情况下运行应用：找元素、点击、输入、推进时间，再断言视图的状态或界面上的内容。它的运行时参照 GPUI 的 `TestAppContext`，写法参照 Flutter 的 `WidgetTester`。在测试包的 `moon.pkg` 里导入：
+
+```moonbit
+import {
+  "xlz-star/moonbow/testing",
+} for "test"
+```
+
+教程里的结构体都是包内私有的，测试要写在同一个包的白盒测试文件（`*_wbtest.mbt`）里：
 
 ```moonbit
 ///|
-test "点击“加一”，计数变成 1" {
-  let app = @ui.App::new()
-  app.text_system().load_system_fonts() |> ignore
-  let window = @ui.Window::new(app) // 不接平台层：没有真窗口，照样布局、绘制、分发事件
-  let counter = app.new_entity(_ => Counter::{ count: 0, })
-  window.set_root(counter)
-  window.render_root(400.0, 300.0, 1.0) |> ignore
-  // 在画出来的场景里按底色找到按钮，点它的中心
-  let blue = @scene.rgb(0x2563EBU)
-  guard window.scene().quads().iter().find_first(q => q.background == blue)
-    is Some(button) else {
-    fail("没有画出按钮")
-  }
-  let center : @ui.Point = {
-    x: button.bounds.x + button.bounds.width / 2.0,
-    y: button.bounds.y + button.bounds.height / 2.0,
-  }
-  let modifiers = @ui.Modifiers::none()
-  window.dispatch_mouse_event(
-    Down({ button: Left, position: center, modifiers, }),
-  )
-  window.dispatch_mouse_event(
-    Up({ button: Left, position: center, modifiers, }),
-  )
-  assert_eq(counter.read(app).count, 1)
-  assert_true(window.is_dirty()) // notify 之后窗口等着重画
+test "点“加一”两次，计数变成 2" {
+  @testing.run(t => {
+    let counter = t.mount(_ => Counter::{ count: 0 })
+    t.tap(@testing.by_id("increment")) // 按 id 找
+    t.tap(@testing.by_text("加一")) // 按文字找
+    assert_eq(t.read(counter).count, 2)
+    t.expect_one(@testing.by_text("2"))
+  })
 }
 
 ///|
 test "回车发出输入框里的文字，Cmd+S 记一次保存" {
-  let app = @ui.App::new()
-  app.text_system().load_system_fonts() |> ignore
-  bind_editor_keys(app)
-  let window = @ui.Window::new(app)
-  let editor = app.new_entity(Editor::new)
-  window.set_root(editor)
-  window.render_root(400.0, 300.0, 1.0) |> ignore // 第一帧把焦点交给输入框
-  window.dispatch_ime_commit("你好") // 和输入法提交文字走同一条路
-  let press = (keys : String) => {
-    window.dispatch_key_down({
-      keystroke: @ui.Keystroke::parse(keys),
-      is_held: false,
-    })
-    |> ignore
-  }
-  press("enter")
-  press("cmd-s")
-  assert_eq(editor.read(app).sent, ["你好"])
-  assert_eq(editor.read(app).saved, 1)
+  @testing.run(setup=bind_editor_keys, t => {
+    let editor = t.mount(Editor::new) // 第一帧把焦点交给输入框
+    t.type_text("你好") // 和输入法提交文字走同一条路
+    t.press("enter cmd-s")
+    assert_eq(t.read(editor).sent, ["你好"])
+    assert_eq(t.read(editor).saved, 1)
+  })
 }
 
 ///|
 test "提示条两秒后消失" {
-  let app = @ui.App::new()
-  let mut now = 0.0
-  app.set_clock(() => now) // 换成假时钟，测试里自己拨时间
-  let toast = app.new_entity(_ => Toast::{ text: None, timer: None, })
-  toast.update(app, (toast, cx) => toast.show("已保存", cx))
-  now = 1000.0
-  app.poll_background() |> ignore
-  assert_true(toast.read(app).text is Some(_))
-  now = 2500.0
-  app.poll_background() |> ignore // 到点的定时器在这里调用
-  assert_true(toast.read(app).text is None)
+  @testing.run(t => {
+    let toast = t.mount(_ => Toast::{ text: None, timer: None })
+    t.update(toast, (toast, cx) => toast.show("已保存", cx))
+    t.pump(ms=1000.0) // 时钟只在测试推进时前进
+    t.expect_one(@testing.by_text("已保存"))
+    t.pump(ms=1500.0)
+    t.expect_none(@testing.by_text("已保存"))
+  })
 }
 ```
 
-测试里可以用的工具：
+每个测试有自己的应用和窗口，互不影响：
+
+- 时钟从 0 开始，只在 `pump`、`pump_and_settle` 时前进。
+- 后台任务不开线程，在 `run_until_parked` 里按种子决定的顺序在当前线程上执行。
+- 默认使用方块测试字体（每个字都是 1em 宽的方块），排版结果和本机字体无关，各平台一致；`fonts=System` 改用系统字体。
+- 剪贴板、文件选择和桌面通知都是假的，测试可以读到写入和发出的内容。输入框光标不闪烁，所以动画能停下来。
+- 测试结束时如果还有定时器、帧请求、后台任务或消息流没完成，测试失败并列出剩下的工作。确实需要一直运行的（比如转圈的加载动画），调用 `t.allow_pending()`。
 
 | 需要 | 用法 |
 |---|---|
-| 鼠标、键盘、输入法 | `dispatch_mouse_event`、`dispatch_key_down`、`dispatch_ime_commit`、`dispatch_ime_preedit` |
-| 文件拖放 | `dispatch_file_drop(Entered(...))`，然后 `dispatch_file_drop(Submit(...))` |
-| 时间 | `app.set_clock` 换成假时钟；`app.poll_background()` 调用到点的定时器，并交付已完成的后台任务 |
-| 后台任务（图片解码等） | `app.wait_background()` 阻塞到全部完成；它不等消息流，子进程的输出要自己循环调用 `poll_background` |
-| 剪贴板、通知、Dock | `app.set_clipboard`、`set_clipboard_media`、`set_desktop` 换成假的实现 |
-| 画出来的结果 | `window.scene()` 里的图元（`quads()` 等）；`@gpu.render_offscreen(scene, atlas, 背景色, 宽, 高)` 得到 RGBA 像素 |
+| 挂视图、读改状态 | `t.mount(构造函数)`、`t.read(entity)`、`t.update(entity, f)` |
+| 找元素 | `by_id`、`by_text`、`by_kind(Input)`、`by_view(entity)`、`focused()`、`by_predicate`；组合用 `.descendant(of=)`、`.ancestor(of=)`、`.first()`、`.last()`、`.at(n)`、`.visible()` |
+| 断言 | `expect_one`、`expect_none`、`exists`、`count`、`one`（取元素和它的祖先）、`all` |
+| 点击和手势 | `tap`、`double_tap`、`long_press`、`hover`、`drag`、`scroll`、`scroll_until_visible`（虚拟列表里还没建出来的行也能滚到）；`start_gesture` 分步按下、移动、松开 |
+| 键盘和文字 | `press("cmd-a backspace")`、`type_text`、`enter_text(输入框, 文字)`、`dispatch_action` |
+| 移动端输入法 | `t.text_input()` 模拟原生编辑器：`compose` 组字、`commit` 提交、`delete_surrounding`、`key` 按软键盘的键；`log()` 是框架同步给原生编辑器的每一次状态 |
+| 时间 | `pump(ms=)` 推进时钟并画一帧；`pump_and_settle()` 一直推进到动画和定时器都结束，超过时限报错并说明还有什么在动 |
+| 窗口 | `resize`、`set_appearance(Dark)`、`set_direction(Rtl)`；`run` 和 `variants` 的 `input=Touch` 按触屏方式交付输入（轻点一下，没有悬停） |
+| 假平台 | `clipboard()`、`notifications()`、`set_file_picker_result(Selected([...]))` |
+| 快照 | `inspect(t.dump(), content=...)` 把元素树写成文本，`moon test --update` 更新 |
+| 无障碍 | `expect_guideline(tap_target())` 检查点击区域不小于 44x44，`expect_guideline(text_contrast())` 检查文字对比度不低于 4.5 |
 
-离屏渲染的完整例子见 `examples/snapshot`：渲染一个视图，并写成 BMP 文件。这个仓库里的界面改动都是这样截图核对的，不需要打开窗口。
+出错信息尽量能直接定位问题：找不到时列出界面上带 id 或文字的元素（最多 12 个），找到多个时列出全部，被弹层挡住时报出挡住它的元素。要断言"这里应该点不到"，可以捕获 `@testing.TesterError` 再做模式匹配。
+
+两个用来找竞态和环境差异的工具：
+
+```moonbit
+///|
+test "换十种后台任务的完成顺序都对" {
+  // 失败时报出种子；用 SEED=7 moon test ... 只重跑那一个
+  @testing.run(iterations=10, t => {
+    ...
+  })
+}
+
+///|
+test "浅色和深色、鼠标和触屏下都能加一" {
+  let results = @testing.variants(
+    appearance=[Light, Dark],
+    input=[Mouse, Touch],
+    t => {
+      let counter = t.mount(_ => Counter::{ count: 0 })
+      t.tap(@testing.by_id("increment"))
+      t.read(counter).count
+    },
+  )
+  assert_true(results.iter().all(r => r.1 == 1))
+}
+```
+
+`testing` 建立在下面这些更底层的接口上，需要时也可以直接用：`Window::new(app)` 创建不接平台层的窗口，照样布局、绘制、分发事件；`window.dispatch_mouse_event`、`dispatch_key_down`、`dispatch_ime_commit` 注入输入；`app.set_clock` 换时钟；`app.set_deterministic_background(种子)` 让后台任务在当前线程执行；`window.set_inspect(true)` 之后 `window.inspect()` 返回元素树。
+
+要看画出来的像素，用 `window.scene()` 里的图元（`quads()` 等），或者 `@gpu.render_offscreen(scene, atlas, 背景色, 宽, 高)` 得到 RGBA 像素。完整例子见 `examples/snapshot`：它渲染一个视图并写成 BMP 文件。这个仓库里的界面改动都是这样截图核对的，不用打开窗口。
 
 ### 15. 组件库：kit
 
@@ -2861,6 +2877,7 @@ fn machine_prefix() -> Bytes? {
 | `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
 | `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
+| `testing` | 界面测试：假时钟、确定性的后台任务、方块测试字体、假平台；找元素、点击、手势、按键、模拟移动端输入法；多种子、多变体运行，元素树快照，点击区域和对比度检查，见[教程第 14 节](#14-测试与离屏渲染) |
 
 `vendor/` 下是带补丁的第三方库，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
