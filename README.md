@@ -477,7 +477,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.6.3",
+  "xlz-star/moonbow@0.6.4",
 }
 ```
 
@@ -2529,6 +2529,8 @@ moon run examples/http_check/cli --target native
 adb reverse tcp:8787 tcp:8787 && scripts/android.sh run examples/android_http_check   # 清单要允许 INTERNET 和明文 http
 scripts/ios.sh run examples/ios_http_check
 ```
+
+**已验证的范围**（0.6.4）：上面的 22 项检查在 macOS、iOS 模拟器、Android 模拟器（独立 APK，以及 Gradle 集成的 debug 包和开启 R8 的 release 包）、Windows 11（MSVC、WinHTTP）、Linux（WSL2 上的 Arch，系统 libcurl）全部通过。鸿蒙只做了交叉编译和链接检查，没有在设备上运行。
 
 ## Android 原生互操作
 
