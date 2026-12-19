@@ -116,34 +116,32 @@ test "菜单项：链接是带打开回调的普通项" {
 
 ///|
 test "子菜单挂的角：贴着窗口右边放不下时在左边；菜单底部伸出窗口时往上对齐" {
-  let window = @ui.Window::new(@ui.App::new())
-  let app = window.app()
-  window.draw(@ui.div().into_any(), 400.0, 300.0, 1.0)
-  let menu = PopupMenu::build(window, app, (menu, window, cx) => {
-    menu.submenu("更多", window, cx, (sub, _, _) => {
-      sub.menu("子项", menu_wb_action)
+  kit_run(width=400.0, height=300.0, t => {
+    let window = t.window()
+    let app = t.app()
+    t.mount_element(() => @ui.div().into_any())
+    let menu = PopupMenu::build(window, app, (menu, window, cx) => {
+      menu.submenu("更多", window, cx, (sub, _, _) => {
+        sub.menu("子项", menu_wb_action)
+      })
     })
+    let state = t.read(menu)
+    // 选中子菜单项；菜单量出来的范围还没有，宽度按 0 算：放得下，开在右边
+    state.selected_index = Some(0)
+    state.update_submenu_anchor(window, app)
+    assert_true(state.submenu_anchor is TopLeft)
+    // 菜单量出来右边贴着窗口右边：放不下，开在左边
+    let (width, height) = window.viewport_size()
+    state.bounds = @scene.Bounds::new(width - 100.0, 10.0, 100.0, 40.0)
+    state.update_submenu_anchor(window, app)
+    assert_true(state.submenu_anchor is TopRight)
+    // 同时底部伸出窗口：往上对齐
+    state.bounds = @scene.Bounds::new(width - 100.0, height - 10.0, 100.0, 40.0)
+    state.update_submenu_anchor(window, app)
+    assert_true(state.submenu_anchor is BottomRight)
+    // 回到窗口里面：右边、上对齐
+    state.bounds = @scene.Bounds::new(0.0, 0.0, 100.0, 40.0)
+    state.update_submenu_anchor(window, app)
+    assert_true(state.submenu_anchor is TopLeft)
   })
-  // 选中子菜单项；菜单量出来的范围还没有，宽度按 0 算：放得下，开在右边
-  menu.read(app).selected_index = Some(0)
-  menu.read(app).update_submenu_anchor(window, app)
-  assert_true(menu.read(app).submenu_anchor is TopLeft)
-  // 菜单量出来右边贴着窗口右边：放不下，开在左边
-  let (width, height) = window.viewport_size()
-  menu.read(app).bounds = @scene.Bounds::new(width - 100.0, 10.0, 100.0, 40.0)
-  menu.read(app).update_submenu_anchor(window, app)
-  assert_true(menu.read(app).submenu_anchor is TopRight)
-  // 同时底部伸出窗口：往上对齐
-  menu.read(app).bounds = @scene.Bounds::new(
-    width - 100.0,
-    height - 10.0,
-    100.0,
-    40.0,
-  )
-  menu.read(app).update_submenu_anchor(window, app)
-  assert_true(menu.read(app).submenu_anchor is BottomRight)
-  // 回到窗口里面：右边、上对齐
-  menu.read(app).bounds = @scene.Bounds::new(0.0, 0.0, 100.0, 40.0)
-  menu.read(app).update_submenu_anchor(window, app)
-  assert_true(menu.read(app).submenu_anchor is TopLeft)
 }

@@ -84,7 +84,6 @@ test "单选组：竖排、横排的构造器；on_click 和 on_change 共用一
     .on_click((_, _, _) => calls.val += 1)
   guard group.on_change is Some(handler) else { fail("没有回调") }
   // 后设的盖掉先设的
-  let window = @ui.Window::new(@ui.App::new())
-  handler(0, window, window.app())
+  kit_run(t => handler(0, t.window(), t.app()))
   assert_eq(calls.val, 1)
 }

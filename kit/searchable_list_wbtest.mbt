@@ -16,41 +16,48 @@ test "匹配区间：不分大小写、互不重叠、按 UTF-16 偏移；搜索
 
 ///|
 test "适配器：行只在开了 highlight_matches 时用搜索词高亮；搜索词去掉首尾空白" {
-  let app = @ui.App::new()
-  setup(app)
-  let window = @ui.Window::new(app)
-  let log : Array[String?] = []
-  let item = SearchableItem::new("Rust", "Rust")
-    .with_render((_, _) => {
-      log.push(None)
-      @ui.text("Rust").into_any()
+  kit_run(t => {
+    let window = t.window()
+    let log : Array[String?] = []
+    let item = SearchableItem::new("Rust", "Rust")
+      .with_render((_, _) => {
+        log.push(None)
+        @ui.text("Rust").into_any()
+      })
+      .with_render_highlighted((query, _, _) => {
+        log.push(Some(query))
+        @ui.text("Rust").into_any()
+      })
+    let delegate = SearchableListDelegate::from_array([item])
+    let adapter = SearchableListAdapter::new(
+      delegate,
+      (_, _, _, _) => (),
+      (_, _, _) => (),
+      (_, _) => @ui.div().into_any(),
+    )
+    let list = t.app().new_entity(cx => ListState::new(adapter, window, cx))
+    t.update(list, (state, cx) => {
+      state.set_searchable(true, cx)
+      let render_row = () => {
+        ListDelegate::render_item(
+          state.delegate(),
+          IndexPath::new(0),
+          window,
+          cx,
+        )
+        |> ignore
+      }
+      state.set_query(" ru ", cx)
+      render_row()
+      state.delegate().highlight_matches = true
+      render_row()
+      state.set_query("", cx)
+      render_row()
     })
-    .with_render_highlighted((query, _, _) => {
-      log.push(Some(query))
-      @ui.text("Rust").into_any()
-    })
-  let delegate = SearchableListDelegate::from_array([item])
-  let adapter = SearchableListAdapter::new(
-    delegate,
-    (_, _, _, _) => (),
-    (_, _, _) => (),
-    (_, _) => @ui.div().into_any(),
-  )
-  let list = app.new_entity(cx => ListState::new(adapter, window, cx))
-  list.update(app, (state, cx) => {
-    state.set_searchable(true, cx)
-    let render_row = () => {
-      ListDelegate::render_item(state.delegate(), IndexPath::new(0), window, cx)
-      |> ignore
-    }
-    state.set_query(" ru ", cx)
-    render_row()
-    state.delegate().highlight_matches = true
-    render_row()
-    state.set_query("", cx)
-    render_row()
+    assert_eq(log, [None, Some("ru"), Some("")])
+    // 改搜索词后的防抖定时器
+    t.pump_and_settle()
   })
-  assert_eq(log, [None, Some("ru"), Some("")])
 }
 
 ///|

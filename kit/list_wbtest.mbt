@@ -156,101 +156,93 @@ impl @ui.Render for WbListHost with fn render(self, _window, _cx) {
 }
 
 ///|
-fn wb_rig(
+/// 挂上列表和外面的宿主视图，画好第一帧。
+fn wb_mount(
+  t : @testing.Tester,
   counts : Array[Int32],
-) -> (@ui.App, @ui.Window, @ui.Entity[ListState[WbDelegate]], WbListHost) {
-  let app = @ui.App::new()
-  setup(app)
-  Theme::change(Light, app)
-  let window = @ui.Window::new(app)
-  let list = app.new_entity(cx => ListState::new({ counts, }, window, cx))
+) -> (@ui.Entity[ListState[WbDelegate]], WbListHost) {
+  let list = t
+    .app()
+    .new_entity(cx => ListState::new({ counts, }, t.window(), cx))
   let host = WbListHost::{ list, hold: Ref(false), height: Ref(0.0), }
-  window.set_root(app.new_entity(_ => host))
-  (app, window, list, host)
-}
-
-///|
-fn wb_draw(window : @ui.Window) -> Unit {
-  for _ in 0..<3 {
-    window.render_root(300.0, 600.0, 1.0) |> ignore
-  }
+  t.mount(_ => host) |> ignore
+  (list, host)
 }
 
 ///|
 test "列表：量行高的样本行是 item_to_measure_index 那一行；那一行不存在时取第一个有行的分区的第一行" {
-  let (app, window, list, _) = wb_rig([0, 2])
-  // 第一行的高度：各行都按样本行量到的高度算
-  let row_height = () => {
-    let cache = list.read(app).rows_cache
-    guard cache.position_of(wb_path(1, 0)) is Some(position) else {
-      abort("没有第一行")
-    }
-    cache.entries_sizes[position]
-  }
-  let steps : Array[(IndexPath, Float)] = [
-    (IndexPath::default(), 36.0),
-    (wb_path(1, 1), 48.0),
-    (wb_path(1, 99), 36.0),
-    (wb_path(99, 0), 36.0),
-  ]
-  for step in steps {
-    let (requested, expected) = step
-    list.update(app, (state, cx) => {
-      state.set_item_to_measure_index(requested, cx)
-    })
-    wb_draw(window)
-    assert_eq(row_height(), expected)
-    assert_eq(list.read(app).item_to_measure_index(), requested)
-  }
-  list.update(app, (state, cx) => {
-    state.set_item_to_measure_index(wb_path(1, 1), cx)
-  })
-  // 筛选把请求的行去掉，再去掉所有行，再恢复：请求的下标一直保留着
-  let filters : Array[(Array[Int32], Float?)] = [
-    ([0, 2], Some(48.0)),
-    ([0, 1], Some(36.0)),
-    ([0, 0], None),
-    ([0, 2], Some(48.0)),
-  ]
-  for filter in filters {
-    let (counts, expected) = filter
-    list.update(app, (state, cx) => {
-      state.delegate().counts = counts
-      cx.notify()
-    })
-    wb_draw(window)
-    match expected {
-      Some(height) => assert_eq(row_height(), height)
-      None => {
-        assert_eq(list.read(app).rows_cache.items_count, 0)
-        assert_true(list.read(app).rows_cache.entries_sizes.is_empty())
+  kit_run(width=300.0, height=600.0, t => {
+    let (list, _) = wb_mount(t, [0, 2])
+    // 第一行的高度：各行都按样本行量到的高度算
+    let row_height = () => {
+      let cache = t.read(list).rows_cache
+      guard cache.position_of(wb_path(1, 0)) is Some(position) else {
+        abort("没有第一行")
       }
+      cache.entries_sizes[position]
     }
-    assert_eq(list.read(app).item_to_measure_index(), wb_path(1, 1))
-  }
+    let steps : Array[(IndexPath, Float)] = [
+      (IndexPath::default(), 36.0),
+      (wb_path(1, 1), 48.0),
+      (wb_path(1, 99), 36.0),
+      (wb_path(99, 0), 36.0),
+    ]
+    for step in steps {
+      let (requested, expected) = step
+      t.update(list, (state, cx) => {
+        state.set_item_to_measure_index(requested, cx)
+      })
+      assert_eq(row_height(), expected)
+      assert_eq(t.read(list).item_to_measure_index(), requested)
+    }
+    t.update(list, (state, cx) => {
+      state.set_item_to_measure_index(wb_path(1, 1), cx)
+    })
+    // 筛选把请求的行去掉，再去掉所有行，再恢复：请求的下标一直保留着
+    let filters : Array[(Array[Int32], Float?)] = [
+      ([0, 2], Some(48.0)),
+      ([0, 1], Some(36.0)),
+      ([0, 0], None),
+      ([0, 2], Some(48.0)),
+    ]
+    for filter in filters {
+      let (counts, expected) = filter
+      t.update(list, (state, cx) => {
+        state.delegate().counts = counts
+        cx.notify()
+      })
+      match expected {
+        Some(height) => assert_eq(row_height(), height)
+        None => {
+          assert_eq(t.read(list).rows_cache.items_count, 0)
+          assert_true(t.read(list).rows_cache.entries_sizes.is_empty())
+        }
+      }
+      assert_eq(t.read(list).item_to_measure_index(), wb_path(1, 1))
+    }
+  })
 }
 
 ///|
 test "列表：hold_items_height 记下第一次画出的行区域高度，行变少后保持这个高度，reset 之后松开" {
   for hold in [false, true] {
-    let (app, window, list, host) = wb_rig([40])
-    wb_draw(window)
-    // 很长的列表停在 max_h
-    assert_eq(host.height.val, 200.0)
-    host.hold.val = hold
-    list.update(app, (state, cx) => {
-      state.delegate().counts = [1]
-      cx.notify()
-    })
-    wb_draw(window)
-    assert_eq(host.height.val, if hold { 200.0 } else { 36.0 })
-    if hold {
-      list.update(app, (state, cx) => {
-        state.reset_held_items_height()
+    kit_run(width=300.0, height=600.0, t => {
+      let (list, host) = wb_mount(t, [40])
+      // 很长的列表停在 max_h
+      assert_eq(host.height.val, 200.0)
+      host.hold.val = hold
+      t.update(list, (state, cx) => {
+        state.delegate().counts = [1]
         cx.notify()
       })
-      wb_draw(window)
-      assert_eq(host.height.val, 36.0)
-    }
+      assert_eq(host.height.val, if hold { 200.0 } else { 36.0 })
+      if hold {
+        t.update(list, (state, cx) => {
+          state.reset_held_items_height()
+          cx.notify()
+        })
+        assert_eq(host.height.val, 36.0)
+      }
+    })
   }
 }

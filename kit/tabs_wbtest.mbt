@@ -139,37 +139,42 @@ test "滑动指示器的目标：按标签的位置算，切换一个还在的�
 
 ///|
 test "标签菜单的项：完整的文字、没有文字的标签用图标、两样都没有的显示“未命名”；选中的打勾，禁用的灰掉，有处理的才有点击回调；菜单可滚动" {
-  let window = @ui.Window::new(@ui.App::new())
-  let handler : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit = (_, _, _) => ()
-  let long = "一个特别特别特别长的标签的完整文字，不能被截断"
-  let metas : Array[TabMenuMeta] = [
-    (Some(long), None, false, Some(handler)),
-    (Some("Two"), None, true, None),
-    (None, Some(Eye), false, Some(handler)),
-    (None, None, false, None),
-  ]
-  let menu = PopupMenu::build(window, window.app(), tab_menu_builder(metas, 0))
-  let view = menu.read(window.app())
-  assert_eq(view.menu_items.length(), 4)
-  assert_true(view.scrollable)
-  // 完整的文字
-  assert_true(view.menu_items[0].kind is Item(text, false) && text == long)
-  assert_true(view.menu_items[1].kind is Item("Two", false))
-  assert_true(view.menu_items[2].kind is Element(_))
-  assert_true(view.menu_items[3].kind is Item("未命名", false))
-  // 选中的打勾（第 0 个），禁用的灰掉（第 1 个）
-  assert_eq(view.menu_items.map(item => item.checked), [
-    true, false, false, false,
-  ])
-  assert_eq(view.menu_items.map(item => item.disabled), [
-    false, true, false, false,
-  ])
-  assert_eq(view.menu_items.map(item => item.handler is Some(_)), [
-    true, false, true, false,
-  ])
-  // 选中项换了，勾也跟着换
-  let other = PopupMenu::build(window, window.app(), tab_menu_builder(metas, 2))
-  assert_eq(other.read(window.app()).menu_items.map(item => item.checked), [
-    false, false, true, false,
-  ])
+  kit_run(t => {
+    let window = t.window()
+    let app = t.app()
+    let handler : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit = (_, _, _) => {
+      ()
+    }
+    let long = "一个特别特别特别长的标签的完整文字，不能被截断"
+    let metas : Array[TabMenuMeta] = [
+      (Some(long), None, false, Some(handler)),
+      (Some("Two"), None, true, None),
+      (None, Some(Eye), false, Some(handler)),
+      (None, None, false, None),
+    ]
+    let menu = PopupMenu::build(window, app, tab_menu_builder(metas, 0))
+    let view = t.read(menu)
+    assert_eq(view.menu_items.length(), 4)
+    assert_true(view.scrollable)
+    // 完整的文字
+    assert_true(view.menu_items[0].kind is Item(text, false) && text == long)
+    assert_true(view.menu_items[1].kind is Item("Two", false))
+    assert_true(view.menu_items[2].kind is Element(_))
+    assert_true(view.menu_items[3].kind is Item("未命名", false))
+    // 选中的打勾（第 0 个），禁用的灰掉（第 1 个）
+    assert_eq(view.menu_items.map(item => item.checked), [
+      true, false, false, false,
+    ])
+    assert_eq(view.menu_items.map(item => item.disabled), [
+      false, true, false, false,
+    ])
+    assert_eq(view.menu_items.map(item => item.handler is Some(_)), [
+      true, false, true, false,
+    ])
+    // 选中项换了，勾也跟着换
+    let other = PopupMenu::build(window, app, tab_menu_builder(metas, 2))
+    assert_eq(t.read(other).menu_items.map(item => item.checked), [
+      false, false, true, false,
+    ])
+  })
 }
