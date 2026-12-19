@@ -143,26 +143,26 @@ impl @ui.Render for ListHost with fn render(self, _window, _cx) {
 
 ///|
 fn list_rig(
+  t : @testing.Tester,
   probe : ListProbe,
   searchable~ : Bool = false,
 ) -> (@ui.App, @ui.Window, @ui.Entity[@kit.ListState[ListProbe]]) {
-  let window = kit_window()
-  let app = window.app()
+  let app = t.app()
+  let window = t.window()
   let list = app.new_entity(cx => @kit.ListState::new(probe, window, cx))
   if searchable {
-    list.update(app, (state, cx) => state.set_searchable(true, cx))
+    t.update(list, (state, cx) => state.set_searchable(true, cx))
   }
-  window.set_root(app.new_entity(_ => ListHost::{ list, }))
-  list_draw(window)
-  list.read(app).focus(window, app)
-  list_draw(window)
+  t.mount(_ => ListHost::{ list, }) |> ignore
+  t.read(list).focus(window, app)
+  t.pump()
   (app, window, list)
 }
 
 ///|
-fn list_draw(window : @ui.Window) -> Unit {
-  window.render_root(300.0, 200.0, 1.0) |> ignore
-  window.render_root(300.0, 200.0, 1.0) |> ignore
+/// 列表的第 `row` 行（下标从 0 起，跨分区连着数）。
+fn list_row(row : Int32) -> @testing.Finder {
+  @testing.by_id("row").at(row)
 }
 
 ///|
@@ -172,276 +172,283 @@ fn list_path(section : Int32, row : Int32) -> @kit.IndexPath {
 
 ///|
 test "列表：上下方向键在行之间移动，跳过分区头和分区尾，头尾回绕；回车确认选中的行" {
-  let (app, window, list) = list_rig(list_probe([2, 0, 2]))
-  let events : Array[String] = []
-  list
-  .read(app)
-  .events()
-  .subscribe((event, _) => {
-    match event {
-      Select(ix) => events.push("select \{ix.section}-\{ix.row}")
-      Confirm(ix) => events.push("confirm \{ix.section}-\{ix.row}")
-      Cancel => events.push("cancel")
-    }
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([2, 0, 2]))
+    let events : Array[String] = []
+    list
+    .read(app)
+    .events()
+    .subscribe((event, _) => {
+      match event {
+        Select(ix) => events.push("select \{ix.section}-\{ix.row}")
+        Confirm(ix) => events.push("confirm \{ix.section}-\{ix.row}")
+        Cancel => events.push("cancel")
+      }
+    })
+    |> ignore
+    // 还没有选中项：下移是第一行
+    t.press("down")
+    t.pump()
+    t.press("down")
+    t.pump()
+    // 空分区 1 整个跳过
+    t.press("down")
+    t.pump()
+    t.press("down")
+    t.pump()
+    // 最后一行再往下回到第一行
+    t.press("down")
+    t.pump()
+    t.press("up")
+    t.pump()
+    t.press("up")
+    t.pump()
+    t.press("enter")
+    assert_eq(list.read(app).selected_index(), Some(list_path(2, 0)))
+    assert_eq(events, [
+      "select 0-0", "select 0-1", "select 2-0", "select 2-1", "select 0-0", "select 2-1",
+      "select 2-0", "confirm 2-0",
+    ])
+    let probe = list.read(app).delegate()
+    assert_eq(probe.confirmed, [(Some(list_path(2, 0)), false)])
   })
-  |> ignore
-  // 还没有选中项：下移是第一行
-  key(window, "down")
-  list_draw(window)
-  key(window, "down")
-  list_draw(window)
-  // 空分区 1 整个跳过
-  key(window, "down")
-  list_draw(window)
-  key(window, "down")
-  list_draw(window)
-  // 最后一行再往下回到第一行
-  key(window, "down")
-  list_draw(window)
-  key(window, "up")
-  list_draw(window)
-  key(window, "up")
-  list_draw(window)
-  key(window, "enter")
-  assert_eq(list.read(app).selected_index(), Some(list_path(2, 0)))
-  assert_eq(events, [
-    "select 0-0", "select 0-1", "select 2-0", "select 2-1", "select 0-0", "select 2-1",
-    "select 2-0", "confirm 2-0",
-  ])
-  let probe = list.read(app).delegate()
-  assert_eq(probe.confirmed, [(Some(list_path(2, 0)), false)])
 }
 
 ///|
 test "列表：Cmd 或 Ctrl 加回车是次要确认；没有选中项时回车什么也不做；Esc 清掉选中项、通知委托、发出 Cancel" {
-  let (app, window, list) = list_rig(list_probe([3]))
-  let probe = list.read(app).delegate()
-  let cancels = Ref(0)
-  list
-  .read(app)
-  .events()
-  .subscribe((event, _) => if event is Cancel { cancels.val += 1 })
-  |> ignore
-  key(window, "enter")
-  assert_eq(probe.confirmed.length(), 0)
-  key(window, "down")
-  list_draw(window)
-  key(window, if @host.MACOS { "cmd-enter" } else { "ctrl-enter" })
-  assert_eq(probe.confirmed, [(Some(list_path(0, 0)), true)])
-  key(window, "escape")
-  assert_eq(probe.cancelled, 1)
-  assert_eq(cancels.val, 1)
-  assert_eq(list.read(app).selected_index(), None)
-  assert_eq(probe.cursor, None)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([3]))
+    let probe = list.read(app).delegate()
+    let cancels = Ref(0)
+    list
+    .read(app)
+    .events()
+    .subscribe((event, _) => if event is Cancel { cancels.val += 1 })
+    |> ignore
+    t.press("enter")
+    assert_eq(probe.confirmed.length(), 0)
+    t.press("down")
+    t.pump()
+    t.press(if @host.MACOS { "cmd-enter" } else { "ctrl-enter" })
+    assert_eq(probe.confirmed, [(Some(list_path(0, 0)), true)])
+    t.press("escape")
+    assert_eq(probe.cancelled, 1)
+    assert_eq(cancels.val, 1)
+    assert_eq(list.read(app).selected_index(), None)
+    assert_eq(probe.cursor, None)
+  })
 }
 
 ///|
 test "列表：点某一行确认它；按住 Cmd 或 Ctrl 点是次要确认；右键标记那一行，点列表外面取消标记" {
-  let (app, window, list) = list_rig(list_probe([3]))
-  let probe = list.read(app).delegate()
-  // 分区头 20 高，每行 30：第二行在 y = 50..80
-  click(window, 100.0, 65.0)
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 1)))
-  assert_eq(probe.confirmed, [(Some(list_path(0, 1)), false)])
-  list_draw(window)
-  let modifiers = {
-    ..@ui.Modifiers::none(),
-    platform: @host.MACOS,
-    control: !@host.MACOS,
-  }
-  let position = pt(100.0, 65.0)
-  window.dispatch_mouse_event(Down({ button: Left, position, modifiers, }))
-  window.dispatch_mouse_event(Up({ button: Left, position, modifiers, }))
-  assert_eq(probe.confirmed[1], (Some(list_path(0, 1)), true))
-  list_draw(window)
-  window.dispatch_mouse_event(
-    Down({
-      button: Right,
-      position: pt(100.0, 95.0),
-      modifiers: @ui.Modifiers::none(),
-    }),
-  )
-  assert_eq(list.read(app).right_clicked_index(), Some(list_path(0, 2)))
-  // 两次左键确认都会先清除右键标记。
-  assert_eq(probe.right_clicked, [None, None, Some(list_path(0, 2))])
-  list_draw(window)
-  // 点列表外面：右键标记取消
-  press_at(window, 100.0, 190.0)
-  release_at(window, 100.0, 190.0)
-  press_at(window, 5.0, 300.0)
-  assert_eq(list.read(app).right_clicked_index(), None)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, window, list) = list_rig(t, list_probe([3]))
+    let probe = list.read(app).delegate()
+    // 分区头 20 高，每行 30：第二行在 y = 50..80
+    t.tap(list_row(1))
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 1)))
+    assert_eq(probe.confirmed, [(Some(list_path(0, 1)), false)])
+    let modifiers = {
+      ..@ui.Modifiers::none(),
+      platform: @host.MACOS,
+      control: !@host.MACOS,
+    }
+    t.tap(list_row(1), modifiers~)
+    assert_eq(probe.confirmed[1], (Some(list_path(0, 1)), true))
+    // 右键只按下不松开
+    window.dispatch_mouse_event(
+      Down({
+        button: Right,
+        position: t.center(list_row(2)),
+        modifiers: @ui.Modifiers::none(),
+      }),
+    )
+    assert_eq(list.read(app).right_clicked_index(), Some(list_path(0, 2)))
+    // 两次左键确认都会先清除右键标记。
+    assert_eq(probe.right_clicked, [None, None, Some(list_path(0, 2))])
+    t.pump()
+    // 点列表里行下面的空白，再在窗口外面按下：右键标记取消
+    t.tap_at({ x: 100.0, y: 190.0, })
+    let outside = t.start_gesture({ x: 5.0, y: 300.0, })
+    assert_eq(list.read(app).right_clicked_index(), None)
+    outside.cancel()
+  })
 }
 
 ///|
 test "列表：不可选中时点击和键盘都不改变选中项" {
-  let (app, window, list) = list_rig(list_probe([3]))
-  list.update(app, (state, cx) => state.set_selectable(false, cx))
-  list_draw(window)
-  key(window, "down")
-  click(window, 100.0, 35.0)
-  assert_eq(list.read(app).selected_index(), None)
-  assert_eq(list.read(app).delegate().confirmed.length(), 0)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([3]))
+    list.update(app, (state, cx) => state.set_selectable(false, cx))
+    t.pump()
+    t.press("down")
+    t.tap(list_row(0))
+    assert_eq(list.read(app).selected_index(), None)
+    assert_eq(list.read(app).delegate().confirmed.length(), 0)
+  })
 }
 
 ///|
 test "列表：虚拟化：一万行只构建看得见的，滚轮滚动后构建的范围跟着走，滚到底露出最后一行" {
-  let (app, window, list) = list_rig(list_probe([10000]))
-  let probe = list.read(app).delegate()
-  let (start, end) = list.read(app).scroll_handle().built_range()
-  assert_eq(start, 0)
-  // 窗口 200 高：构建的行数远小于一万
-  assert_true(end < 60)
-  assert_true(probe.rendered < 200)
-  window.dispatch_mouse_event(
-    ScrollWheel({
-      position: pt(100.0, 100.0),
-      delta_x: 0.0,
-      delta_y: -6000.0,
-      modifiers: @ui.Modifiers::none(),
-      precise: true,
-      touch_phase: Moved,
-    }),
-  )
-  list_draw(window)
-  let (start, end) = list.read(app).scroll_handle().built_range()
-  assert_true(start > 100)
-  assert_true(end - start < 60)
-  assert_true(list.read(app).scroll_handle().offset() > 3000.0)
-  // 键盘上移：没有选中项时回绕到最后一行，滚过去
-  key(window, "up")
-  list_draw(window)
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 9999)))
-  let (_, end) = list.read(app).scroll_handle().built_range()
-  assert_true(end >= 10000)
-  let handle = list.read(app).scroll_handle()
-  assert_true(handle.offset() >= handle.max_offset() - 1.0)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([10000]))
+    let probe = list.read(app).delegate()
+    let (start, end) = list.read(app).scroll_handle().built_range()
+    assert_eq(start, 0)
+    // 窗口 200 高：构建的行数远小于一万
+    assert_true(end < 60)
+    assert_true(probe.rendered < 200)
+    t.scroll_at({ x: 100.0, y: 100.0, }, dy=6000.0)
+    t.pump()
+    let (start, end) = list.read(app).scroll_handle().built_range()
+    assert_true(start > 100)
+    assert_true(end - start < 60)
+    assert_true(list.read(app).scroll_handle().offset() > 3000.0)
+    // 键盘上移：没有选中项时回绕到最后一行，滚过去
+    t.press("up")
+    t.pump()
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 9999)))
+    let (_, end) = list.read(app).scroll_handle().built_range()
+    assert_true(end >= 10000)
+    let handle = list.read(app).scroll_handle()
+    assert_true(handle.offset() >= handle.max_offset() - 1.0)
+  })
 }
 
 ///|
 test "列表：键盘移动光标时只在行滑出可视区域才滚动，滚进来后行完整可见" {
-  let (app, window, list) = list_rig(list_probe([50]))
-  let handle = list.read(app).scroll_handle()
-  // 可视 200 高：分区头 20 + 6 行 = 200，第 7 行（下标 6）在下面
-  for _ in 0..<5 {
-    key(window, "down")
-    list_draw(window)
-  }
-  assert_eq(handle.offset(), 0.0)
-  for _ in 0..<2 {
-    key(window, "down")
-    list_draw(window)
-  }
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 6)))
-  // 第 7 行底边在 20 + 7 * 30 = 230，可视高度 200：滚到刚好露出
-  assert_true((handle.offset() - 30.0).abs() < 1.0)
-  // 再回到第一行：直接回到顶部
-  for _ in 0..<6 {
-    key(window, "up")
-    list_draw(window)
-  }
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
-  assert_eq(handle.offset(), 0.0)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([50]))
+    let handle = list.read(app).scroll_handle()
+    // 可视 200 高：分区头 20 + 6 行 = 200，第 7 行（下标 6）在下面
+    for _ in 0..<5 {
+      t.press("down")
+      t.pump()
+    }
+    assert_eq(handle.offset(), 0.0)
+    for _ in 0..<2 {
+      t.press("down")
+      t.pump()
+    }
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 6)))
+    // 第 7 行底边在 20 + 7 * 30 = 230，可视高度 200：滚到刚好露出
+    assert_true((handle.offset() - 30.0).abs() < 1.0)
+    // 再回到第一行：直接回到顶部
+    for _ in 0..<6 {
+      t.press("up")
+      t.pump()
+    }
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
+    assert_eq(handle.offset(), 0.0)
+  })
 }
 
 ///|
 test "列表：scroll_to_item 滚到指定行；第一行直接回到顶部" {
-  let (app, window, list) = list_rig(list_probe([100]))
-  let handle = list.read(app).scroll_handle()
-  list.update(app, (state, cx) => {
-    state.scroll_to_item(list_path(0, 40), Top, cx)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list) = list_rig(t, list_probe([100]))
+    let handle = list.read(app).scroll_handle()
+    list.update(app, (state, cx) => {
+      state.scroll_to_item(list_path(0, 40), Top, cx)
+    })
+    t.pump()
+    // 第 40 行顶边在 20 + 40 * 30 = 1220，底边 1250：贴着可视区域底边
+    assert_true((handle.offset() - 1050.0).abs() < 1.0)
+    list.update(app, (state, cx) => {
+      state.scroll_to_item(list_path(0, 0), Top, cx)
+    })
+    t.pump()
+    assert_eq(handle.offset(), 0.0)
+    list.update(app, (state, cx) => {
+      state.scroll_to_item(list_path(0, 40), Center, cx)
+    })
+    t.pump()
+    assert_true((handle.offset() - (1235.0 - 100.0)).abs() < 1.0)
   })
-  list_draw(window)
-  // 第 40 行顶边在 20 + 40 * 30 = 1220，底边 1250：贴着可视区域底边
-  assert_true((handle.offset() - 1050.0).abs() < 1.0)
-  list.update(app, (state, cx) => state.scroll_to_item(list_path(0, 0), Top, cx))
-  list_draw(window)
-  assert_eq(handle.offset(), 0.0)
-  list.update(app, (state, cx) => {
-    state.scroll_to_item(list_path(0, 40), Center, cx)
-  })
-  list_draw(window)
-  assert_true((handle.offset() - (1235.0 - 100.0)).abs() < 1.0)
 }
 
 ///|
 test "列表：加载中显示骨架屏，不构建行，键盘不起作用" {
-  let (app, window, list) = list_rig(list_probe([5]))
-  let probe = list.read(app).delegate()
-  let before = probe.rendered
-  probe.loading = true
-  list.update(app, (_, cx) => cx.notify())
-  list_draw(window)
-  key(window, "down")
-  assert_eq(list.read(app).selected_index(), None)
-  // 骨架屏里是三个骨架行
-  let skeleton = @kit.Theme::global().colors.skeleton
-  let blocks = window
-    .scene()
-    .quads()
-    .iter()
-    .filter(q => {
-      q.background == Solid(skeleton) ||
-      (match q.background {
-        Solid(c) => c.r == skeleton.r && c.g == skeleton.g && c.b == skeleton.b
-        _ => false
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, window, list) = list_rig(t, list_probe([5]))
+    let probe = list.read(app).delegate()
+    let before = probe.rendered
+    probe.loading = true
+    list.update(app, (_, cx) => cx.notify())
+    t.pump()
+    t.press("down")
+    assert_eq(list.read(app).selected_index(), None)
+    // 骨架屏里是三个骨架行
+    let skeleton = @kit.Theme::global().colors.skeleton
+    let blocks = window
+      .scene()
+      .quads()
+      .iter()
+      .filter(q => {
+        q.background == Solid(skeleton) ||
+        (match q.background {
+          Solid(c) =>
+            c.r == skeleton.r && c.g == skeleton.g && c.b == skeleton.b
+          _ => false
+        })
       })
-    })
-    .count()
-  assert_true(blocks >= 6)
-  probe.loading = false
-  list.update(app, (_, cx) => cx.notify())
-  list_draw(window)
-  assert_true(probe.rendered > before)
+      .count()
+    assert_true(blocks >= 6)
+    probe.loading = false
+    list.update(app, (_, cx) => cx.notify())
+    t.pump()
+    assert_true(probe.rendered > before)
+  })
 }
 
 ///|
 test "列表：没有行时显示委托的空状态" {
-  let (_, window, _) = list_rig(list_probe([0]))
-  // 空状态：收件箱图标，没有任何行的快照里没有行高 30 的元素
-  let tall = window
-    .scene()
-    .quads()
-    .iter()
-    .filter(q => q.bounds.height == 30.0)
-    .count()
-  assert_eq(tall, 0)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (_, window, _) = list_rig(t, list_probe([0]))
+    // 空状态：收件箱图标，没有任何行的快照里没有行高 30 的元素
+    let tall = window
+      .scene()
+      .quads()
+      .iter()
+      .filter(q => q.bounds.height == 30.0)
+      .count()
+    assert_eq(tall, 0)
+  })
 }
 
 ///|
 test "列表：搜索：set_query 把搜索词交给委托、高亮第一行、滚回顶部；转圈保持 100 毫秒；Esc 之外的清空" {
-  let window = kit_window()
-  let app = window.app()
-  let now = Ref(0.0)
-  app.set_clock(() => now.val)
-  let list = app.new_entity(cx => {
-    @kit.ListState::new(list_probe([5]), window, cx)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let window = t.window()
+    let app = window.app()
+    let list = app.new_entity(cx => {
+      @kit.ListState::new(list_probe([5]), window, cx)
+    })
+    list.update(app, (state, cx) => state.set_searchable(true, cx))
+    t.mount(_ => ListHost::{ list, }) |> ignore
+    let probe = list.read(app).delegate()
+    list.update(app, (state, cx) => state.set_query("  ab ", cx))
+    // 搜索词去掉首尾空白后交给委托
+    assert_eq(probe.queries, ["ab"])
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
+    assert_true(list.read(app).is_searching())
+    t.pump()
+    t.pump(ms=99.0)
+    assert_true(list.read(app).is_searching())
+    t.pump(ms=1.0)
+    assert_false(list.read(app).is_searching())
+    // 搜索框里输入文字也会触发搜索
+    list.read(app).focus(window, app)
+    t.pump()
+    window.dispatch_ime_commit("x")
+    t.pump()
+    assert_eq(probe.queries.last(), Some("ab x"))
+    // 没有结果：没有选中项
+    list.update(app, (state, cx) => state.set_query("abcdef", cx))
+    assert_eq(list.read(app).selected_index(), None)
+    assert_false(list.read(app).has_items(app))
+    t.pump_and_settle()
   })
-  list.update(app, (state, cx) => state.set_searchable(true, cx))
-  window.set_root(app.new_entity(_ => ListHost::{ list, }))
-  list_draw(window)
-  let probe = list.read(app).delegate()
-  list.update(app, (state, cx) => state.set_query("  ab ", cx))
-  // 搜索词去掉首尾空白后交给委托
-  assert_eq(probe.queries, ["ab"])
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
-  assert_true(list.read(app).is_searching())
-  list_draw(window)
-  now.val = 99.0
-  app.poll_background() |> ignore
-  assert_true(list.read(app).is_searching())
-  now.val = 100.0
-  app.poll_background() |> ignore
-  assert_false(list.read(app).is_searching())
-  // 搜索框里输入文字也会触发搜索
-  list.read(app).focus(window, app)
-  list_draw(window)
-  window.dispatch_ime_commit("x")
-  list_draw(window)
-  assert_eq(probe.queries.last(), Some("ab x"))
-  // 没有结果：没有选中项
-  list.update(app, (state, cx) => state.set_query("abcdef", cx))
-  assert_eq(list.read(app).selected_index(), None)
-  assert_false(list.read(app).has_items(app))
 }
 
 ///|
@@ -452,95 +459,95 @@ let list_initial_color : @scene.Rgba = @scene.rgb(0x5a6b7cU)
 test "列表：搜索框没有文字时显示初始内容，有文字就换成搜索结果" {
   let probe = list_probe([5])
   probe.initial = true
-  let (app, window, list) = list_rig(probe, searchable=true)
-  let initial = () => {
-    window
-    .scene()
-    .quads()
-    .iter()
-    .any(q => q.background == Solid(list_initial_color))
-  }
-  // 初始内容代替行：一行也没有构建
-  assert_true(initial())
-  assert_eq(list.read(app).scroll_handle().built_range(), (0, 0))
-  list.update(app, (state, cx) => state.set_query("a", cx))
-  list_draw(window)
-  assert_false(initial())
-  let (start, end) = list.read(app).scroll_handle().built_range()
-  assert_true(end > start)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, window, list) = list_rig(t, probe, searchable=true)
+    let initial = () => {
+      window
+      .scene()
+      .quads()
+      .iter()
+      .any(q => q.background == Solid(list_initial_color))
+    }
+    // 初始内容代替行：一行也没有构建
+    assert_true(initial())
+    assert_eq(list.read(app).scroll_handle().built_range(), (0, 0))
+    list.update(app, (state, cx) => state.set_query("a", cx))
+    t.pump()
+    assert_false(initial())
+    let (start, end) = list.read(app).scroll_handle().built_range()
+    assert_true(end > start)
+    t.pump_and_settle()
+  })
 }
 
 ///|
 test "列表：滚到接近底部且还有更多时请委托加载，到点才调用，没有更多就不调用" {
-  let window = kit_window()
-  let app = window.app()
-  let now = Ref(0.0)
-  app.set_clock(() => now.val)
-  let probe = list_probe([8])
-  probe.has_more = true
-  let list = app.new_entity(cx => @kit.ListState::new(probe, window, cx))
-  window.set_root(app.new_entity(_ => ListHost::{ list, }))
-  list_draw(window)
-  // 一共 10 项（分区头、8 行、分区尾），阈值默认 20：一开始就在阈值内
-  assert_eq(probe.load_mores, 0)
-  now.val = 1.0
-  app.poll_background() |> ignore
-  assert_eq(probe.load_mores, 1)
-  probe.has_more = false
-  list.update(app, (_, cx) => cx.notify())
-  list_draw(window)
-  now.val = 2.0
-  app.poll_background() |> ignore
-  assert_eq(probe.load_mores, 1)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let window = t.window()
+    let app = window.app()
+    let probe = list_probe([8])
+    probe.has_more = true
+    let list = app.new_entity(cx => @kit.ListState::new(probe, window, cx))
+    t.mount(_ => ListHost::{ list, }) |> ignore
+    // 一共 10 项（分区头、8 行、分区尾），阈值默认 20：一开始就在阈值内
+    assert_eq(probe.load_mores, 0)
+    t.pump(ms=1.0)
+    assert_eq(probe.load_mores, 1)
+    probe.has_more = false
+    list.update(app, (_, cx) => cx.notify())
+    t.pump()
+    t.pump(ms=1.0)
+    assert_eq(probe.load_mores, 1)
+  })
 }
 
 ///|
 test "列表项：禁用和分隔行不响应鼠标，也不画选中；确认过的行显示对勾" {
   let log : Array[String] = []
-  let window = kit_window()
-  let root = () => {
-    @kit.v_flex()
-    .w(200.0)
-    .child(
-      @kit.ListItem::new("a")
-      .child("可点")
-      .on_click((_, _, _) => log.push("a")),
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let root = () => {
+      @kit.v_flex()
+      .w(200.0)
+      .child(
+        @kit.ListItem::new("a")
+        .child("可点")
+        .on_click((_, _, _) => log.push("a")),
+      )
+      .child(
+        @kit.ListItem::new("b")
+        .disabled(true)
+        .child("禁用")
+        .on_click((_, _, _) => log.push("b")),
+      )
+      .child(
+        @kit.ListItem::new("c")
+        .separator()
+        .child("分隔")
+        .on_click((_, _, _) => log.push("c")),
+      )
+      .child(@kit.ListSeparatorItem::new().child("分组"))
+      .child(
+        @kit.ListItem::new("d")
+        .confirmed(true)
+        .check_icon(Check)
+        .child("已确认"),
+      )
+    }
+    t.mount_element(() => root().into_any())
+    t.tap(@testing.by_id("a"))
+    t.tap(@testing.by_id("b"))
+    t.tap(@testing.by_id("c"))
+    assert_eq(log, ["a"])
+    assert_false(@kit.Selectable::is_selected(@kit.ListItem::new("x")))
+    assert_true(
+      @kit.Selectable::is_selected(@kit.ListItem::new("x").selected(true)),
     )
-    .child(
-      @kit.ListItem::new("b")
-      .disabled(true)
-      .child("禁用")
-      .on_click((_, _, _) => log.push("b")),
+    assert_false(
+      @kit.Selectable::is_selected(
+        @kit.Selectable::selected(@kit.ListSeparatorItem::new(), true),
+      ),
     )
-    .child(
-      @kit.ListItem::new("c")
-      .separator()
-      .child("分隔")
-      .on_click((_, _, _) => log.push("c")),
-    )
-    .child(@kit.ListSeparatorItem::new().child("分组"))
-    .child(
-      @kit.ListItem::new("d")
-      .confirmed(true)
-      .check_icon(Check)
-      .child("已确认"),
-    )
-  }
-  frame(window, root())
-  // 每一行约 28.8 高（16 号字、上下内边距 4）
-  click(window, 20.0, 10.0)
-  click(window, 20.0, 40.0)
-  click(window, 20.0, 70.0)
-  assert_eq(log, ["a"])
-  assert_false(@kit.Selectable::is_selected(@kit.ListItem::new("x")))
-  assert_true(
-    @kit.Selectable::is_selected(@kit.ListItem::new("x").selected(true)),
-  )
-  assert_false(
-    @kit.Selectable::is_selected(
-      @kit.Selectable::selected(@kit.ListSeparatorItem::new(), true),
-    ),
-  )
+  })
 }
 
 ///|
@@ -548,28 +555,30 @@ test "全局列表设置：选中行默认用 list_active 底色，关掉 active
   let settings = @kit.ListSettings::global()
   assert_true(settings.active_highlight)
   let theme = @kit.Theme::global()
-  let window = kit_window()
-  let selected_bg = () => {
-    frame(
-      window,
-      @kit.v_flex()
-      .w(200.0)
-      .child(@kit.ListItem::new("a").selected(true).child("选中")),
-    )
-    let mut found : @scene.Background? = None
-    for q in window.scene().quads() {
-      if q.bounds.width == 200.0 && q.bounds.height > 20.0 {
-        found = Some(q.background)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let window = t.window()
+    let selected_bg = () => {
+      t.mount_element(() => {
+        @kit.v_flex()
+        .w(200.0)
+        .child(@kit.ListItem::new("a").selected(true).child("选中"))
+        .into_any()
+      })
+      let mut found : @scene.Background? = None
+      for q in window.scene().quads() {
+        if q.bounds.width == 200.0 && q.bounds.height > 20.0 {
+          found = Some(q.background)
+        }
       }
+      found
     }
-    found
-  }
-  assert_eq(selected_bg(), Some(theme.tokens.list_active.background))
-  settings.active_highlight = false
-  defer {
-    settings.active_highlight = true
-  }
-  assert_eq(selected_bg(), Some(theme.tokens.accent.background))
+    assert_eq(selected_bg(), Some(theme.tokens.list_active.background))
+    settings.active_highlight = false
+    defer {
+      settings.active_highlight = true
+    }
+    assert_eq(selected_bg(), Some(theme.tokens.accent.background))
+  })
 }
 
 ///|
@@ -595,10 +604,11 @@ impl @ui.Render for ListEscHost with fn render(self, _window, _cx) {
 
 ///|
 fn list_esc_rig(
+  t : @testing.Tester,
   searchable~ : Bool = false,
 ) -> (@ui.App, @ui.Window, @ui.Entity[@kit.ListState[ListProbe]], ListEscHost) {
-  let window = kit_window()
-  let app = window.app()
+  let window = t.window()
+  let app = t.app()
   let list = app.new_entity(cx => {
     @kit.ListState::new(list_probe([3]), window, cx)
   })
@@ -610,38 +620,41 @@ fn list_esc_rig(
     parent_cancels: Ref(0),
     placeholder: Ref(None),
   }
-  window.set_root(app.new_entity(_ => host))
-  list_draw(window)
+  t.mount(_ => host) |> ignore
   list.read(app).focus(window, app)
-  list_draw(window)
+  t.pump()
   (app, window, list, host)
 }
 
 ///|
 test "列表：Esc 自己处理完（清选中、通知委托、发 Cancel）后继续交给外层" {
-  let (app, window, list, host) = list_esc_rig()
-  key(window, "down")
-  list_draw(window)
-  assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
-  key(window, "escape")
-  assert_eq(list.read(app).delegate().cancelled, 1)
-  assert_eq(list.read(app).selected_index(), None)
-  assert_eq(host.parent_cancels.val, 1)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, _, list, host) = list_esc_rig(t)
+    t.press("down")
+    t.pump()
+    assert_eq(list.read(app).selected_index(), Some(list_path(0, 0)))
+    t.press("escape")
+    assert_eq(list.read(app).delegate().cancelled, 1)
+    assert_eq(list.read(app).selected_index(), None)
+    assert_eq(host.parent_cancels.val, 1)
+  })
 }
 
 ///|
 test "列表：搜索框的提示文字是输入框自己的占位文字，随 search_placeholder 改变" {
-  let (app, window, list, host) = list_esc_rig(searchable=true)
-  let input = list.read(app).query_input()
-  assert_eq(input.read(app).placeholder(), "搜索")
-  host.placeholder.val = Some("找一找")
-  window.refresh()
-  list_draw(window)
-  assert_eq(input.read(app).placeholder(), "找一找")
-  host.placeholder.val = None
-  window.refresh()
-  list_draw(window)
-  assert_eq(input.read(app).placeholder(), "搜索")
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let (app, window, list, host) = list_esc_rig(t, searchable=true)
+    let input = list.read(app).query_input()
+    assert_eq(input.read(app).placeholder(), "搜索")
+    host.placeholder.val = Some("找一找")
+    window.refresh()
+    t.pump()
+    assert_eq(input.read(app).placeholder(), "找一找")
+    host.placeholder.val = None
+    window.refresh()
+    t.pump()
+    assert_eq(input.read(app).placeholder(), "搜索")
+  })
 }
 
 ///|
@@ -672,13 +685,15 @@ impl @ui.Render for ListInPage with fn render(self, _window, _cx) {
 
 ///|
 fn list_gesture(
-  window : @ui.Window,
+  t : @testing.Tester,
   dy : Float,
   phase : @ui.TouchPhase,
 ) -> Unit {
-  window.dispatch_mouse_event(
+  t
+  .window()
+  .dispatch_mouse_event(
     ScrollWheel({
-      position: pt(100.0, 120.0),
+      position: { x: 100.0, y: 120.0, },
       delta_x: 0.0,
       delta_y: dy,
       modifiers: @ui.Modifiers::none(),
@@ -686,39 +701,40 @@ fn list_gesture(
       touch_phase: phase,
     }),
   )
-  list_draw(window)
+  t.pump()
 }
 
 ///|
 test "列表：拖过顶边时行跟着出来，反向拖动先把拉出来的收回来；关掉 scroll_bounce 以后到底把滚轮交给外层" {
   let bounce = Ref(true)
-  let window = kit_window()
-  let app = window.app()
-  let list = app.new_entity(cx => {
-    @kit.ListState::new(list_probe([10000]), window, cx)
+  kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+    let window = t.window()
+    let app = window.app()
+    let list = app.new_entity(cx => {
+      @kit.ListState::new(list_probe([10000]), window, cx)
+    })
+    let outer = @ui.ScrollHandle::new()
+    t.mount(_ => ListInPage::{ list, outer, bounce, }) |> ignore
+    let offset = () => list.read(app).scroll_handle().offset()
+    // 往上拖 50：顶上没有可滚的，拉出约 3.6 像素，滚动位置不动
+    list_gesture(t, 0.0, Started)
+    list_gesture(t, 50.0, Moved)
+    assert_eq(offset(), 0.0)
+    // 往回拖 60：先收回拖过顶边的 50（折成约 3.6 像素），其余的 10 才滚动
+    list_gesture(t, -60.0, Moved)
+    assert_eq(offset(), 10.0)
+    list_gesture(t, 0.0, Ended)
+    // 滚到底再拖：默认回弹，列表拿下整个手势，页面不滚
+    list_gesture(t, -1000000.0, Started)
+    list_gesture(t, -50.0, Moved)
+    assert_eq(outer.offset(), 0.0)
+    list_gesture(t, 0.0, Ended)
+    // 关掉回弹：到底以后滚轮交给页面
+    bounce.val = false
+    window.refresh()
+    t.pump()
+    list_gesture(t, 0.0, Started)
+    list_gesture(t, -50.0, Moved)
+    assert_eq(outer.offset(), 50.0)
   })
-  let outer = @ui.ScrollHandle::new()
-  window.set_root(app.new_entity(_ => ListInPage::{ list, outer, bounce, }))
-  list_draw(window)
-  let offset = () => list.read(app).scroll_handle().offset()
-  // 往上拖 50：顶上没有可滚的，拉出约 3.6 像素，滚动位置不动
-  list_gesture(window, 0.0, Started)
-  list_gesture(window, 50.0, Moved)
-  assert_eq(offset(), 0.0)
-  // 往回拖 60：先收回拖过顶边的 50（折成约 3.6 像素），其余的 10 才滚动
-  list_gesture(window, -60.0, Moved)
-  assert_eq(offset(), 10.0)
-  list_gesture(window, 0.0, Ended)
-  // 滚到底再拖：默认回弹，列表拿下整个手势，页面不滚
-  list_gesture(window, -1000000.0, Started)
-  list_gesture(window, -50.0, Moved)
-  assert_eq(outer.offset(), 0.0)
-  list_gesture(window, 0.0, Ended)
-  // 关掉回弹：到底以后滚轮交给页面
-  bounce.val = false
-  window.refresh()
-  list_draw(window)
-  list_gesture(window, 0.0, Started)
-  list_gesture(window, -50.0, Moved)
-  assert_eq(outer.offset(), 50.0)
 }
