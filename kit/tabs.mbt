@@ -1053,7 +1053,11 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
     wrapper.child(
       fill_probe((bounds, window) => {
         let mut changed = scroll.measure_item(ix, bounds)
-        if is_selected && has_indicator && scroll.viewport.width > 0.0 {
+        // 选中的标签禁用时不画指示器（见上），也就不会记下它的位置，不用再比
+        if is_selected &&
+          has_indicator &&
+          !tab.disabled &&
+          scroll.viewport.width > 0.0 {
           // 记下的是没滚动时的位置，指示器的目标也是按它算的（从标签条的左边量起）
           let first_x = scroll.viewport.x
           let own = scroll.items[ix]
