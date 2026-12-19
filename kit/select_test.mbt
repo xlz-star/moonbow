@@ -55,10 +55,14 @@ impl @ui.Render for RootHarness with fn render(self, _window, cx) {
 }
 
 ///|
-fn root_rig(disabled : Bool) -> (@ui.App, @ui.Window, @ui.Entity[RootHarness]) {
-  let window = kit_window()
-  let app = window.app()
-  let harness = app.new_entity(cx => RootHarness::{
+/// 挂上根元素的测试视图，把焦点给触发框。
+fn root_rig(
+  t : @testing.Tester,
+  disabled : Bool,
+) -> (@ui.App, @ui.Window, @ui.Entity[RootHarness]) {
+  let app = t.app()
+  let window = t.window()
+  let harness = t.mount(cx => RootHarness::{
     open: false,
     disabled,
     focus: cx.focus_handle(),
@@ -71,45 +75,43 @@ fn root_rig(disabled : Bool) -> (@ui.App, @ui.Window, @ui.Entity[RootHarness]) {
     parent_cancels: 0,
     parent_downs: 0,
   })
-  window.set_root(harness)
-  window.render_root(300.0, 200.0, 1.0) |> ignore
-  harness.read(app).focus.focus(window)
-  window.render_root(300.0, 200.0, 1.0) |> ignore
+  t.read(harness).focus.focus(window)
+  t.pump()
   (app, window, harness)
 }
 
 ///|
-fn root_draw(window : @ui.Window) -> Unit {
-  window.refresh()
-  window.render_root(300.0, 200.0, 1.0) |> ignore
-}
-
-///|
 test "根元素：方向键打开并把焦点交给弹出内容" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "down")
-  assert_true(harness.read(app).open)
-  assert_true(harness.read(app).content.is_focused(window))
-  assert_eq(harness.read(app).changes, [true])
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, false)
+    t.press("down")
+    assert_true(harness.read(app).open)
+    assert_true(harness.read(app).content.is_focused(window))
+    assert_eq(harness.read(app).changes, [true])
+  })
 }
 
 ///|
 test "根元素：确认键打开没打开的下拉框" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "enter")
-  assert_true(harness.read(app).open)
-  assert_true(harness.read(app).content.is_focused(window))
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, false)
+    t.press("enter")
+    assert_true(harness.read(app).open)
+    assert_true(harness.read(app).content.is_focused(window))
+  })
 }
 
 ///|
 test "根元素：没有搜索框时空格先打开、再确认" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "space")
-  assert_true(harness.read(app).open)
-  assert_true(harness.read(app).content.is_focused(window))
-  root_draw(window)
-  key(window, "space")
-  assert_eq(harness.read(app).closing, ["open", "confirm"])
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, false)
+    t.press("space")
+    assert_true(harness.read(app).open)
+    assert_true(harness.read(app).content.is_focused(window))
+    t.redraw()
+    t.press("space")
+    assert_eq(harness.read(app).closing, ["open", "confirm"])
+  })
 }
 
 ///|
@@ -134,96 +136,110 @@ fn root_type(window : @ui.Window, text : String) -> Unit {
 
 ///|
 test "根元素：搜索框里的空格是文字，不是确认" {
-  let (app, window, harness) = root_rig(false)
-  let input = app.new_entity(cx => @ui.TextInput::new(cx))
-  harness.update(app, (this, cx) => {
-    this.content = input.read(app).focus_handle()
-    this.input = Some(input)
-    cx.notify()
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, false)
+    let input = app.new_entity(cx => @ui.TextInput::new(cx))
+    harness.update(app, (this, cx) => {
+      this.content = input.read(app).focus_handle()
+      this.input = Some(input)
+      cx.notify()
+    })
+    t.redraw()
+    // 焦点在触发框上时空格打开，打开后焦点在搜索框里
+    t.press("space")
+    assert_true(harness.read(app).open)
+    assert_true(input.read(app).focus_handle().is_focused(window))
+    t.redraw()
+    root_type(window, "two words")
+    assert_eq(input.read(app).text(), "two words")
+    assert_eq(harness.read(app).closing, ["open"])
+    assert_true(harness.read(app).open)
   })
-  root_draw(window)
-  // 焦点在触发框上时空格打开，打开后焦点在搜索框里
-  key(window, "space")
-  assert_true(harness.read(app).open)
-  assert_true(input.read(app).focus_handle().is_focused(window))
-  root_draw(window)
-  root_type(window, "two words")
-  assert_eq(input.read(app).text(), "two words")
-  assert_eq(harness.read(app).closing, ["open"])
-  assert_true(harness.read(app).open)
 }
 
 ///|
 test "根元素：Esc 关闭并把焦点还给触发框" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "down")
-  root_draw(window)
-  key(window, "escape")
-  assert_false(harness.read(app).open)
-  assert_true(harness.read(app).focus.is_focused(window))
-  assert_eq(harness.read(app).changes, [true, false])
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, false)
+    t.press("down")
+    t.redraw()
+    t.press("escape")
+    assert_false(harness.read(app).open)
+    assert_true(harness.read(app).focus.is_focused(window))
+    assert_eq(harness.read(app).changes, [true, false])
+  })
 }
 
 ///|
 test "根元素：不论怎么关，都先通知 on_dismiss 再请求关闭" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "down")
-  root_draw(window)
-  key(window, "escape")
-  assert_eq(harness.read(app).closing, ["open", "dismiss", "close"])
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, _, harness) = root_rig(t, false)
+    t.press("down")
+    t.redraw()
+    t.press("escape")
+    assert_eq(harness.read(app).closing, ["open", "dismiss", "close"])
+  })
 }
 
 ///|
 test "根元素：禁用后键盘不起作用，也不进 Tab 顺序" {
-  let (app, window, harness) = root_rig(true)
-  key(window, "down")
-  key(window, "enter")
-  key(window, "space")
-  assert_false(harness.read(app).open)
-  assert_true(harness.read(app).changes.is_empty())
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, _, harness) = root_rig(t, true)
+    t.press("down")
+    t.press("enter")
+    t.press("space")
+    assert_false(harness.read(app).open)
+    assert_true(harness.read(app).changes.is_empty())
+  })
 }
 
 ///|
 test "根元素：确认键打开时和打开后确认时都由它处理，不再交给外层" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "enter")
-  root_draw(window)
-  key(window, "enter")
-  assert_true(harness.read(app).open)
-  assert_eq(harness.read(app).confirmations, 1)
-  assert_eq(harness.read(app).parent_confirms, 0)
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, _, harness) = root_rig(t, false)
+    t.press("enter")
+    t.redraw()
+    t.press("enter")
+    assert_true(harness.read(app).open)
+    assert_eq(harness.read(app).confirmations, 1)
+    assert_eq(harness.read(app).parent_confirms, 0)
+  })
 }
 
 ///|
 test "根元素：Esc 没打开时交给外层，打开着就由它关闭、不再往外传；方向键处理完还会交给外层" {
-  let (app, window, harness) = root_rig(false)
-  key(window, "escape")
-  assert_eq(harness.read(app).parent_cancels, 1)
-  assert_eq(harness.read(app).changes, [])
-  key(window, "down")
-  assert_true(harness.read(app).open)
-  assert_eq(harness.read(app).parent_downs, 1)
-  root_draw(window)
-  key(window, "escape")
-  assert_false(harness.read(app).open)
-  assert_eq(harness.read(app).parent_cancels, 1)
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, _, harness) = root_rig(t, false)
+    t.press("escape")
+    assert_eq(harness.read(app).parent_cancels, 1)
+    assert_eq(harness.read(app).changes, [])
+    t.press("down")
+    assert_true(harness.read(app).open)
+    assert_eq(harness.read(app).parent_downs, 1)
+    t.redraw()
+    t.press("escape")
+    assert_false(harness.read(app).open)
+    assert_eq(harness.read(app).parent_cancels, 1)
+  })
 }
 
 ///|
 test "根元素：禁用时焦点在里面的元素上，确认键、方向键、Esc 都交给外层，自己什么也不做" {
-  let (app, window, harness) = root_rig(true)
-  harness.read(app).content.focus(window)
-  root_draw(window)
-  key(window, "enter")
-  key(window, "down")
-  key(window, "escape")
-  let state = harness.read(app)
-  assert_eq(state.parent_confirms, 1)
-  assert_eq(state.parent_downs, 1)
-  assert_eq(state.parent_cancels, 1)
-  assert_false(state.open)
-  assert_eq(state.changes, [])
-  assert_eq(state.closing, [])
+  kit_run(width=300.0, height=200.0, t => {
+    let (app, window, harness) = root_rig(t, true)
+    harness.read(app).content.focus(window)
+    t.redraw()
+    t.press("enter")
+    t.press("down")
+    t.press("escape")
+    let state = harness.read(app)
+    assert_eq(state.parent_confirms, 1)
+    assert_eq(state.parent_downs, 1)
+    assert_eq(state.parent_cancels, 1)
+    assert_false(state.open)
+    assert_eq(state.changes, [])
+    assert_eq(state.closing, [])
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -231,21 +247,11 @@ test "根元素：禁用时焦点在里面的元素上，确认键、方向键�
 // ---------------------------------------------------------------------------
 
 ///|
-priv struct SelHost {
-  build : () -> @ui.AnyElement
-}
-
-///|
-impl @ui.Render for SelHost with fn render(self, _window, _cx) {
-  (self.build)()
-}
-
-///|
 priv struct SelRig {
+  t : @testing.Tester
   app : @ui.App
   window : @ui.Window
   select : @ui.Entity[@kit.SelectState[String]]
-  now : Ref[Double]
   events : Array[String]
   /// 下拉框外层的元素收到的 Esc 次数
   parent_cancels : Ref[Int32]
@@ -254,6 +260,7 @@ priv struct SelRig {
 ///|
 /// 窗口 300x400；下拉框 200 宽，左上角在 (20, top)。
 fn sel_rig(
+  t : @testing.Tester,
   delegate : @kit.SearchableListDelegate[String],
   selected~ : @kit.IndexPath? = None,
   searchable~ : Bool = false,
@@ -262,17 +269,15 @@ fn sel_rig(
   top~ : Float = 20.0,
   configure~ : (@kit.Select[String]) -> @kit.Select[String] = s => s,
 ) -> SelRig {
-  let window = kit_window()
-  let app = window.app()
-  let now = Ref(0.0)
-  app.set_clock(() => now.val)
+  let window = t.window()
+  let app = t.app()
   let select = app.new_entity(cx => {
     @kit.SelectState::new(delegate, selected, window, cx).searchable(searchable)
   })
   let events : Array[String] = []
   let parent_cancels = Ref(0)
-  select
-  .read(app)
+  t
+  .read(select)
   .events()
   .subscribe((event, _) => {
     match event {
@@ -281,50 +286,39 @@ fn sel_rig(
     }
   })
   |> ignore
-  select.read(app).dismiss_events().subscribe((_, _) => events.push("dismiss"))
+  t.read(select).dismiss_events().subscribe((_, _) => events.push("dismiss"))
   |> ignore
-  window.set_root(
-    app.new_entity(_ => SelHost::{
-      build: () => {
-        @ui.div()
-        .on_action(@kit.cancel, (_, _) => parent_cancels.val += 1)
-        .w(300.0)
-        .h(400.0)
-        .px(20.0)
-        .pt(top)
-        .child(
-          configure(
-            @kit.Select::new(select)
-            .w(200.0)
-            .cleanable(cleanable)
-            .disabled(disabled)
-            .placeholder("选一个"),
-          ),
-        )
-        .into_any()
-      },
-    }),
-  )
-  let rig = { app, window, select, now, events, parent_cancels, }
-  sel_draw(rig)
-  rig
+  t.mount_element(() => {
+    @ui.div()
+    .on_action(@kit.cancel, (_, _) => parent_cancels.val += 1)
+    .w(300.0)
+    .h(400.0)
+    .px(20.0)
+    .pt(top)
+    .child(
+      configure(
+        @kit.Select::new(select)
+        .w(200.0)
+        .cleanable(cleanable)
+        .disabled(disabled)
+        .placeholder("选一个"),
+      ),
+    )
+    .into_any()
+  })
+  { t, app, window, select, events, parent_cancels, }
 }
 
 ///|
 fn sel_draw(rig : SelRig) -> Unit {
-  rig.window.render_root(300.0, 400.0, 1.0) |> ignore
-  rig.window.render_root(300.0, 400.0, 1.0) |> ignore
+  rig.t.pump()
 }
 
 ///|
 /// 过了入场动画以后重画。
 fn sel_settle(rig : SelRig) -> Unit {
-  rig.now.val += 400.0
-  rig.app.poll_background() |> ignore
-  rig.window.refresh()
-  sel_draw(rig)
-  rig.window.refresh()
-  sel_draw(rig)
+  rig.t.pump(ms=400.0)
+  rig.t.redraw()
 }
 
 ///|
@@ -361,6 +355,10 @@ fn sel_trigger(top : Float) -> @scene.Bounds {
 }
 
 ///|
+/// 触发框（标题和右边的按钮所在的一行）。
+let sel_trigger_finder : @testing.Finder = @testing.by_id("inner")
+
+///|
 fn sel_items(titles : Array[String]) -> @kit.SearchableListDelegate[String] {
   @kit.SearchableVec::new(@kit.SearchableItem::of_strings(titles)).delegate()
 }
@@ -387,110 +385,42 @@ fn sel_path(section : Int32, row : Int32) -> @kit.IndexPath {
 
 ///|
 test "下拉框：点触发框打开，再点它关闭；打开后点外面关闭，选中的值不变" {
-  let rig = sel_rig(sel_items(["Rust", "Go", "C++"]))
-  assert_false(sel_open(rig))
-  assert_true(sel_panel(rig) is None)
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  sel_settle(rig)
-  let panel = sel_must(sel_panel(rig), "弹出面板")
-  // 面板贴在触发框下面，和它一样宽；三行加上下各 4 的内边距
-  assert_eq(panel.x, 20.0)
-  assert_true(panel.y > 52.0 && panel.y < 60.0)
-  assert_true(panel.height > 8.0 + 3.0 * 20.0)
-  // 再点触发框：这一下按在面板外面，关闭
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  sel_settle(rig)
-  assert_true(sel_panel(rig) is None)
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  click(rig.window, 280.0, 380.0)
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  assert_eq(sel_value(rig), None)
-  assert_true(rig.events.contains("dismiss"))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go", "C++"]))
+    assert_false(sel_open(rig))
+    assert_true(sel_panel(rig) is None)
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    sel_settle(rig)
+    let panel = sel_must(sel_panel(rig), "弹出面板")
+    // 面板贴在触发框下面，和它一样宽；三行加上下各 4 的内边距
+    assert_eq(panel.x, 20.0)
+    assert_true(panel.y > 52.0 && panel.y < 60.0)
+    assert_true(panel.height > 8.0 + 3.0 * 20.0)
+    // 再点触发框：这一下按在面板外面，关闭
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    sel_settle(rig)
+    assert_true(sel_panel(rig) is None)
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    rig.t.tap_at({ x: 280.0, y: 380.0, })
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    assert_eq(sel_value(rig), None)
+    assert_true(rig.events.contains("dismiss"))
+  })
 }
 
 ///|
 test "下拉框：键盘：Tab 聚焦，方向键打开，上下移动光标，回车选中并关闭，焦点回到触发框" {
-  let rig = sel_rig(sel_items(["Rust", "Go", "C++"]))
-  key(rig.window, "tab")
-  sel_draw(rig)
-  assert_true(
-    rig.select.read(rig.app).list_state().focus_handle().is_focused(rig.window),
-  )
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  // 打开后焦点在列表里
-  assert_true(
-    rig.select
-    .read(rig.app)
-    .list()
-    .read(rig.app)
-    .focus_handle(rig.app)
-    .is_focused(rig.window),
-  )
-  // 没有选中项时下移是第一行
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 0)),
-  )
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "up")
-  sel_draw(rig)
-  // 光标在“Go”上，触发框显示它，但还没有提交
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 1)),
-  )
-  assert_eq(sel_value(rig), None)
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("Go"))
-  assert_false(sel_open(rig))
-  assert_eq(rig.events, ["confirm Go", "dismiss"])
-  assert_true(
-    rig.select.read(rig.app).list_state().focus_handle().is_focused(rig.window),
-  )
-}
-
-///|
-test "下拉框：回车、空格、向上键都能在聚焦的触发框上打开；Esc 关闭并把光标还给已选的值" {
-  for opener in ["enter", "space", "up", "down"] {
-    let rig = sel_rig(
-      sel_items(["Rust", "Go", "C++"]),
-      selected=Some(sel_path(0, 2)),
-    )
-    key(rig.window, "tab")
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go", "C++"]))
+    rig.t.press("tab")
     sel_draw(rig)
-    key(rig.window, opener)
-    sel_draw(rig)
-    assert_true(sel_open(rig))
-    // 光标移走再按 Esc：回到已选的 C++，不提交
-    key(rig.window, "up")
-    sel_draw(rig)
-    assert_eq(
-      rig.select.read(rig.app).selected_index(rig.app),
-      Some(sel_path(0, 1)),
-    )
-    key(rig.window, "escape")
-    sel_draw(rig)
-    assert_false(sel_open(rig))
-    assert_eq(
-      rig.select.read(rig.app).selected_index(rig.app),
-      Some(sel_path(0, 2)),
-    )
-    assert_eq(sel_value(rig), Some("C++"))
     assert_true(
       rig.select
       .read(rig.app)
@@ -498,34 +428,120 @@ test "下拉框：回车、空格、向上键都能在聚焦的触发框上打�
       .focus_handle()
       .is_focused(rig.window),
     )
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    // 打开后焦点在列表里
+    assert_true(
+      rig.select
+      .read(rig.app)
+      .list()
+      .read(rig.app)
+      .focus_handle(rig.app)
+      .is_focused(rig.window),
+    )
+    // 没有选中项时下移是第一行
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 0)),
+    )
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("up")
+    sel_draw(rig)
+    // 光标在“Go”上，触发框显示它，但还没有提交
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 1)),
+    )
+    assert_eq(sel_value(rig), None)
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("Go"))
+    assert_false(sel_open(rig))
+    assert_eq(rig.events, ["confirm Go", "dismiss"])
+    assert_true(
+      rig.select
+      .read(rig.app)
+      .list_state()
+      .focus_handle()
+      .is_focused(rig.window),
+    )
+  })
+}
+
+///|
+test "下拉框：回车、空格、向上键都能在聚焦的触发框上打开；Esc 关闭并把光标还给已选的值" {
+  for opener in ["enter", "space", "up", "down"] {
+    kit_run(width=300.0, height=400.0, motion=true, t => {
+      let rig = sel_rig(
+        t,
+        sel_items(["Rust", "Go", "C++"]),
+        selected=Some(sel_path(0, 2)),
+      )
+      rig.t.press("tab")
+      sel_draw(rig)
+      rig.t.press(opener)
+      sel_draw(rig)
+      assert_true(sel_open(rig))
+      // 光标移走再按 Esc：回到已选的 C++，不提交
+      rig.t.press("up")
+      sel_draw(rig)
+      assert_eq(
+        rig.select.read(rig.app).selected_index(rig.app),
+        Some(sel_path(0, 1)),
+      )
+      rig.t.press("escape")
+      sel_draw(rig)
+      assert_false(sel_open(rig))
+      assert_eq(
+        rig.select.read(rig.app).selected_index(rig.app),
+        Some(sel_path(0, 2)),
+      )
+      assert_eq(sel_value(rig), Some("C++"))
+      assert_true(
+        rig.select
+        .read(rig.app)
+        .list_state()
+        .focus_handle()
+        .is_focused(rig.window),
+      )
+    })
   }
 }
 
 ///|
 test "下拉框：用鼠标点一行选中它并关闭；已选的值显示对勾" {
-  let rig = sel_rig(
-    sel_items(["Rust", "Go", "C++"]),
-    selected=Some(sel_path(0, 0)),
-  )
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  let panel = sel_must(sel_panel(rig), "弹出面板")
-  // 三行等高，排在 4 像素内边距后面：点第三行
-  let row = (panel.height - 8.0) / 3.0
-  click(rig.window, 100.0, panel.y + 4.0 + row * 2.5)
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("C++"))
-  assert_false(sel_open(rig))
-  assert_eq(rig.events, ["confirm C++", "dismiss"])
-  // 已选的行的对勾：快照里只有它
-  let snapshot = rig.select
-    .read(rig.app)
-    .list()
-    .read(rig.app)
-    .delegate()
-    .selection_snapshot()
-  assert_eq(snapshot.map(entry => entry.1.value), ["C++"])
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["Rust", "Go", "C++"]),
+      selected=Some(sel_path(0, 0)),
+    )
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    let panel = sel_must(sel_panel(rig), "弹出面板")
+    // 三行等高，排在 4 像素内边距后面：点第三行
+    let row = (panel.height - 8.0) / 3.0
+    rig.t.tap_at({ x: 100.0, y: panel.y + 4.0 + row * 2.5, })
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("C++"))
+    assert_false(sel_open(rig))
+    assert_eq(rig.events, ["confirm C++", "dismiss"])
+    // 已选的行的对勾：快照里只有它
+    let snapshot = rig.select
+      .read(rig.app)
+      .list()
+      .read(rig.app)
+      .delegate()
+      .selection_snapshot()
+    assert_eq(snapshot.map(entry => entry.1.value), ["C++"])
+  })
 }
 
 ///|
@@ -535,99 +551,110 @@ test "下拉框：不能点禁用的项：点它没有反应，用键盘也确�
     @kit.SearchableItem::of("乙").disabled(true),
     @kit.SearchableItem::of("丙"),
   ])
-  let rig = sel_rig(items.delegate())
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  let panel = sel_must(sel_panel(rig), "弹出面板")
-  let row = (panel.height - 8.0) / 3.0
-  click(rig.window, 100.0, panel.y + 4.0 + row * 1.5)
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  assert_eq(sel_value(rig), None)
-  // 点禁用的行只是把光标放上去，回车也确认不了
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 1)),
-  )
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  assert_eq(sel_value(rig), None)
-  // 光标走到可用的那一项，回车才确认
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("丙"))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, items.delegate())
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    let panel = sel_must(sel_panel(rig), "弹出面板")
+    let row = (panel.height - 8.0) / 3.0
+    rig.t.tap_at({ x: 100.0, y: panel.y + 4.0 + row * 1.5, })
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    assert_eq(sel_value(rig), None)
+    // 点禁用的行只是把光标放上去，回车也确认不了
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 1)),
+    )
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    assert_eq(sel_value(rig), None)
+    // 光标走到可用的那一项，回车才确认
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("丙"))
+  })
 }
 
 ///|
 test "下拉框：禁用时点击、键盘都打不开" {
-  let rig = sel_rig(sel_items(["Rust", "Go"]), disabled=true)
-  click(rig.window, 100.0, 36.0)
-  key(rig.window, "tab")
-  key(rig.window, "down")
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_false(sel_open(rig))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go"]), disabled=true)
+    rig.t.tap(sel_trigger_finder)
+    rig.t.press("tab")
+    rig.t.press("down")
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+  })
 }
 
 ///|
 test "下拉框：可搜索：打开后焦点在搜索框，输入文字筛选，第一行高亮，回车选中，搜索词清掉" {
-  let rig = sel_rig(
-    sel_items(["Rust", "Ruby", "Go", "Java", "C++"]),
-    searchable=true,
-  )
-  key(rig.window, "tab")
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  let list = rig.select.read(rig.app).list()
-  let input = list.read(rig.app).query_input()
-  assert_true(input.read(rig.app).focus_handle().is_focused(rig.window))
-  // 空格是搜索框里的文字，不会确认
-  sel_type(rig.window, "ru")
-  sel_draw(rig)
-  assert_eq(input.read(rig.app).text(), "ru")
-  let delegate = list.read(rig.app).delegate().delegate
-  assert_eq((delegate.items_count)(0), 2)
-  assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 0)))
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 1)))
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("Ruby"))
-  assert_false(sel_open(rig))
-  assert_eq(input.read(rig.app).text(), "")
-  // 搜索词清掉后列表恢复完整，光标在 Ruby 在完整列表里的位置
-  assert_eq((delegate.items_count)(0), 5)
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 1)),
-  )
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["Rust", "Ruby", "Go", "Java", "C++"]),
+      searchable=true,
+    )
+    rig.t.press("tab")
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    let list = rig.select.read(rig.app).list()
+    let input = list.read(rig.app).query_input()
+    assert_true(input.read(rig.app).focus_handle().is_focused(rig.window))
+    // 空格是搜索框里的文字，不会确认
+    sel_type(rig.window, "ru")
+    sel_draw(rig)
+    assert_eq(input.read(rig.app).text(), "ru")
+    let delegate = list.read(rig.app).delegate().delegate
+    assert_eq((delegate.items_count)(0), 2)
+    assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 0)))
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 1)))
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("Ruby"))
+    assert_false(sel_open(rig))
+    assert_eq(input.read(rig.app).text(), "")
+    // 搜索词清掉后列表恢复完整，光标在 Ruby 在完整列表里的位置
+    assert_eq((delegate.items_count)(0), 5)
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 1)),
+    )
+    t.pump_and_settle()
+  })
 }
 
 ///|
 test "下拉框：搜索没有结果时显示空状态，Esc 取消搜索并关闭" {
-  let rig = sel_rig(sel_items(["Rust", "Go"]), searchable=true)
-  key(rig.window, "tab")
-  key(rig.window, "down")
-  sel_draw(rig)
-  sel_type(rig.window, "zzz")
-  sel_draw(rig)
-  let list = rig.select.read(rig.app).list()
-  assert_false(list.read(rig.app).has_items(rig.app))
-  // 回车没有行可以确认
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  key(rig.window, "escape")
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  assert_eq(list.read(rig.app).query_input().read(rig.app).text(), "")
-  assert_true(list.read(rig.app).has_items(rig.app))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go"]), searchable=true)
+    rig.t.press("tab")
+    rig.t.press("down")
+    sel_draw(rig)
+    sel_type(rig.window, "zzz")
+    sel_draw(rig)
+    let list = rig.select.read(rig.app).list()
+    assert_false(list.read(rig.app).has_items(rig.app))
+    // 回车没有行可以确认
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    rig.t.press("escape")
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    assert_eq(list.read(rig.app).query_input().read(rig.app).text(), "")
+    assert_true(list.read(rig.app).has_items(rig.app))
+    t.pump_and_settle()
+  })
 }
 
 ///|
@@ -640,37 +667,39 @@ test "下拉框：分组：分区头不能选，方向键在组之间移动，�
       @kit.SearchableItem::of_strings(["白菜", "土豆", "番茄"]),
     ),
   ])
-  let rig = sel_rig(groups.delegate())
-  key(rig.window, "tab")
-  key(rig.window, "down")
-  sel_draw(rig)
-  for _ in 0..<3 {
-    key(rig.window, "down")
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, groups.delegate())
+    rig.t.press("tab")
+    rig.t.press("down")
     sel_draw(rig)
-  }
-  // 苹果、香蕉、白菜：光标在第二组的第一行
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(1, 0)),
-  )
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("土豆"))
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(1, 1)),
-  )
-  // 搜索：标题匹配的组保留，只留匹配的行
-  let delegate = groups.delegate()
-  (delegate.perform_search)("菜", rig.window, rig.app)
-  assert_eq((delegate.sections_count)(rig.app), 1)
-  assert_eq((delegate.items_count)(0), 1)
-  assert_eq(
-    (delegate.item)(sel_path(0, 0)).map(item => item.title),
-    Some("白菜"),
-  )
+    for _ in 0..<3 {
+      rig.t.press("down")
+      sel_draw(rig)
+    }
+    // 苹果、香蕉、白菜：光标在第二组的第一行
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(1, 0)),
+    )
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("土豆"))
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(1, 1)),
+    )
+    // 搜索：标题匹配的组保留，只留匹配的行
+    let delegate = groups.delegate()
+    (delegate.perform_search)("菜", rig.window, rig.app)
+    assert_eq((delegate.sections_count)(rig.app), 1)
+    assert_eq((delegate.items_count)(0), 1)
+    assert_eq(
+      (delegate.item)(sel_path(0, 0)).map(item => item.title),
+      Some("白菜"),
+    )
+  })
 }
 
 ///|
@@ -682,98 +711,112 @@ test "下拉框：虚拟化：一万项只构建看得见的行，滚到底露�
       @ui.text("项目 \{i}").into_any()
     })
   })
-  let rig = sel_rig(@kit.SearchableVec::new(items).delegate())
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  let list = rig.select.read(rig.app).list()
-  let (start, end) = list.read(rig.app).scroll_handle().built_range()
-  assert_eq(start, 0)
-  assert_true(end < 60)
-  assert_true(built.val < 400)
-  // 菜单最高 20 rem = 320：面板高度停在上限（加上下内边距）
-  let panel = sel_must(sel_panel(rig), "弹出面板")
-  assert_true(panel.height <= 320.0 + 1.0)
-  key(rig.window, "up")
-  sel_draw(rig)
-  sel_settle(rig)
-  assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 9999)))
-  let (_, end) = list.read(rig.app).scroll_handle().built_range()
-  // 分区头、一万行、分区尾，一共 10002 项
-  assert_eq(end, 10002)
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, @kit.SearchableVec::new(items).delegate())
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    let list = rig.select.read(rig.app).list()
+    let (start, end) = list.read(rig.app).scroll_handle().built_range()
+    assert_eq(start, 0)
+    assert_true(end < 60)
+    assert_true(built.val < 400)
+    // 菜单最高 20 rem = 320：面板高度停在上限（加上下内边距）
+    let panel = sel_must(sel_panel(rig), "弹出面板")
+    assert_true(panel.height <= 320.0 + 1.0)
+    rig.t.press("up")
+    sel_draw(rig)
+    sel_settle(rig)
+    assert_eq(list.read(rig.app).selected_index(), Some(sel_path(0, 9999)))
+    let (_, end) = list.read(rig.app).scroll_handle().built_range()
+    // 分区头、一万行、分区尾，一共 10002 项
+    assert_eq(end, 10002)
+  })
 }
 
 ///|
 test "下拉框：清除按钮：选中后出现，点它清空并发出 Confirm(None)，不会同时打开菜单" {
-  let rig = sel_rig(
-    sel_items(["Rust", "Go"]),
-    selected=Some(sel_path(0, 1)),
-    cleanable=true,
-  )
-  assert_eq(sel_value(rig), Some("Go"))
-  // 清除按钮是触发框右边的小方块（xsmall 图标按钮，20x20）
-  click(rig.window, 20.0 + 200.0 - 10.0 - 4.0 - 1.0, 36.0)
-  sel_draw(rig)
-  assert_eq(sel_value(rig), None)
-  assert_eq(rig.events, ["clear"])
-  assert_false(sel_open(rig))
-  assert_eq(rig.select.read(rig.app).selected_index(rig.app), None)
-  // 没有选中项就没有清除按钮：同一位置再点是打开菜单
-  click(rig.window, 20.0 + 200.0 - 10.0 - 4.0 - 1.0, 36.0)
-  sel_draw(rig)
-  assert_true(sel_open(rig))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["Rust", "Go"]),
+      selected=Some(sel_path(0, 1)),
+      cleanable=true,
+    )
+    assert_eq(sel_value(rig), Some("Go"))
+    // 清除按钮是触发框右边的小方块（xsmall 图标按钮，20x20）
+    let clean = rig.t.center(@testing.by_id("clean"))
+    rig.t.tap(@testing.by_id("clean"))
+    sel_draw(rig)
+    assert_eq(sel_value(rig), None)
+    assert_eq(rig.events, ["clear"])
+    assert_false(sel_open(rig))
+    assert_eq(rig.select.read(rig.app).selected_index(rig.app), None)
+    // 没有选中项就没有清除按钮：同一位置再点是打开菜单
+    rig.t.tap_at(clean)
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    t.pump_and_settle()
+  })
 }
 
 ///|
 test "下拉框：靠近窗口底边时菜单翻到触发框上面，关闭后忘掉这一侧" {
   // 触发框在窗口底部（窗口高 400）：下面放不下，翻到上面
-  let rig = sel_rig(
-    sel_items(Array::makei(30, i => "项目 \{i}")),
-    searchable=true,
-    top=350.0,
-    configure=s => s.menu_max_h(200.0),
-  )
-  click(rig.window, 100.0, 366.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  let state = rig.select.read(rig.app).list_state()
-  assert_true(state.menu_side.is_above())
-  let trigger = sel_trigger(350.0)
-  let mut above = false
-  for q in rig.window.scene().quads() {
-    if q.bounds.width == 200.0 &&
-      q.bounds.height > 100.0 &&
-      q.bounds.bottom() <= trigger.y {
-      above = true
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(Array::makei(30, i => "项目 \{i}")),
+      searchable=true,
+      top=350.0,
+      configure=s => s.menu_max_h(200.0),
+    )
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    let state = rig.select.read(rig.app).list_state()
+    assert_true(state.menu_side.is_above())
+    let trigger = sel_trigger(350.0)
+    let mut above = false
+    for q in rig.window.scene().quads() {
+      if q.bounds.width == 200.0 &&
+        q.bounds.height > 100.0 &&
+        q.bounds.bottom() <= trigger.y {
+        above = true
+      }
     }
-  }
-  assert_true(above)
-  key(rig.window, "escape")
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  assert_false(state.menu_side.is_above())
-  // 触发框在窗口上部：菜单在下面
-  let rig = sel_rig(
-    sel_items(Array::makei(30, i => "项目 \{i}")),
-    searchable=true,
-    configure=s => s.menu_max_h(200.0),
-  )
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  assert_false(rig.select.read(rig.app).list_state().menu_side.is_above())
+    assert_true(above)
+    rig.t.press("escape")
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    assert_false(state.menu_side.is_above())
+    // 触发框在窗口上部：菜单在下面
+    let rig = sel_rig(
+      t,
+      sel_items(Array::makei(30, i => "项目 \{i}")),
+      searchable=true,
+      configure=s => s.menu_max_h(200.0),
+    )
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    assert_false(rig.select.read(rig.app).list_state().menu_side.is_above())
+  })
 }
 
 ///|
 test "下拉框：初始选中项把光标放在它上面，触发框读得到" {
-  let rig = sel_rig(
-    sel_items(["Rust", "Go", "C++"]),
-    selected=Some(sel_path(0, 1)),
-  )
-  let state = rig.select.read(rig.app)
-  assert_eq(state.selected_index(rig.app), Some(sel_path(0, 1)))
-  assert_eq(state.selected_value(), Some("Go"))
-  assert_eq(state.accessibility_value(), "Go")
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["Rust", "Go", "C++"]),
+      selected=Some(sel_path(0, 1)),
+    )
+    let state = rig.select.read(rig.app)
+    assert_eq(state.selected_index(rig.app), Some(sel_path(0, 1)))
+    assert_eq(state.selected_value(), Some("Go"))
+    assert_eq(state.accessibility_value(), "Go")
+  })
 }
 
 ///|
@@ -786,27 +829,32 @@ test "下拉框：分组时初始选中项在组里的位置" {
       @kit.SearchableItem::of_strings(["Banana", "Blueberry", "Blackberry"]),
     ),
   ])
-  let rig = sel_rig(groups.delegate(), selected=Some(sel_path(1, 1)))
-  let state = rig.select.read(rig.app)
-  assert_eq(state.selected_index(rig.app), Some(sel_path(1, 1)))
-  assert_eq(state.selected_value(), Some("Blueberry"))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, groups.delegate(), selected=Some(sel_path(1, 1)))
+    let state = rig.select.read(rig.app)
+    assert_eq(state.selected_index(rig.app), Some(sel_path(1, 1)))
+    assert_eq(state.selected_value(), Some("Blueberry"))
+  })
 }
 
 ///|
 test "下拉框：按值设置选中项会先清掉搜索词，拿到完整列表里的位置" {
-  let rig = sel_rig(sel_items(["Rust", "Go", "C++"]), searchable=true)
-  let state = rig.select.read(rig.app)
-  let list = state.list()
-  list.update(rig.app, (l, cx) => l.set_query("Rust", cx))
-  assert_eq((list.read(rig.app).delegate().delegate.items_count)(0), 1)
-  rig.select.update(rig.app, (this, cx) => this.set_selected_value("Go", cx))
-  assert_eq(state.selected_value(), Some("Go"))
-  assert_eq(state.selected_index(rig.app), Some(sel_path(0, 1)))
-  assert_eq(list.read(rig.app).query(rig.app), "")
-  // 找不到的值：清空
-  rig.select.update(rig.app, (this, cx) => this.set_selected_value("Zig", cx))
-  assert_eq(state.selected_value(), None)
-  assert_eq(state.selected_index(rig.app), None)
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go", "C++"]), searchable=true)
+    let state = rig.select.read(rig.app)
+    let list = state.list()
+    list.update(rig.app, (l, cx) => l.set_query("Rust", cx))
+    assert_eq((list.read(rig.app).delegate().delegate.items_count)(0), 1)
+    rig.select.update(rig.app, (this, cx) => this.set_selected_value("Go", cx))
+    assert_eq(state.selected_value(), Some("Go"))
+    assert_eq(state.selected_index(rig.app), Some(sel_path(0, 1)))
+    assert_eq(list.read(rig.app).query(rig.app), "")
+    // 找不到的值：清空
+    rig.select.update(rig.app, (this, cx) => this.set_selected_value("Zig", cx))
+    assert_eq(state.selected_value(), None)
+    assert_eq(state.selected_index(rig.app), None)
+    t.pump_and_settle()
+  })
 }
 
 ///|
@@ -819,63 +867,76 @@ test "下拉框：分组时按值设置选中项也会清掉搜索词" {
       @kit.SearchableItem::of_strings(["Banana", "Blueberry"]),
     ),
   ])
-  let rig = sel_rig(groups.delegate(), searchable=true)
-  let state = rig.select.read(rig.app)
-  state.list().update(rig.app, (l, cx) => l.set_query("Blue", cx))
-  rig.select.update(rig.app, (this, cx) => this.set_selected_value("Banana", cx))
-  assert_eq(state.selected_value(), Some("Banana"))
-  assert_eq(state.selected_index(rig.app), Some(sel_path(1, 0)))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, groups.delegate(), searchable=true)
+    let state = rig.select.read(rig.app)
+    state.list().update(rig.app, (l, cx) => l.set_query("Blue", cx))
+    rig.select.update(rig.app, (this, cx) => {
+      this.set_selected_value("Banana", cx)
+    })
+    assert_eq(state.selected_value(), Some("Banana"))
+    assert_eq(state.selected_index(rig.app), Some(sel_path(1, 0)))
+    t.pump_and_settle()
+  })
 }
 
 ///|
 test "下拉框：已确认的值的文字：没选时是占位文字，选了是标题（带前缀），搜索不改变它" {
-  let rig = sel_rig(sel_items(["Rust", "Go"]), searchable=true, configure=s => {
-    s.title_prefix("语言：").placeholder("请选一种语言")
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go"]), searchable=true, configure=s => {
+      s.title_prefix("语言：").placeholder("请选一种语言")
+    })
+    let state = rig.select.read(rig.app)
+    assert_eq(state.accessibility_value(), "请选一种语言")
+    rig.select.update(rig.app, (this, cx) => this.set_selected_value("Rust", cx))
+    // 前缀是 Select 元素的选项，画一帧以后才写进状态
+    sel_draw(rig)
+    assert_eq(state.accessibility_value(), "语言：Rust")
+    state.list().update(rig.app, (l, cx) => l.set_query("Go", cx))
+    assert_eq(state.accessibility_value(), "语言：Rust")
+    rig.select.update(rig.app, (this, cx) => this.set_selected_index(None, cx))
+    assert_eq(state.accessibility_value(), "请选一种语言")
+    t.pump_and_settle()
   })
-  let state = rig.select.read(rig.app)
-  assert_eq(state.accessibility_value(), "请选一种语言")
-  rig.select.update(rig.app, (this, cx) => this.set_selected_value("Rust", cx))
-  // 前缀是 Select 元素的选项，画一帧以后才写进状态
-  sel_draw(rig)
-  assert_eq(state.accessibility_value(), "语言：Rust")
-  state.list().update(rig.app, (l, cx) => l.set_query("Go", cx))
-  assert_eq(state.accessibility_value(), "语言：Rust")
-  rig.select.update(rig.app, (this, cx) => this.set_selected_index(None, cx))
-  assert_eq(state.accessibility_value(), "请选一种语言")
 }
 
 ///|
 test "下拉框：换掉数据后光标和选中项按值重新找位置，新数据里没有的值丢掉" {
-  let rig = sel_rig(
-    sel_items(["main", "topic", "release"]),
-    selected=Some(sel_path(0, 0)),
-  )
-  let state = rig.select.read(rig.app)
-  let list = state.list()
-  list.update(rig.app, (l, cx) => l.set_selected_index(Some(sel_path(0, 1)), cx))
-  rig.select.update(rig.app, (this, cx) => {
-    this.set_items(sel_items(["release", "main", "topic"]), cx)
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["main", "topic", "release"]),
+      selected=Some(sel_path(0, 0)),
+    )
+    let state = rig.select.read(rig.app)
+    let list = state.list()
+    list.update(rig.app, (l, cx) => {
+      l.set_selected_index(Some(sel_path(0, 1)), cx)
+    })
+    rig.select.update(rig.app, (this, cx) => {
+      this.set_items(sel_items(["release", "main", "topic"]), cx)
+    })
+    // 光标原来在 topic，现在在第三个；选中的 main 现在是第二个
+    assert_eq(state.selected_index(rig.app), Some(sel_path(0, 2)))
+    assert_eq(state.selected_value(), Some("main"))
+    assert_eq(state.list_state().selection[0].0, sel_path(0, 1))
+    assert_eq(
+      list.read(rig.app).delegate().selection_snapshot()[0].0,
+      sel_path(0, 1),
+    )
+    rig.select.update(rig.app, (this, cx) => {
+      this.set_items(sel_items(["main", "replacement"]), cx)
+    })
+    // 光标指的 topic 没有了，选中的 main 还在
+    assert_eq(state.selected_index(rig.app), None)
+    assert_eq(state.selected_value(), Some("main"))
+    rig.select.update(rig.app, (this, cx) => {
+      this.set_items(sel_items(["replacement", "other"]), cx)
+    })
+    assert_eq(state.selected_value(), None)
+    assert_true(state.list_state().selection.is_empty())
+    assert_true(list.read(rig.app).delegate().selection_snapshot().is_empty())
   })
-  // 光标原来在 topic，现在在第三个；选中的 main 现在是第二个
-  assert_eq(state.selected_index(rig.app), Some(sel_path(0, 2)))
-  assert_eq(state.selected_value(), Some("main"))
-  assert_eq(state.list_state().selection[0].0, sel_path(0, 1))
-  assert_eq(
-    list.read(rig.app).delegate().selection_snapshot()[0].0,
-    sel_path(0, 1),
-  )
-  rig.select.update(rig.app, (this, cx) => {
-    this.set_items(sel_items(["main", "replacement"]), cx)
-  })
-  // 光标指的 topic 没有了，选中的 main 还在
-  assert_eq(state.selected_index(rig.app), None)
-  assert_eq(state.selected_value(), Some("main"))
-  rig.select.update(rig.app, (this, cx) => {
-    this.set_items(sel_items(["replacement", "other"]), cx)
-  })
-  assert_eq(state.selected_value(), None)
-  assert_true(state.list_state().selection.is_empty())
-  assert_true(list.read(rig.app).delegate().selection_snapshot().is_empty())
 }
 
 ///|
@@ -907,17 +968,19 @@ test "下拉框：委托的 on_will_change 可以改选中，on_confirm 收到�
       }
     },
   )
-  let rig = sel_rig(delegate)
-  key(rig.window, "tab")
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "down")
-  key(rig.window, "down")
-  sel_draw(rig)
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("C"))
-  assert_eq(confirmed, ["C"])
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, delegate)
+    rig.t.press("tab")
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("down")
+    rig.t.press("down")
+    sel_draw(rig)
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("C"))
+    assert_eq(confirmed, ["C"])
+  })
 }
 
 ///|
@@ -945,24 +1008,26 @@ test "下拉框：自定义标题、行内容和筛选；高亮匹配的部分" 
 
 ///|
 test "下拉框：宽度、占位文字、图标、最大高度这些选项" {
-  let rig = sel_rig(sel_items(Array::makei(40, i => "第 \{i} 项")), configure=s => {
-    s.menu_width(260.0).menu_max_h(120.0).icon(Search)
-  })
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  let popover = @kit.Theme::global().colors.popover
-  let mut panel : @scene.Bounds? = None
-  for q in rig.window.scene().quads() {
-    if q.bounds.width == 260.0 &&
-      q.bounds.height > 40.0 &&
-      q.background == Solid(popover) {
-      panel = Some(q.bounds)
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(Array::makei(40, i => "第 \{i} 项")), configure=s => {
+      s.menu_width(260.0).menu_max_h(120.0).icon(Search)
+    })
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    let popover = @kit.Theme::global().colors.popover
+    let mut panel : @scene.Bounds? = None
+    for q in rig.window.scene().quads() {
+      if q.bounds.width == 260.0 &&
+        q.bounds.height > 40.0 &&
+        q.background == Solid(popover) {
+        panel = Some(q.bounds)
+      }
     }
-  }
-  // 菜单宽 260，高度停在 max_h（加上下内边距，各 4）
-  let panel = sel_must(panel, "弹出面板")
-  assert_true(panel.height <= 120.0 + 1.0)
+    // 菜单宽 260，高度停在 max_h（加上下内边距，各 4）
+    let panel = sel_must(panel, "弹出面板")
+    assert_true(panel.height <= 120.0 + 1.0)
+  })
 }
 
 ///|
@@ -971,16 +1036,19 @@ test "下拉框：委托的 confirm 对禁用项不起作用，对可用项关�
     let items = @kit.SearchableVec::new([
       @kit.SearchableItem::of("Main").disabled(unavailable),
     ])
-    let rig = sel_rig(items.delegate(), selected=Some(sel_path(0, 0)))
-    click(rig.window, 100.0, 36.0)
-    sel_draw(rig)
-    assert_true(sel_open(rig))
-    let list = rig.select.read(rig.app).list()
-    list.update(rig.app, (state, cx) => {
-      @kit.ListDelegate::confirm(state.delegate(), false, rig.window, cx)
+    kit_run(width=300.0, height=400.0, motion=true, t => {
+      let rig = sel_rig(t, items.delegate(), selected=Some(sel_path(0, 0)))
+      rig.t.tap(sel_trigger_finder)
+      sel_draw(rig)
+      assert_true(sel_open(rig))
+      let list = rig.select.read(rig.app).list()
+      list.update(rig.app, (state, cx) => {
+        @kit.ListDelegate::confirm(state.delegate(), false, rig.window, cx)
+      })
+      sel_draw(rig)
+      assert_eq(sel_open(rig), unavailable)
+      t.pump_and_settle()
     })
-    sel_draw(rig)
-    assert_eq(sel_open(rig), unavailable)
   }
 }
 
@@ -1008,84 +1076,98 @@ fn sel_panel_alpha(rig : SelRig) -> Float? {
 
 ///|
 test "下拉框：每次打开入场动画都从头播：先透明，150 毫秒后不透明" {
-  let rig = sel_rig(sel_items(["Rust", "Go", "C++"]))
-  for _ in 0..<2 {
-    click(rig.window, 100.0, 36.0)
-    sel_draw(rig)
-    // 动画刚开始时完全透明，面板不画出来
-    let start = sel_panel_alpha(rig).unwrap_or(0.0)
-    assert_true(start < 0.5)
-    sel_settle(rig)
-    assert_eq(sel_must(sel_panel_alpha(rig), "面板"), 1.0)
-    // 点触发框关闭
-    click(rig.window, 100.0, 36.0)
-    sel_draw(rig)
-    assert_false(sel_open(rig))
-  }
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go", "C++"]))
+    for _ in 0..<2 {
+      rig.t.tap(sel_trigger_finder)
+      sel_draw(rig)
+      // 动画刚开始时完全透明，面板不画出来
+      let start = sel_panel_alpha(rig).unwrap_or(0.0)
+      assert_true(start < 0.5)
+      sel_settle(rig)
+      assert_eq(sel_must(sel_panel_alpha(rig), "面板"), 1.0)
+      // 点触发框关闭
+      rig.t.tap(sel_trigger_finder)
+      sel_draw(rig)
+      assert_false(sel_open(rig))
+    }
+  })
 }
 
 ///|
 test "下拉框：打开着时焦点离开触发框和列表就关闭（对应 on_blur），搜索词清掉" {
-  let rig = sel_rig(sel_items(["Rust", "Ruby", "Go"]), searchable=true)
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_type(rig.window, "ru")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  // 焦点被取走
-  rig.window.blur()
-  rig.window.refresh()
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  let list = rig.select.read(rig.app).list()
-  assert_eq(list.read(rig.app).query(rig.app), "")
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Ruby", "Go"]), searchable=true)
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_type(rig.window, "ru")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    // 焦点被取走
+    rig.window.blur()
+    rig.window.refresh()
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    let list = rig.select.read(rig.app).list()
+    assert_eq(list.read(rig.app).query(rig.app), "")
+    t.pump_and_settle()
+  })
 }
 
 ///|
 test "下拉框：可搜索的下拉框打开时光标留在已选的项上，没有输入过就不会触发搜索" {
-  let rig = sel_rig(
-    sel_items(["Rust", "Go", "C++"]),
-    selected=Some(sel_path(0, 1)),
-    searchable=true,
-  )
-  click(rig.window, 100.0, 36.0)
-  sel_draw(rig)
-  sel_settle(rig)
-  assert_true(sel_open(rig))
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 1)),
-  )
-  // 方向键从已选的项继续走
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_eq(
-    rig.select.read(rig.app).selected_index(rig.app),
-    Some(sel_path(0, 2)),
-  )
-  key(rig.window, "enter")
-  sel_draw(rig)
-  assert_eq(sel_value(rig), Some("C++"))
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(
+      t,
+      sel_items(["Rust", "Go", "C++"]),
+      selected=Some(sel_path(0, 1)),
+      searchable=true,
+    )
+    rig.t.tap(sel_trigger_finder)
+    sel_draw(rig)
+    sel_settle(rig)
+    assert_true(sel_open(rig))
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 1)),
+    )
+    // 方向键从已选的项继续走
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_eq(
+      rig.select.read(rig.app).selected_index(rig.app),
+      Some(sel_path(0, 2)),
+    )
+    rig.t.press("enter")
+    sel_draw(rig)
+    assert_eq(sel_value(rig), Some("C++"))
+  })
 }
 
 ///|
 test "下拉框：打开着按 Esc 由列表交给根元素关闭，不再传给外层；没打开时 Esc 传给外层" {
-  let rig = sel_rig(sel_items(["Rust", "Go", "C++"]), searchable=true)
-  key(rig.window, "tab")
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  key(rig.window, "escape")
-  assert_eq(rig.parent_cancels.val, 1)
-  key(rig.window, "down")
-  sel_draw(rig)
-  assert_true(sel_open(rig))
-  key(rig.window, "escape")
-  sel_draw(rig)
-  assert_false(sel_open(rig))
-  assert_eq(rig.parent_cancels.val, 1)
-  // 关闭后焦点回到触发框，同一次 Esc 只关一次、不发确认
-  assert_true(
-    rig.select.read(rig.app).list_state().focus_handle().is_focused(rig.window),
-  )
-  assert_eq(rig.events, ["dismiss"])
+  kit_run(width=300.0, height=400.0, motion=true, t => {
+    let rig = sel_rig(t, sel_items(["Rust", "Go", "C++"]), searchable=true)
+    rig.t.press("tab")
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    rig.t.press("escape")
+    assert_eq(rig.parent_cancels.val, 1)
+    rig.t.press("down")
+    sel_draw(rig)
+    assert_true(sel_open(rig))
+    rig.t.press("escape")
+    sel_draw(rig)
+    assert_false(sel_open(rig))
+    assert_eq(rig.parent_cancels.val, 1)
+    // 关闭后焦点回到触发框，同一次 Esc 只关一次、不发确认
+    assert_true(
+      rig.select
+      .read(rig.app)
+      .list_state()
+      .focus_handle()
+      .is_focused(rig.window),
+    )
+    assert_eq(rig.events, ["dismiss"])
+  })
 }
