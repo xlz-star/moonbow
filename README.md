@@ -1952,7 +1952,7 @@ test "提示条两秒后消失" {
 }
 ```
 
-每个测试有自己的应用和窗口，互不影响：
+每个测试有自己的应用，默认开一个窗口，测试之间互不影响：
 
 - 时钟从 0 开始，只在 `pump`、`pump_and_settle` 时前进。
 - 后台任务不开线程，在 `run_until_parked` 里按种子决定的顺序在当前线程上执行。
@@ -1970,6 +1970,7 @@ test "提示条两秒后消失" {
 | 移动端输入法 | `t.text_input()` 模拟原生编辑器：`compose` 组字、`commit` 提交、`delete_surrounding`、`key` 按软键盘的键；`log()` 是框架同步给原生编辑器的每一次状态 |
 | 时间 | `pump(ms=)` 推进时钟并画一帧；`pump_and_settle()` 一直推进到动画和定时器都结束，超过时限报错并说明还有什么在动 |
 | 窗口 | `resize`、`set_appearance(Dark)`、`set_direction(Rtl)`；`run` 和 `variants` 的 `input=Touch` 按触屏方式交付输入（轻点一下，没有悬停） |
+| 多个窗口 | `let other = t.open_window(width=, height=)` 在同一个应用里再开一个窗口，返回操作它的 `Tester`，挂视图、找元素、点击都只作用在那个窗口；时钟、后台任务和假平台共用，从任何一个窗口 `pump` 都推进所有窗口，测试结束时一起检查、释放。新开的窗口是活动窗口，`activate()` 换活动窗口，`close_window()` 关掉一个窗口 |
 | 假平台 | `clipboard()`、`notifications()`、`set_file_picker_result(Selected([...]))` |
 | 快照 | `inspect(t.dump(), content=...)` 把元素树写成文本，`moon test --update` 更新 |
 | 无障碍 | `expect_guideline(tap_target())` 检查点击区域不小于 44x44，`expect_guideline(text_contrast())` 检查文字对比度不低于 4.5 |
@@ -2879,7 +2880,7 @@ fn machine_prefix() -> Bytes? {
 | `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
 | `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
-| `testing` | 界面测试：假时钟、确定性的后台任务、方块测试字体、假平台；找元素、点击、手势、按键、模拟移动端输入法；多种子、多变体运行，元素树快照，点击区域和对比度检查，见[教程第 14 节](#14-测试与离屏渲染) |
+| `testing` | 界面测试：假时钟、确定性的后台任务、方块测试字体、假平台；找元素、点击、手势、按键、模拟移动端输入法；同一个应用里开多个窗口；多种子、多变体运行，元素树快照，点击区域和对比度检查，见[教程第 14 节](#14-测试与离屏渲染) |
 
 `vendor/` 下是带补丁的第三方库，见[内置的补丁版依赖](#内置的补丁版依赖)。
 

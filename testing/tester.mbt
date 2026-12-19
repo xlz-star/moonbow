@@ -2,7 +2,8 @@
 // 断言。运行时参照 GPUI 的 `TestAppContext`（确定性调度、假时钟、假平台），写
 // 测试用的 API 参照 Flutter 的 `WidgetTester`。
 //
-// 每个 `Tester` 有自己的应用和窗口，测试之间不共享状态：
+// 每个测试环境有自己的应用，默认开一个窗口，测试之间不共享状态。`open_window`
+// 在同一个应用里再开窗口，每个 `Tester` 操作其中一个窗口：
 // - 时钟从 0 开始，只在 `pump`、`pump_and_settle` 时前进；
 // - 后台任务不起线程，在 `run_until_parked` 时按种子决定的顺序在当前线程上执行；
 // - 默认加载方块测试字体（见 `test_font`），排版不受本机字体影响；
@@ -45,12 +46,20 @@ struct Tester {
   scale : Float
   input : InputMode
   mut appearance : @ui.WindowAppearance
-  mut direction : @ui.LayoutDirection
-  mut allow_pending : Bool
+  env : Env
   clipboard : Ref[String?]
   notifications : Array[(String, String)]
-  mut file_picker : @ui.FileSelection
   text_input : FakeTextInput
+}
+
+///|
+/// 同一个测试环境里各个窗口共享的状态。
+priv struct Env {
+  /// 开着的窗口，按打开的顺序
+  windows : Array[Tester]
+  mut direction : @ui.LayoutDirection
+  mut allow_pending : Bool
+  mut file_picker : @ui.FileSelection
 }
 
 ///|
@@ -101,11 +110,15 @@ pub fn Tester::new(
   if setup is Some(setup) {
     setup(app)
   }
+  let env : Env = {
+    windows: [],
+    direction,
+    allow_pending: false,
+    file_picker: Cancelled,
+  }
+  app.set_file_picker((_, _) => env.file_picker)
   let window = @ui.Window::new(app)
-  window.set_appearance(appearance)
-  window.set_active(true)
-  window.set_inspect(true)
-  let tester = {
+  let tester : Tester = {
     app,
     window,
     clock,
@@ -115,16 +128,80 @@ pub fn Tester::new(
     scale,
     input,
     appearance,
-    direction,
-    allow_pending: false,
+    env,
     clipboard,
     notifications,
-    file_picker: Cancelled,
     text_input: FakeTextInput::new(window),
   }
-  app.set_file_picker((_, _) => tester.file_picker)
-  tester.text_input.after_edit = () => tester.pump()
+  tester.attach()
   tester
+}
+
+///|
+/// 窗口登记进测试环境，成为活动窗口。
+fn Tester::attach(self : Tester) -> Unit {
+  self.window.set_appearance(self.appearance)
+  self.window.set_inspect(true)
+  self.text_input.after_edit = () => self.pump()
+  self.env.windows.push(self)
+  self.make_active()
+}
+
+///|
+/// 在同一个应用里再开一个窗口，返回操作它的 `Tester`。时钟、后台任务、剪贴板、
+/// 通知、文件选择和原来的共享；`pump`、`pump_and_settle` 推进所有窗口，测试
+/// 结束时一起检查、释放。新窗口成为活动窗口（拿到键盘焦点），大小和外观默认
+/// 和这个窗口一样。
+pub fn Tester::open_window(
+  self : Tester,
+  width? : Float,
+  height? : Float,
+  appearance? : @ui.WindowAppearance,
+) -> Tester {
+  let window = @ui.Window::new(self.app)
+  let tester : Tester = {
+    ..self,
+    window,
+    width: width.unwrap_or(self.width),
+    height: height.unwrap_or(self.height),
+    appearance: appearance.unwrap_or(self.appearance),
+    text_input: FakeTextInput::new(window),
+  }
+  tester.attach()
+  tester.pump()
+  tester
+}
+
+///|
+/// 关掉这个窗口：释放它，之后不再推进、检查它，这个 `Tester` 也不要再用。关掉
+/// 的是活动窗口时，最后打开的那个窗口成为活动窗口。
+pub fn Tester::close_window(self : Tester) -> Unit {
+  let windows = self.env.windows
+  windows.retain(w => !physical_equal(w.window, self.window))
+  let was_active = self.window.is_active()
+  self.window.dispose()
+  if was_active && windows.last() is Some(last) {
+    last.make_active()
+  }
+  self.pump()
+}
+
+///|
+/// 让这个窗口成为活动窗口（拿到键盘焦点），其余窗口失去焦点，画一帧。
+pub fn Tester::activate(self : Tester) -> Unit {
+  self.make_active()
+  self.pump()
+}
+
+///|
+fn Tester::make_active(self : Tester) -> Unit {
+  // 先让别的窗口失去焦点，再让这个得到，和平台上的顺序一样
+  for other in self.env.windows {
+    if !physical_equal(other.window, self.window) {
+      other.window.set_active(false)
+    }
+  }
+  self.window.set_active(true)
 }
 
 ///|
@@ -155,7 +232,7 @@ pub fn Tester::appearance(self : Tester) -> @ui.WindowAppearance {
 
 ///|
 pub fn Tester::direction(self : Tester) -> @ui.LayoutDirection {
-  self.direction
+  self.env.direction
 }
 
 ///|
@@ -244,12 +321,12 @@ pub fn Tester::set_appearance(
 }
 
 ///|
-/// 切换布局方向，画一帧。
+/// 切换布局方向（整个应用），画一帧。
 pub fn Tester::set_direction(
   self : Tester,
   direction : @ui.LayoutDirection,
 ) -> Unit {
-  self.direction = direction
+  self.env.direction = direction
   self.app.set_system_layout_direction(direction)
   self.pump()
 }
@@ -270,13 +347,44 @@ fn Tester::frame(self : Tester) -> Bool {
 }
 
 ///|
+/// 每个窗口各自 `frame`，返回是否有窗口画了。
+fn Env::frame(self : Env) -> Bool {
+  let mut drawn = false
+  for tester in self.windows.copy() {
+    drawn = tester.frame() || drawn
+  }
+  drawn
+}
+
+///|
+/// 每个窗口调用到点的帧请求，返回是否有窗口到点。
+fn Env::advance_time(self : Env) -> Bool {
+  let mut due = false
+  for tester in self.windows.copy() {
+    due = tester.window.advance_time() || due
+  }
+  due
+}
+
+///|
+/// 所有窗口里最早的帧请求。
+fn Env::next_frame_at(self : Env) -> Double? {
+  let mut next = None
+  for tester in self.windows {
+    next = earliest(next, tester.window.next_frame_at())
+  }
+  next
+}
+
+///|
 /// 时钟前进 `ms` 毫秒，交付完成的后台任务、到点的定时器和消息流，到了请求的
-/// 时间就画一帧。不执行还没开始的后台任务，见 `run_until_parked`。
+/// 时间就画一帧。所有窗口都推进。不执行还没开始的后台任务，见
+/// `run_until_parked`。
 pub fn Tester::pump(self : Tester, ms~ : Double = 0.0) -> Unit {
   self.clock.val += ms
   self.app.poll_background() |> ignore
-  self.window.advance_time() |> ignore
-  self.frame() |> ignore
+  self.env.advance_time() |> ignore
+  self.env.frame() |> ignore
 }
 
 ///|
@@ -287,9 +395,9 @@ pub fn Tester::run_until_parked(self : Tester) -> Unit {
   let mut ticked = false
   for _ in 0..<10000 {
     let delivered = self.app.poll_background()
-    let due = !ticked && self.window.advance_time()
+    let due = !ticked && self.env.advance_time()
     ticked = ticked || due
-    let drawn = self.frame()
+    let drawn = self.env.frame()
     if delivered == 0 && !due && !drawn {
       return
     }
@@ -310,7 +418,7 @@ pub fn Tester::pump_and_settle(
   let start = self.clock.val
   while true {
     self.run_until_parked()
-    let next = earliest(self.window.next_frame_at(), self.app.next_timer_at())
+    let next = earliest(self.env.next_frame_at(), self.app.next_timer_at())
     guard next is Some(at) else { return }
     let target = if at <= self.clock.val {
       self.clock.val + FRAME_MS
@@ -338,10 +446,14 @@ fn earliest(a : Double?, b : Double?) -> Double? {
 fn Tester::describe_pending(self : Tester) -> String {
   let parts = []
   let now = self.clock.val
-  if self.window.next_frame_at() is Some(at) {
-    parts.push(
-      "窗口请求在 \{(at - now).to_int()} 毫秒后再画一帧（动画还在进行）",
-    )
+  let windows = self.env.windows
+  for i, tester in windows {
+    if tester.window.next_frame_at() is Some(at) {
+      let which = if windows.length() > 1 { "第 \{i + 1} 个" } else { "" }
+      parts.push(
+        "\{which}窗口请求在 \{(at - now).to_int()} 毫秒后再画一帧（动画还在进行）",
+      )
+    }
   }
   let work = self.app.pending_work()
   if work.timers > 0 {
@@ -367,23 +479,29 @@ fn Tester::describe_pending(self : Tester) -> String {
 ///|
 /// 允许测试结束时还有没完成的工作（例如一直在转的加载动画），见 `run`。
 pub fn Tester::allow_pending(self : Tester) -> Unit {
-  self.allow_pending = true
+  self.env.allow_pending = true
 }
 
 ///|
 /// 测试结束：把能做的做完，检查没有遗留的定时器、帧请求、后台任务和消息流，
-/// 再释放窗口。`run` 会自动调用。
+/// 再释放所有窗口。`run` 会自动调用。
 pub fn Tester::finish(self : Tester) -> Unit raise TesterError {
   self.run_until_parked()
   let work = self.app.pending_work()
   let idle = work == { background: 0, timers: 0, streams: 0, } &&
-    self.window.next_frame_at() is None
-  if !idle && !self.allow_pending {
-    let pending = self.describe_pending()
-    self.window.dispose()
+    self.env.next_frame_at() is None
+  let pending = if idle || self.env.allow_pending {
+    None
+  } else {
+    Some(self.describe_pending())
+  }
+  for tester in self.env.windows {
+    tester.window.dispose()
+  }
+  self.env.windows.clear()
+  if pending is Some(pending) {
     raise PendingAtEnd(pending~)
   }
-  self.window.dispose()
 }
 
 // ---- 假平台 ----
@@ -411,7 +529,7 @@ pub fn Tester::set_file_picker_result(
   self : Tester,
   selection : @ui.FileSelection,
 ) -> Unit {
-  self.file_picker = selection
+  self.env.file_picker = selection
 }
 
 ///|

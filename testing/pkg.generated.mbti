@@ -116,12 +116,14 @@ pub fn TestGesture::position(Self) -> @ui.Point
 pub fn TestGesture::up(Self) -> Unit
 
 type Tester
+pub fn Tester::activate(Self) -> Unit
 pub fn Tester::all(Self, Finder) -> Array[Element]
 pub fn Tester::allow_pending(Self) -> Unit
 pub fn Tester::app(Self) -> @ui.App
 pub fn Tester::appearance(Self) -> @ui.WindowAppearance
 pub fn Tester::center(Self, Finder) -> @ui.Point raise TesterError
 pub fn Tester::clipboard(Self) -> String?
+pub fn Tester::close_window(Self) -> Unit
 pub fn Tester::count(Self, Finder) -> Int32
 pub fn Tester::direction(Self) -> @ui.LayoutDirection
 pub fn Tester::dispatch_action(Self, @ui.Action) -> Bool
@@ -146,6 +148,7 @@ pub fn Tester::new(width? : Float, height? : Float, scale? : Float, seed? : UInt
 pub fn Tester::notifications(Self) -> Array[(String, String)]
 pub fn Tester::now(Self) -> Double
 pub fn Tester::one(Self, Finder) -> Element raise TesterError
+pub fn Tester::open_window(Self, width? : Float, height? : Float, appearance? : @ui.WindowAppearance) -> Self
 pub fn Tester::press(Self, String) -> Unit
 pub fn Tester::pump(Self, ms? : Double) -> Unit
 pub fn Tester::pump_and_settle(Self, timeout? : Double) -> Unit raise TesterError

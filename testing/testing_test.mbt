@@ -202,6 +202,86 @@ test "测试结束时还有定时器：报错，说明还剩什么" {
 }
 
 ///|
+/// 一直请求下一帧、画了几帧记在 `frames` 里的视图；时钟到 `until` 时停下。
+fn animating(
+  frames : Ref[Int32],
+  until : Double,
+) -> (@ui.Context[Fixture]) -> Fixture {
+  fixture((window, _) => {
+    frames.val += 1
+    if window.app().now() < until {
+      window.request_animation_frame()
+    }
+    @ui.div().id("anim").size_full().into_any()
+  })
+}
+
+///|
+test "多个窗口：各有自己的界面、大小和输入，共用应用和时钟；新开的窗口是活动窗口" {
+  @testing.run(width=400.0, height=300.0, t => {
+    let clicks_a = Ref(0)
+    let clicks_b = Ref(0)
+    t.mount_element(() => button("a", "甲", () => clicks_a.val += 1).into_any())
+    let second = t.open_window(width=200.0, height=100.0)
+    second.mount_element(() => {
+      @ui.div()
+      .id("root-b")
+      .size_full()
+      .child(button("b", "乙", () => clicks_b.val += 1))
+      .into_any()
+    })
+    assert_true(physical_equal(second.app(), t.app()))
+    assert_eq(second.one(@testing.by_id("root-b")).node.bounds.width, 200.0)
+    // 各窗口只找得到自己的元素，点击只落到自己的窗口
+    assert_false(t.exists(@testing.by_id("b")))
+    assert_false(second.exists(@testing.by_id("a")))
+    t.tap(@testing.by_id("a"))
+    second.tap(@testing.by_id("b"))
+    second.tap(@testing.by_id("b"))
+    assert_eq((clicks_a.val, clicks_b.val), (1, 2))
+    // 活动窗口：新开的拿到焦点，activate 换回来
+    assert_true(second.window().is_active())
+    assert_false(t.window().is_active())
+    t.activate()
+    assert_true(t.window().is_active())
+    assert_false(second.window().is_active())
+    // 时钟共用：从哪个窗口推进都一样，另一个窗口的动画也跟着走
+    let frames = Ref(0)
+    second.mount(animating(frames, 300.0)) |> ignore
+    t.pump_and_settle()
+    assert_true(second.now() >= 300.0 && second.now() < 320.0)
+    assert_true(frames.val > 10)
+  })
+}
+
+///|
+test "多个窗口：别的窗口还在动画时测试结束报错并指出是哪个窗口；关掉的窗口不再检查" {
+  let result = raised(() => {
+    @testing.run(t => {
+      t.mount_element(() => @ui.div().into_any())
+      t.open_window().mount(animating(Ref(0), 1.0e9)) |> ignore
+    })
+  })
+  guard result is Some(@testing.PendingAtEnd(pending~)) else {
+    fail("应当报出第二个窗口的帧请求：\{describe(result)}")
+  }
+  assert_eq(
+    pending, "第 2 个窗口请求在 0 毫秒后再画一帧（动画还在进行）",
+  )
+  // 关掉一直在动的窗口：释放它（关闭回调跟着调用），活动窗口回到剩下的那个
+  let closed = Ref(false)
+  @testing.run(t => {
+    let second = t.open_window()
+    second.mount(animating(Ref(0), 1.0e9)) |> ignore
+    second.window().on_closed(() => closed.val = true)
+    second.close_window()
+    assert_true(t.window().is_active())
+    t.pump(ms=100.0)
+  })
+  assert_true(closed.val)
+}
+
+///|
 test "多个种子：失败时报出种子" {
   let seen = []
   let result = raised(() => {
