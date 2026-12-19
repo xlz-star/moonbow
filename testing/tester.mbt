@@ -16,6 +16,8 @@ pub(all) enum Fonts {
   Block
   /// 本机系统字体：离屏渲染出来能看到真实文字，换台机器排版结果可能不同
   System
+  /// 不加载字体：文字不占宽度、不画出来，场景里只有图形和图标
+  Empty
 }
 
 ///|
@@ -90,6 +92,7 @@ pub fn Tester::new(
       app.text_system().set_default_family(TEST_FONT_FAMILY)
     }
     System => app.text_system().load_system_fonts() |> ignore
+    Empty => ()
   }
   let clipboard : Ref[String?] = Ref(None)
   app.set_clipboard(() => clipboard.val, text => clipboard.val = Some(text))

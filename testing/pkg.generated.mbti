@@ -87,6 +87,7 @@ pub impl Show for Finder
 pub(all) enum Fonts {
   Block
   System
+  Empty
 }
 
 #derive(@debug.Debug)
