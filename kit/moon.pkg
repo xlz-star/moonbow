@@ -12,4 +12,8 @@ import {
   "moonbitlang/x/time",
 }
 
+import {
+  "xlz-star/moonbow/testing",
+} for "test"
+
 supported_targets = "native"
