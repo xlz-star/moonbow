@@ -35,6 +35,27 @@ fn kit_run(
 }
 
 ///|
+/// 同 `kit_run`，返回 `body` 的结果（量一下界面再在外面比较时用）。
+fn[T] kit_eval(
+  body : (@testing.Tester) -> T raise,
+  width~ : Float = 300.0,
+  height~ : Float = 200.0,
+  motion~ : Bool = false,
+  fonts~ : @testing.Fonts = Block,
+  input~ : @testing.InputMode = Mouse,
+  direction~ : @ui.LayoutDirection = Ltr,
+) -> T raise {
+  let result : Ref[T?] = Ref(None)
+  kit_run(width~, height~, motion~, fonts~, input~, direction~, t => {
+    result.val = Some(body(t))
+  })
+  match result.val {
+    Some(value) => value
+    None => fail("kit_eval：没有结果")
+  }
+}
+
+///|
 fn frame(window : @ui.Window, root : @ui.Div) -> Unit {
   window.draw(root.into_any(), 300.0, 200.0, 1.0)
 }
