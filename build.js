@@ -55,13 +55,22 @@ if (!mobile && !mac && !win && process.platform !== "linux") {
   throw new Error(`不支持的桌面平台 ${process.platform}`);
 }
 
-const target = path.join(__dirname, "internal/host/target.mbt");
-const source = `///|\npub const MACOS : Bool = ${mac}\n\n///|\npub const WINDOWS : Bool = ${win}\n\n///|\npub const IOS : Bool = ${ios}\n\n///|\npub const ANDROID : Bool = ${android}\n\n///|\npub const OHOS : Bool = ${ohos}\n`;
-// 本地检查由 dev_build 生成。依赖包要在扫描时就带上此文件（见 internal/host/.moonignore），
-// 这里在编译前把发布机的平台替换为构建机的平台。
-if (!fs.existsSync(target) || fs.readFileSync(target, "utf8") !== source) {
-  fs.writeFileSync(target, source);
+// 本地检查由 dev_build 生成。依赖包要在扫描时就带上这些文件（见 internal/host 和 appinfo
+// 的 .moonignore），这里在编译前把发布机的平台换成构建机的平台，把 mb 传入的版本、
+// 构建模式和常量写进 appinfo。
+function writeIfChanged(file, source) {
+  if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== source) {
+    fs.writeFileSync(file, source);
+  }
 }
+writeIfChanged(
+  path.join(__dirname, "internal/host/target.mbt"),
+  `///|\npub const MACOS : Bool = ${mac}\n\n///|\npub const WINDOWS : Bool = ${win}\n\n///|\npub const IOS : Bool = ${ios}\n\n///|\npub const ANDROID : Bool = ${android}\n\n///|\npub const OHOS : Bool = ${ohos}\n`,
+);
+writeIfChanged(
+  path.join(__dirname, "appinfo/generated.mbt"),
+  require("./scripts/lib/appinfo.cjs").appinfoSource(process.env),
+);
 if (process.argv[2] === "--target") process.exit(0);
 
 const name = readModuleName();

@@ -34,7 +34,7 @@ case "$minimum" in ''|.*|*.|*..*|*.*.*.*|*[!0-9.]*) die "最低版本格式应�
 [ "${minimum%%.*}" -ge 16 ] || die "最低版本不能低于 16：$minimum"
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-xcode=$root/scripts/ios-xcode
+xcode=$root/templates/ios
 template=${GPUI_IOS_TEMPLATE:-$root/scripts/ios-template}
 [ -d "$template/main" ] && [ -d "$template/ios/Runner" ] || die "缺少模板目录 $template"
 
@@ -71,12 +71,16 @@ cp -R "$xcode/Runner.xcodeproj" "$xcode/Config" "$stage/ios/"
 # 先放 Xcode 基础文件，模板里的同名文件（如自定义 Info.plist）覆盖它们。
 copy_tree "$xcode/Runner" "$stage/ios/Runner"
 copy_tree "$template/ios/Runner" "$stage/ios/Runner"
+# 模板自己登记原生通道时，去掉基础工程里空的 registerNativeServices。
+if [ -f "$template/ios/Runner/Native.swift" ]; then rm -f "$stage/ios/Runner/NativeServices.swift"; fi
 mkdir -p "$stage/main"
 copy_tree "$template/main" "$stage/main"
 [ -f "$stage/main/moon.pkg" ] || die "模板 main 缺少 moon.pkg（应为 moon.pkg.in）"
 
 config=$stage/ios/Config/App.xcconfig
 sed -e "s|^PRODUCT_BUNDLE_IDENTIFIER = .*|PRODUCT_BUNDLE_IDENTIFIER = $bundle|" \
+    -e "s|^APP_DISPLAY_NAME = .*|APP_DISPLAY_NAME = $name|" \
+    -e "s|^MOON_PACKAGE = .*|MOON_PACKAGE = main|" \
     -e "s|^IPHONEOS_DEPLOYMENT_TARGET = .*|IPHONEOS_DEPLOYMENT_TARGET = $minimum|" "$config" > "$config.tmp"
 mv "$config.tmp" "$config"
 cat > "$stage/ios/Config/Local.xcconfig" <<EOF

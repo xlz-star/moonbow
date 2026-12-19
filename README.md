@@ -188,6 +188,7 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 - [特性](#特性)
 - [快速开始](#快速开始)
   - [Moonbow CLI](#moonbow-cli)
+  - [打包与发布](#打包与发布)
   - [开发期热重载](#开发期热重载)
   - [环境要求](#环境要求)
   - [Android](#android)
@@ -232,12 +233,12 @@ CLI 由 MoonBit 编写，安装后可以在框架仓库外创建项目。需要�
 ```bash
 moon install xlz-star/moonbow-cli/cmd/moonbow
 moonbow doctor
-moonbow create my_app
+moonbow create my_app --platforms desktop,ios,android,ohos
 cd my_app
 moonbow run
 ```
 
-`app/` 放共享界面和测试，`main/` 是桌面入口，`cmd/android`、`cmd/ios`、`cmd/ohos` 是移动入口。默认通过 Mooncakes 解析 `xlz-star/moonbow`，也可以用 `moon.work` 指向本地框架。
+`app/` 放共享界面和测试，`main/` 是桌面入口，`cmd/android`、`cmd/ios`、`cmd/ohos` 是移动入口，`ios/`、`android/`、`ohos/` 是各平台的原生工程（Xcode、Gradle、DevEco），和 Flutter 一样提交到仓库。`--platforms` 只选需要的平台，不给时交互勾选；之后可以在应用根目录运行 `moonbow create --platforms android .` 补上平台。默认通过 Mooncakes 解析 `xlz-star/moonbow`，也可以用 `moon.work` 指向本地框架。
 
 `mb` 是可选的短命令，参数与 `moonbow` 相同。如果本机没有其他同名工具，可以用 `moon install xlz-star/moonbow-cli/cmd/mb` 安装。两个入口分别安装和更新。运行 `moonbow --version` 查看当前版本，运行 `moonbow run --help` 查看运行选项。
 
@@ -248,11 +249,13 @@ moonbow devices
 moonbow run -d ios             # 已启动的 iOS 模拟器
 moonbow run -d android         # 用 --device-id 选择指定设备
 moonbow run -d ohos            # 需要配置签名
-moonbow build                  # 本机桌面 Release 可执行文件
-moonbow build apk              # Android 调试签名 APK
-moonbow build ios              # iOS 模拟器 .app
-moonbow build ipa              # iOS 真机归档，未签名包无法直接安装
-moonbow build hap              # HarmonyOS NEXT
+moonbow build                  # 本机桌面可执行文件
+moonbow build apk              # Android APK，--split-per-abi 每个 ABI 一个
+moonbow build appbundle        # Android App Bundle（.aab）
+moonbow build ios              # iOS .app，--simulator 构建模拟器版
+moonbow build ipa              # iOS archive + 导出 IPA，--export-method 选导出方式
+moonbow build hap              # HarmonyOS NEXT HAP
+moonbow build app              # HarmonyOS NEXT 上架用的 .app
 moonbow check
 moonbow test
 moonbow clean
@@ -260,6 +263,34 @@ moonbow upgrade                # 更新项目中的框架依赖
 ```
 
 `moonbow upgrade` 只更新当前项目的框架依赖。更新命令行工具请重新执行对应的 `moon install`。设备选择、构建产物和已有移动工程的接入方式见 [CLI 手册](https://github.com/xlz-star/moonbow/tree/main/cli)。
+
+### 打包与发布
+
+打包对齐 Flutter 的体验，详细选项见 [CLI 手册的“打包”](https://github.com/xlz-star/moonbow/tree/main/cli#打包)：
+
+- **版本号**写一次：`moonbow.json` 的 `"version": "1.2.3+42"`，`--build-name`、`--build-number` 覆盖。mb 在构建前写进 iOS（主程序和扩展一致）、Android、鸿蒙的工程。
+- **构建模式**：所有 `build`、`run` 都支持 `--debug`、`--profile`、`--release`，`build` 默认 release，`run` 默认 debug。
+- **编译期常量**：`--define 名字=值`、`--define-from-file config.json`（或 `.env`），对应 `--dart-define`。
+- **iOS**：`build ipa` 做 archive 和 `-exportArchive`，按 `--export-method` 为主程序和每个扩展各找一个描述文件手动签名，或用 `--export-options-plist`；`MOONBOW_XCODE_*` 透传 Xcode 构建设置。
+- **Android**：release 按 Flutter 模板的惯例读 `android/key.properties` 签名，没有时回落到 debug 证书并警告；`--target-platform android-arm64,android-x64`、`--split-per-abi`。
+- **自定义构建脚本**（`moonbow.json` 的 `mobile_script`）收到和框架流程相同的一组 `MOONBOW_*` 环境变量，把产物路径写进 `$MOONBOW_ARTIFACTS` 后由 mb 统一列出。
+
+MoonBit 代码用 `xlz-star/moonbow/appinfo` 包读取这些值，相当于 Flutter 的 package_info 和 `String.fromEnvironment`：
+
+```moonbit
+///|
+fn client_headers() -> Map[String, String] {
+  {
+    "X-Client-Version": "\{@appinfo.version()}+\{@appinfo.build_number()}",
+    "X-Build-Mode": @appinfo.build_mode().to_string(), // debug、profile、release
+  }
+}
+
+///|
+let api_url : String = @appinfo.constant("API_URL").unwrap_or("https://api.example.com")
+```
+
+不经 mb 直接用 `moon` 构建时，版本是 `0.0.0+0`，模式是 `Debug`，没有常量。
 
 ### 开发期热重载
 
@@ -2881,6 +2912,7 @@ fn machine_prefix() -> Bytes? {
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
 | `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
 | `testing` | 界面测试：假时钟、确定性的后台任务、方块测试字体、假平台；找元素、点击、手势、按键、模拟移动端输入法；同一个应用里开多个窗口；多种子、多变体运行，元素树快照，点击区域和对比度检查，见[教程第 14 节](#14-测试与离屏渲染) |
+| `appinfo` | 应用的版本号、构建号、构建模式和编译期常量，由 mb 构建时写入，见[打包与发布](#打包与发布) |
 
 `vendor/` 下是带补丁的第三方库，见[内置的补丁版依赖](#内置的补丁版依赖)。
 

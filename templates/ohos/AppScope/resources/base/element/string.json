@@ -1,6 +1,6 @@
 {
   "string": [
-    { "name": "app_name", "value": "Moonbow" },
+    { "name": "app_name", "value": "__DISPLAY_NAME__" },
     { "name": "paste_reason", "value": "在编辑框中粘贴你复制的文字" }
   ]
 }

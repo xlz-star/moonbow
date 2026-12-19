@@ -36,7 +36,7 @@ lib=$work/$name/libgpui.so
 [ "$action" != lib ] || exit 0
 
 # 每个包有独立的 DevEco 工程。使用预编译 .so，无需让 Hvigor 再跑一遍 CMake。
-template=$root/scripts/ohos-template
+template=$root/templates/ohos
 project=$work/$name/project
 main=$project/entry/src/main
 mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui" "$project/entry/libs/$abi"

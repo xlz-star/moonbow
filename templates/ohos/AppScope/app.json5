@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "dev.gpui.ohos_todo",
+    "bundleName": "__BUNDLE_ID__",
     "vendor": "Moonbow",
     "versionCode": 1000000,
     "versionName": "1.0.0",

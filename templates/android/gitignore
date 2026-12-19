@@ -1,0 +1,12 @@
+# mb 每次构建前生成
+moonbow.properties
+# release 签名的密钥和密码，不要提交
+key.properties
+*.jks
+*.keystore
+local.properties
+.gradle/
+build/
+app/build/
+.idea/
+*.iml

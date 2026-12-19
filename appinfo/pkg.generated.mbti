@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/appinfo"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn build_mode() -> BuildMode
+
+pub fn build_number() -> String
+
+pub fn constant(String) -> String?
+
+pub fn constants() -> Map[String, String]
+
+pub fn version() -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BuildMode {
+  Debug
+  Profile
+  Release
+}
+pub impl Show for BuildMode
+
+// Type aliases
+
+// Traits

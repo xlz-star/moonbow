@@ -4,7 +4,10 @@
 #   GPUI_ROOT                   Moonbow 目录
 #   PROJECT_DIR                 含 Runner.xcodeproj 的目录；应用根目录（含 moon.mod）是它的上一级
 #   MOON_PACKAGE                相对应用根目录的可执行包（main）
-#   MOON_PROFILE                release 或 debug
+#   MOONBOW_BUILD_MODE          debug、profile 或 release（mb 写进 Moonbow.xcconfig）；没有时看
+#                               MOON_PROFILE（release 或 debug）。profile 和 release 一样优化编译
+#   MOONBOW_BUILD_NAME、MOONBOW_BUILD_NUMBER、MOONBOW_DEFINES_FILE
+#                               写进 appinfo 的版本和编译期常量，见 README 的“打包与发布”
 #   MOON_HOME                   MoonBit 安装目录（~/.moon）
 #   PLATFORM_NAME、IPHONEOS_DEPLOYMENT_TARGET（不低于 16）、ARCHS（arm64）、
 #   PROJECT_TEMP_DIR、BUILT_PRODUCTS_DIR、ACTION
@@ -28,7 +31,12 @@ GPUI_ROOT=$(cd "$GPUI_ROOT" 2>/dev/null && pwd -P) || die "GPUI_ROOT 不存在�
 app=$(cd "$PROJECT_DIR/.." && pwd -P)
 [ -f "$app/moon.mod" ] || die "$app 里没有 moon.mod"
 package=${MOON_PACKAGE:-main}
-profile=${MOON_PROFILE:-release}
+case "${MOONBOW_BUILD_MODE:-}" in
+  '') profile=${MOON_PROFILE:-release} ;;
+  debug) profile=debug ;;
+  profile|release) profile=release ;;
+  *) die "MOONBOW_BUILD_MODE 只能是 debug、profile 或 release：$MOONBOW_BUILD_MODE" ;;
+esac
 platform=${PLATFORM_NAME:-iphonesimulator}
 minimum=${IPHONEOS_DEPLOYMENT_TARGET:-16.0}
 
@@ -67,7 +75,7 @@ echo ios > "$out/ws/gpui/.mobile-target"
 rsync -a --delete \
   --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/_build' --exclude='target/' \
   --exclude='/.mooncakes' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' --exclude='.DS_Store' \
-  --exclude='/scripts/ios-template' --exclude='/scripts/ios-xcode' \
+  --exclude='/scripts/ios-template' --exclude='/templates' \
   "$GPUI_ROOT/" "$out/ws/gpui/"
 [ "$(readlink "$out/ws/app" 2>/dev/null || true)" = "$app" ] || ln -sfn "$app" "$out/ws/app"
 printf 'members = [\n  "app",\n  "gpui",\n]\n' > "$out/ws/moon.work.tmp"
@@ -91,7 +99,8 @@ set -- env -i PATH="$PATH" HOME="$HOME" \
   GPUI_IOS_TARGET="$target" GPUI_IOS_SDKROOT="$sdkroot" \
   GPUI_IOS_RUNTIME_INC="$GPUI_ROOT/scripts/ios-runtime" GPUI_IOS_GENERATED="$out/_build"
 for name in USER TMPDIR LANG DEVELOPER_DIR MOON_HOME http_proxy https_proxy all_proxy no_proxy \
-  HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
+  HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY \
+  MOONBOW_BUILD_MODE MOONBOW_BUILD_NAME MOONBOW_BUILD_NUMBER MOONBOW_DEFINES_FILE; do
   eval "[ -z \"\${$name+x}\" ] || set -- \"\$@\" $name=\"\${$name}\""
 done
 

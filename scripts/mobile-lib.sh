@@ -4,7 +4,7 @@
   mkdir -p "$work/ws/gpui"
   # 先写标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
   echo "$mobile_target" > "$work/ws/gpui/.mobile-target"
-  rsync -a --delete --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='_build/' --exclude='target/' \
+  rsync -a --delete --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/templates' --exclude='_build/' --exclude='target/' \
     --exclude='.mooncakes/' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' "$root/" "$work/ws/gpui/"
   # Mooncakes 解压后脚本可能没有可执行位，只修改工作区内的副本。
   export MOON_CC=mobile-moon-cc.sh MOON_AR="$bin/llvm-ar"
@@ -23,9 +23,16 @@
     target=app/$package
     artifact=$module/$package
   fi
-  PATH="$work/ws/gpui/scripts:$PATH" moon build --release --target native --target-dir "$GPUI_MOBILE_BUILD" "$target"
+  # mb 传入构建模式；单独运行脚本时按 release 编译。profile 和 release 一样优化编译，
+  # 区别只在 appinfo 里的模式。
+  case "${MOONBOW_BUILD_MODE:-release}" in
+    debug) profile=debug ;;
+    profile|release) profile=release ;;
+    *) echo "错误：MOONBOW_BUILD_MODE 只能是 debug、profile 或 release" >&2; exit 1 ;;
+  esac
+  PATH="$work/ws/gpui/scripts:$PATH" moon build "--$profile" --target native --target-dir "$GPUI_MOBILE_BUILD" "$target"
   # .exe 是 Moon 对可执行包的命名，链接器在这里产出的是 ELF 共享库。
-  exe=$GPUI_MOBILE_BUILD/native/release/build/$artifact/$name.exe
+  exe=$GPUI_MOBILE_BUILD/native/$profile/build/$artifact/$name.exe
   mkdir -p "$(dirname "$lib")"
   "$bin/llvm-strip" --strip-unneeded -o "$lib" "$exe"
   echo "已生成 $lib"

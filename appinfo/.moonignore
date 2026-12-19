@@ -1,0 +1,2 @@
+# Moon 在执行依赖的 build.js 前扫描源文件，首次构建时就要发现 generated.mbt。
+!generated.mbt

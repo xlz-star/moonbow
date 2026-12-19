@@ -1,0 +1,3 @@
+rule(name: "appinfo", command: "node $input --target")
+
+dev_build(rule: "appinfo", input: "../build.js", output: "generated.mbt")
