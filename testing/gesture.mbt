@@ -4,24 +4,26 @@
 struct TestGesture {
   tester : Tester
   button : @ui.MouseButton
+  modifiers : @ui.Modifiers
   mut position : @ui.Point
   mut down : Bool
 }
 
 ///|
-/// 在 `position` 按下 `button`。
+/// 在 `position` 按下 `button`，整个手势期间按住 `modifiers`。
 pub fn Tester::start_gesture(
   self : Tester,
   position : @ui.Point,
   button~ : @ui.MouseButton = Left,
+  modifiers~ : @ui.Modifiers = none(),
 ) -> TestGesture {
   let window = self.window
   if self.input is Mouse {
-    window.dispatch_mouse_event(Move({ position, modifiers: none(), }))
+    window.dispatch_mouse_event(Move({ position, modifiers, }))
   }
-  window.dispatch_mouse_event(Down({ button, position, modifiers: none(), }))
+  window.dispatch_mouse_event(Down({ button, position, modifiers, }))
   self.pump()
-  { tester: self, button, position, down: true, }
+  { tester: self, button, modifiers, position, down: true, }
 }
 
 ///|
@@ -36,7 +38,7 @@ pub fn TestGesture::move_to(self : TestGesture, position : @ui.Point) -> Unit {
   guard self.down else { abort("手势已经松开") }
   self.position = position
   self.tester.window.dispatch_mouse_event(
-    Move({ position, modifiers: none(), }),
+    Move({ position, modifiers: self.modifiers, }),
   )
   self.tester.pump()
 }
@@ -54,7 +56,11 @@ pub fn TestGesture::up(self : TestGesture) -> Unit {
   self.down = false
   let window = self.tester.window
   window.dispatch_mouse_event(
-    Up({ button: self.button, position: self.position, modifiers: none(), }),
+    Up({
+      button: self.button,
+      position: self.position,
+      modifiers: self.modifiers,
+    }),
   )
   if self.tester.input is Touch {
     window.mouse_exited()

@@ -135,9 +135,11 @@ pub fn Tester::expect_one(Self, Finder) -> Unit raise TesterError
 pub fn Tester::find(Self, Finder) -> Found
 pub fn Tester::finish(Self) -> Unit raise TesterError
 pub fn Tester::hover(Self, Finder) -> Unit raise TesterError
+pub fn Tester::hover_at(Self, @ui.Point, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::input_mode(Self) -> InputMode
 pub fn Tester::long_press(Self, Finder) -> Unit raise TesterError
 pub fn[V : @ui.Render] Tester::mount(Self, (@ui.Context[V]) -> V) -> @ui.Entity[V]
+pub fn Tester::mount_element(Self, () -> @ui.AnyElement) -> Unit
 pub fn Tester::mouse_exit(Self) -> Unit
 pub fn Tester::new(width? : Float, height? : Float, scale? : Float, seed? : UInt64, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, setup? : (@ui.App) -> Unit) -> Self
 pub fn Tester::notifications(Self) -> Array[(String, String)]
@@ -147,18 +149,20 @@ pub fn Tester::press(Self, String) -> Unit
 pub fn Tester::pump(Self, ms? : Double) -> Unit
 pub fn Tester::pump_and_settle(Self, timeout? : Double) -> Unit raise TesterError
 pub fn[V] Tester::read(Self, @ui.Entity[V]) -> V
+pub fn Tester::redraw(Self) -> Unit
 pub fn Tester::resize(Self, Float, Float) -> Unit
 pub fn Tester::run_until_parked(Self) -> Unit
 pub fn Tester::scroll(Self, Finder, dx? : Float, dy? : Float) -> Unit raise TesterError
+pub fn Tester::scroll_at(Self, @ui.Point, dx? : Float, dy? : Float, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::scroll_until_visible(Self, Finder, Finder, step? : Float, max_scrolls? : Int32) -> Unit raise TesterError
 pub fn Tester::seed(Self) -> UInt64
 pub fn Tester::set_appearance(Self, @ui.WindowAppearance) -> Unit
 pub fn Tester::set_clipboard(Self, String?) -> Unit
 pub fn Tester::set_direction(Self, @ui.LayoutDirection) -> Unit
 pub fn Tester::set_file_picker_result(Self, @ui.FileSelection) -> Unit
-pub fn Tester::start_gesture(Self, @ui.Point, button? : @ui.MouseButton) -> TestGesture
-pub fn Tester::tap(Self, Finder) -> Unit raise TesterError
-pub fn Tester::tap_at(Self, @ui.Point, button? : @ui.MouseButton) -> Unit
+pub fn Tester::start_gesture(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> TestGesture
+pub fn Tester::tap(Self, Finder, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit raise TesterError
+pub fn Tester::tap_at(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::text_input(Self) -> FakeTextInput
 pub fn Tester::type_text(Self, String) -> Unit
 pub fn[V, R] Tester::update(Self, @ui.Entity[V], (V, @ui.Context[V]) -> R) -> R

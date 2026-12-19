@@ -174,6 +174,36 @@ pub fn[V : @ui.Render] Tester::mount(
 }
 
 ///|
+/// 没有自己状态的界面：`build` 每次重画时调用，返回根元素。用于直接测试组件，
+/// 状态放在测试里的 `Ref` 或数组中。`build` 读的状态变了框架并不知道，改完
+/// 要调用 `redraw`。
+pub fn Tester::mount_element(
+  self : Tester,
+  build : () -> @ui.AnyElement,
+) -> Unit {
+  self.window.set_root(self.app.new_entity(_ => ElementView::{ build, }))
+  self.pump()
+}
+
+///|
+priv struct ElementView {
+  build : () -> @ui.AnyElement
+}
+
+///|
+impl @ui.Render for ElementView with fn render(self, _window, _cx) {
+  (self.build)()
+}
+
+///|
+/// 整个窗口重画（相当于 `window.refresh()` 之后画一帧）。`mount_element` 的
+/// `build` 读的状态变了以后调用。
+pub fn Tester::redraw(self : Tester) -> Unit {
+  self.window.refresh()
+  self.pump()
+}
+
+///|
 /// 读取视图状态（相当于 `entity.read(app)`）。
 pub fn[V] Tester::read(self : Tester, entity : @ui.Entity[V]) -> V {
   entity.read(self.app)
@@ -222,9 +252,16 @@ pub fn Tester::set_direction(
 }
 
 ///|
-/// 窗口脏了就画一帧，返回是否画了。
+/// 窗口脏了就画，画到不再脏为止（焦点、焦点陷阱这类变化在帧末处理，会让窗口
+/// 再脏一次，真实平台也会紧接着再画一帧），返回是否画了。
 fn Tester::frame(self : Tester) -> Bool {
-  let drawn = self.window.render_root(self.width, self.height, self.scale)
+  let mut drawn = false
+  for _ in 0..<8 {
+    guard self.window.render_root(self.width, self.height, self.scale) else {
+      break
+    }
+    drawn = true
+  }
   self.text_input.sync()
   drawn
 }

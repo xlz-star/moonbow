@@ -153,31 +153,25 @@ fn none() -> @ui.Modifiers {
 }
 
 ///|
-/// 在 `point` 处按一下 `button`，不检查目标。
+/// 在 `point` 处按一下 `button`，不检查目标。`modifiers` 是按下时按住的修饰键
+/// （例如 shift 点选一段）。
 pub fn Tester::tap_at(
   self : Tester,
   point : @ui.Point,
   button~ : @ui.MouseButton = Left,
+  modifiers~ : @ui.Modifiers = none(),
 ) -> Unit {
   let window = self.window
   match self.input {
     Mouse => {
-      window.dispatch_mouse_event(Move({ position: point, modifiers: none(), }))
-      window.dispatch_mouse_event(
-        Down({ button, position: point, modifiers: none(), }),
-      )
-      window.dispatch_mouse_event(
-        Up({ button, position: point, modifiers: none(), }),
-      )
+      window.dispatch_mouse_event(Move({ position: point, modifiers, }))
+      window.dispatch_mouse_event(Down({ button, position: point, modifiers, }))
+      window.dispatch_mouse_event(Up({ button, position: point, modifiers, }))
     }
     Touch => {
       // 和移动端宿主一样：手势识别后一次交付按下和松开，之后没有悬停
-      window.dispatch_mouse_event(
-        Down({ button, position: point, modifiers: none(), }),
-      )
-      window.dispatch_mouse_event(
-        Up({ button, position: point, modifiers: none(), }),
-      )
+      window.dispatch_mouse_event(Down({ button, position: point, modifiers, }))
+      window.dispatch_mouse_event(Up({ button, position: point, modifiers, }))
       window.mouse_exited()
     }
   }
@@ -186,9 +180,14 @@ pub fn Tester::tap_at(
 
 ///|
 /// 点一下元素（可见部分的中心）。会落在别的元素上时报错。
-pub fn Tester::tap(self : Tester, finder : Finder) -> Unit raise TesterError {
+pub fn Tester::tap(
+  self : Tester,
+  finder : Finder,
+  button~ : @ui.MouseButton = Left,
+  modifiers~ : @ui.Modifiers = none(),
+) -> Unit raise TesterError {
   let point = self.target(finder)
-  self.tap_at(point)
+  self.tap_at(point, button~, modifiers~)
 }
 
 ///|
@@ -217,10 +216,18 @@ pub fn Tester::long_press(
 /// 把鼠标移到元素上（悬停）。触屏没有悬停，什么都不做。
 pub fn Tester::hover(self : Tester, finder : Finder) -> Unit raise TesterError {
   let point = self.target(finder)
+  self.hover_at(point)
+}
+
+///|
+/// 把鼠标移到 `point`，不检查目标。触屏没有悬停，什么都不做。
+pub fn Tester::hover_at(
+  self : Tester,
+  point : @ui.Point,
+  modifiers~ : @ui.Modifiers = none(),
+) -> Unit {
   if self.input is Mouse {
-    self.window.dispatch_mouse_event(
-      Move({ position: point, modifiers: none(), }),
-    )
+    self.window.dispatch_mouse_event(Move({ position: point, modifiers, }))
     self.pump()
   }
 }
@@ -262,11 +269,23 @@ pub fn Tester::scroll(
   dy~ : Float = 0.0,
 ) -> Unit raise TesterError {
   let position = self.target(finder)
+  self.scroll_at(position, dx~, dy~)
+}
+
+///|
+/// 在 `position` 处滚动，不检查目标，方向同 `scroll`。
+pub fn Tester::scroll_at(
+  self : Tester,
+  position : @ui.Point,
+  dx~ : Float = 0.0,
+  dy~ : Float = 0.0,
+  modifiers~ : @ui.Modifiers = none(),
+) -> Unit {
   let event = (phase : @ui.TouchPhase, x : Float, y : Float) => @ui.ScrollWheelEvent::{
     position,
     delta_x: x,
     delta_y: y,
-    modifiers: none(),
+    modifiers,
     precise: true,
     touch_phase: phase,
   }
