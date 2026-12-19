@@ -1,5 +1,5 @@
 ///|
-const VERSION : String = "0.8.0"
+const VERSION : String = "0.8.1"
 
 ///|
 fn commands(name : String) -> @argparse.Command {

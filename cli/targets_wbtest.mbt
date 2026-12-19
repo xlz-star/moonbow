@@ -97,3 +97,16 @@ test "热重载按原生工程里写的应用标识连接设备" {
   )
   assert_eq(project_bundle_id("android", "plugins {}\n"), None)
 }
+
+///|
+test "桌面产物：从 moon build 的输出读路径，应用在不在工作区里、路径有没有空格都行" {
+  let output =
+    #|Artifacts:
+    #|  local/regapp/main  native  /tmp/regapp/_build/native/release/build/main/main.exe
+    #|  local/app/main  native  /Users/me/My Apps/app/_build/native/release/build/local/app/main/main.exe
+    #|Finished. moon: ran 153 tasks, now up to date
+  assert_eq(moon_artifacts(output), [
+    "/tmp/regapp/_build/native/release/build/main/main.exe", "/Users/me/My Apps/app/_build/native/release/build/local/app/main/main.exe",
+  ])
+  assert_eq(moon_artifacts("Finished. moon: no work to do\n"), [])
+}

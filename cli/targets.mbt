@@ -231,25 +231,45 @@ async fn desktop(
     "--release"
   }
   let env = desktop_env(prepared.spec, prepared.defines_file)
-  let status = @process.run(
+  if run {
+    return @process.run(
+      "moon",
+      [command, "main", "--target", "native", profile],
+      extra_env=env,
+    )
+  }
+  // 构建成功时 moon 在标准输出列出产物（包、后端、绝对路径）。不在工作区里时路径不带
+  // 模块名，所以读它的输出，不自己拼路径。
+  let (status, output) = @process.collect_stdout(
     "moon",
-    [command, "main", "--target", "native", profile],
+    ["build", "main", "--target", "native", profile],
     extra_env=env,
   )
-  if status == 0 && !run {
-    let manifest = @fs.read_file("moon.mod").text()
-    guard manifest_field(manifest, "name") is Some(module_name) else {
-      raise Failure("moon.mod 里没有 name")
-    }
-    let dir = if profile == "--debug" { "debug" } else { "release" }
-    let exe = @fs.realpath(".") +
-      "/_build/native/\{dir}/build/\{module_name}/main/main.exe"
-    if @fs.exists(exe) {
-      @fs.write_file(prepared.artifacts, exe + "\n")
-    }
+  let text = output.text()
+  @stdio.stdout.write(text)
+  if status == 0 {
+    @fs.write_file(prepared.artifacts, moon_artifacts(text).join("\n") + "\n")
     print_artifacts(prepared)
   }
   status
+}
+
+///|
+/// `moon build` 输出里的产物路径：`  <包>  <后端>  <绝对路径>` 这样的行。
+fn moon_artifacts(output : String) -> Array[String] {
+  let paths = []
+  for line in output.split("\n") {
+    let fields = line
+      .split(" ")
+      .filter(field => !field.is_empty())
+      .map(field => field.to_owned())
+      .collect()
+    if fields is [_, "native", path, ..] && path.has_prefix("/") {
+      // 路径里可能有空格：第三列起都是路径
+      paths.push(fields[2:].join(" "))
+    }
+  }
+  paths
 }
 
 ///|
