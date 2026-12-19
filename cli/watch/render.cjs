@@ -245,7 +245,7 @@ exec ${[process.execPath, __filename, dir, name].map(quote).join(' ')} "$@"
       const script = 'scripts/ios-build-moon.sh'
       fs.cpSync(root, path.join(dir, 'framework'), { recursive: true,
         filter: file => !['_build', 'target', '.git', '.mooncakes', 'cli'].includes(path.basename(file)) })
-      env.GPUI_ROOT = path.join(dir, 'framework')
+      env.GPUI_ROOT = env.MOONBOW_ROOT = path.join(dir, 'framework')
       const copy = path.join(env.GPUI_ROOT, script)
       fs.writeFileSync(copy, read(copy).replace('set -- env -i ',
         `set -- env -i MOONBIT_NEW_NATIVE=0 MOONC_OVERRIDE=${quote(file)} `))

@@ -234,7 +234,8 @@ async function run(platform, entry, script) {
   const dir = path.join(project, '_build', 'moonbow-watch', platform)
   const stage = path.join(dir, 'project')
   const modules = path.join(dir, 'modules')
-  if (platform === 'ios' && custom) env.GPUI_IOS_WATCH_ROOT = env.GPUI_ROOT
+  // Xcode 的 MoonBit 构建阶段用 env -i，热重载的编译钩子要放进私有的框架副本（见 render.cjs）。
+  if (platform === 'ios') env.GPUI_IOS_WATCH_ROOT = env.GPUI_ROOT
   fs.mkdirSync(dir, { recursive: true })
   const lock = path.join(dir, 'owner')
   if (fs.existsSync(lock)) {
@@ -384,7 +385,10 @@ async function run(platform, entry, script) {
       application.on('error', error => console.error(error.message))
     } else {
       // mb 传入 MOONBOW_BUILD_MODE=debug：鸿蒙的 hdc -b 只接受 debug HAP。
-      const args = custom ? [script, platform, 'run', entry] : [script, 'run', entry]
+      // 框架自带的流程从 GPUI_ROOT 取脚本：iOS 热重载时它是带编译钩子的私有副本，脚本按自己所在的
+      // 目录定位框架，生成的 Moonbow.xcconfig 和 Xcode 的 MoonBit 构建阶段才会用到这个副本。
+      const args = custom ? [script, platform, 'run', entry]
+        : [path.join(env.GPUI_ROOT, 'scripts', 'app', `${platform}.sh`), 'run', entry]
       await execute('sh', args, stage)
     }
     if (quitting) return
