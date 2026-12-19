@@ -477,7 +477,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.6.4",
+  "xlz-star/moonbow@0.6.5",
 }
 ```
 
@@ -1904,15 +1904,17 @@ fn palette() -> @ui.Div {
 
 ### 14. 测试与离屏渲染
 
-`testing` 包在没有窗口的情况下运行应用：找元素、点击、输入、推进时间，再断言视图的状态或界面上的内容。它的运行时参照 GPUI 的 `TestAppContext`，写法参照 Flutter 的 `WidgetTester`。在测试包的 `moon.pkg` 里导入：
+`testing` 包在没有窗口的情况下运行应用：找元素、点击、输入、推进时间，再断言视图的状态或界面上的内容。它的运行时参照 GPUI 的 `TestAppContext`，写法参照 Flutter 的 `WidgetTester`。
+
+教程里的结构体都是包内私有的，测试要写在同一个包的白盒测试文件（`*_wbtest.mbt`）里，在包的 `moon.pkg` 里按白盒测试导入（黑盒测试文件 `*_test.mbt` 用的是 `for "test"`，两种都有时各写一段）：
 
 ```moonbit
 import {
   "xlz-star/moonbow/testing",
-} for "test"
+} for "wbtest"
 ```
 
-教程里的结构体都是包内私有的，测试要写在同一个包的白盒测试文件（`*_wbtest.mbt`）里：
+例如：
 
 ```moonbit
 ///|
