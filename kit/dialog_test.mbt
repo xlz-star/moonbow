@@ -1979,30 +1979,20 @@ test "根层：每个窗口各有一份对话框栈，一个窗口里开关对�
     let first = t.window()
     let first_view = app.new_entity(_ => PlainApp::{ bar: Ref(None), })
     t.mount(_ => @kit.Root::from_view(first_view)) |> ignore
-    // 测试环境只管一个窗口：第二个窗口在同一个应用里自己开、自己画
-    let second = @ui.Window::new(app)
+    let other = t.open_window()
+    let second = other.window()
     let second_view = app.new_entity(_ => PlainApp::{ bar: Ref(None), })
-    second.set_root(app.new_entity(_ => @kit.Root::from_view(second_view)))
-    let draw_second = () => {
-      second.refresh()
-      for _ in 0..<6 {
-        if second.is_dirty() {
-          second.render_root(800.0, 600.0, 1.0) |> ignore
-        }
-      }
-    }
-    draw_second()
+    other.mount(_ => @kit.Root::from_view(second_view)) |> ignore
     @kit.open_dialog(first, (dialog, _, _) => dialog.title("甲")) |> ignore
     t.redraw()
     assert_true(@kit.has_active_dialog(first))
     assert_false(@kit.has_active_dialog(second))
     @kit.open_dialog(second, (dialog, _, _) => dialog.title("乙")) |> ignore
-    draw_second()
+    other.redraw()
     @kit.close_dialog(first)
     t.redraw()
     assert_false(@kit.has_active_dialog(first))
     assert_true(@kit.has_active_dialog(second))
-    second.dispose()
   })
 }
 

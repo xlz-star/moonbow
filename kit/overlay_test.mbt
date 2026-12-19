@@ -3,27 +3,9 @@
 // 独一无二的底色，再从场景里按底色找它的位置。
 
 ///|
-/// 直接把 `root` 画一帧：测试环境管不到的第二个窗口用。
-fn overlay_frame(
-  window : @ui.Window,
-  root : @ui.Div,
-  width~ : Float = 400.0,
-  height~ : Float = 300.0,
-) -> Unit {
-  window.draw(root.into_any(), width, height, 1.0)
-}
-
-///|
 /// 一整个窗口大的横排容器，子元素按内容定宽、贴着左上角排。
 fn overlay_row(width~ : Float = 400.0, height~ : Float = 300.0) -> @ui.Div {
   @ui.div().w(width).h(height).flex().flex_row().items_start()
-}
-
-///|
-fn overlay_move(window : @ui.Window, x : Float, y : Float) -> Unit {
-  window.dispatch_mouse_event(
-    Move({ position: { x, y, }, modifiers: @ui.Modifiers::none(), }),
-  )
 }
 
 ///|
@@ -1214,33 +1196,33 @@ test "提示：触发元素被移除时提示跟着消失，还没到点的显�
 ///|
 test "提示：每个窗口各有各的状态，一个窗口里的提示不会让另一个窗口跳过延迟" {
   kit_run(width=400.0, height=300.0, fonts=Empty, t => {
-    let app = t.app()
     let window = t.window()
-    let other = @ui.Window::new(app)
     let a = @scene.rgb(0x7a1368U)
     let b = @scene.rgb(0x7a1369U)
-    let root_a = () => {
+    t.mount_element(() => {
       @ui.div()
       .size_full()
       .child(OverlayTrigger::new("a", 10.0, overlay_tip("甲", a), top=100.0))
-    }
-    let root_b = () => {
+      .into_any()
+    })
+    let other = t.open_window()
+    other.mount_element(() => {
       @ui.div()
       .size_full()
       .child(OverlayTrigger::new("b", 10.0, overlay_tip("乙", b), top=100.0))
-    }
-    t.mount_element(() => root_a().into_any())
-    overlay_frame(other, root_b())
+      .into_any()
+    })
     t.hover_at({ x: 50.0, y: 115.0, })
-    t.redraw()
     t.pump(ms=500.0)
     t.redraw()
     assert_true(overlay_shown(window, a))
-    overlay_move(other, 50.0, 115.0)
-    overlay_frame(other, root_b())
-    assert_false(overlay_shown(other, b))
-    // 测试环境只管它自己的窗口：另一个窗口自己释放
-    other.dispose()
+    // 另一个窗口里照样要等延迟
+    other.hover_at({ x: 50.0, y: 115.0, })
+    other.redraw()
+    assert_false(overlay_shown(other.window(), b))
+    other.pump(ms=500.0)
+    other.redraw()
+    assert_true(overlay_shown(other.window(), b))
   })
 }
 
