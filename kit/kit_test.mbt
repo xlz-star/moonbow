@@ -56,51 +56,8 @@ fn[T] kit_eval(
 }
 
 ///|
-fn frame(window : @ui.Window, root : @ui.Div) -> Unit {
-  window.draw(root.into_any(), 300.0, 200.0, 1.0)
-}
-
-///|
 fn pt(x : Float, y : Float) -> @ui.Point {
   { x, y, }
-}
-
-///|
-fn press_at(window : @ui.Window, x : Float, y : Float) -> Unit {
-  window.dispatch_mouse_event(
-    Down({ button: Left, position: pt(x, y), modifiers: @ui.Modifiers::none(), }),
-  )
-}
-
-///|
-fn release_at(window : @ui.Window, x : Float, y : Float) -> Unit {
-  window.dispatch_mouse_event(
-    Up({ button: Left, position: pt(x, y), modifiers: @ui.Modifiers::none(), }),
-  )
-}
-
-///|
-fn click(window : @ui.Window, x : Float, y : Float) -> Unit {
-  press_at(window, x, y)
-  release_at(window, x, y)
-}
-
-///|
-fn key(window : @ui.Window, keys : String) -> Unit {
-  window.dispatch_key_down({
-    keystroke: @ui.Keystroke::parse(keys),
-    is_held: false,
-  })
-  |> ignore
-}
-
-///|
-/// 登记了组件按键、用默认浅色主题的窗口。
-fn kit_window() -> @ui.Window {
-  let app = @ui.App::new()
-  @kit.setup(app)
-  @kit.Theme::change(Light, app)
-  @ui.Window::new(app)
 }
 
 ///|

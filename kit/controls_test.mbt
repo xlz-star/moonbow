@@ -1346,11 +1346,13 @@ test "复选框、单选框：按下时挡住外层可聚焦元素抢焦点，�
     assert_eq(window.focused_id(), Some(parent.id()))
     // 复选框不管禁用与否，按下都不让外层抢
     for disabled in [false, true] {
-      let window = kit_window()
-      let parent = window.app().focus_handle().tab_stop(true)
-      t.mount_element(() => build(disabled, parent).into_any())
-      t.tap_at({ x: 5.0, y: 5.0, })
-      assert_true(window.focused_id() is None)
+      kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
+        let window = t.window()
+        let parent = window.app().focus_handle().tab_stop(true)
+        t.mount_element(() => build(disabled, parent).into_any())
+        t.tap_at({ x: 5.0, y: 5.0, })
+        assert_true(window.focused_id() is None)
+      })
     }
     kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
       let window = t.window()
