@@ -1,6 +1,8 @@
 ///|
 priv enum Target {
   Desktop
+  /// 平台和动作：ios 的 run、build、ipa，android 的 run、apk、appbundle，ohos 的 run、
+  /// hap、app
   Mobile(String, String)
 }
 
@@ -9,13 +11,15 @@ priv enum Target {
 priv struct ProjectConfig {
   default_target : String?
   mobile_script : String?
+  /// 应用版本 `x.y.z+N`，相当于 pubspec.yaml 的 version
+  version : String?
 }
 
 ///|
 async fn project_config() -> ProjectConfig {
   let path = "moonbow.json"
   if !@fs.exists(path) {
-    return { default_target: None, mobile_script: None, }
+    return { default_target: None, mobile_script: None, version: None, }
   }
   let data = @fs.read_file(path)
   @json.from_json(@json.parse(data.text()))
@@ -31,16 +35,19 @@ fn resolve_target(target : String, run~ : Bool, host~ : String) -> Target raise 
       raise Failure("本机只能构建 \{host} 桌面应用")
     "ios" | "ipa" if host != "macos" =>
       raise Failure("iOS 需要 macOS 和 Xcode")
-    "android" | "apk" | "ohos" | "hap" if host == "windows" =>
+    "android" | "apk" | "appbundle" | "aab" | "ohos" | "hap" | "app" if host ==
+      "windows" =>
       raise Failure("Android 和鸿蒙构建脚本需要 macOS 或 Linux")
     _ => ()
   }
   match (run, target) {
     (true, "ios" | "android" | "ohos") => Mobile(target, "run")
     (false, "apk" | "android") => Mobile("android", "apk")
-    (false, "hap" | "ohos") => Mobile("ohos", "hap")
-    (false, "ios") => Mobile("ios", "simulator")
+    (false, "appbundle" | "aab") => Mobile("android", "appbundle")
+    (false, "ios") => Mobile("ios", "build")
     (false, "ipa") => Mobile("ios", "ipa")
+    (false, "hap" | "ohos") => Mobile("ohos", "hap")
+    (false, "app") => Mobile("ohos", "app")
     _ =>
       raise Failure("不支持的目标 \{target}，请用 --help 查看用法")
   }
@@ -55,10 +62,12 @@ priv struct PackageTree {
 }
 
 ///|
-async fn package_tree() -> PackageTree {
-  let (code, data) = @process.collect_stdout("moon", [
-    "tree", "--package", "--target", "native", "--json",
-  ])
+async fn package_tree(cwd~ : String = ".") -> PackageTree {
+  let (code, data) = @process.collect_stdout(
+    "moon",
+    ["tree", "--package", "--target", "native", "--json"],
+    cwd~,
+  )
   if code != 0 {
     @stdio.stderr.write(data)
     @env.exit(code)
@@ -90,100 +99,260 @@ fn project_paths(tree : PackageTree) -> (String, String) raise {
 }
 
 ///|
-fn mobile_env(
-  platform : String,
-  app : String,
-  id : String?,
-  abi : String?,
-  bundle : String?,
-) -> Map[String, String] raise {
-  let ios = platform == "ios"
-  let suffix = if ios {
-    app.to_lower().replace_all(old="_", new="-")
+/// moon.mod 里 `键 = "值"` 的值。
+fn manifest_field(manifest : String, key : String) -> String? {
+  for line in manifest.split("\n") {
+    let line = line.trim()
+    guard line.has_prefix(key) else { continue }
+    let rest = line[key.length():].trim()
+    guard rest.has_prefix("=") else { continue }
+    let value = rest[1:].trim()
+    if value.length() >= 2 && value.has_prefix("\"") && value.has_suffix("\"") {
+      return Some(value[1:value.length() - 1].to_owned())
+    }
+  }
+  None
+}
+
+///|
+/// 原生工程里写的应用标识，热重载要用它连接设备上的应用。
+fn project_bundle_id(platform : String, file : String) -> String? {
+  let (key, quote) = match platform {
+    "ios" => ("PRODUCT_BUNDLE_IDENTIFIER", false)
+    "android" => ("applicationId", true)
+    _ => ("\"bundleName\"", true)
+  }
+  for line in file.split("\n") {
+    let line = line.trim()
+    guard line.has_prefix(key) else { continue }
+    let rest = line[key.length():].trim_start()
+    guard rest.has_prefix("=") || rest.has_prefix(":") else { continue }
+    let value = rest[1:].trim().trim_end(chars=",")
+    if !quote {
+      return Some(value.to_owned())
+    }
+    if value.length() >= 2 && value.has_prefix("\"") && value.has_suffix("\"") {
+      return Some(value[1:value.length() - 1].to_owned())
+    }
+  }
+  None
+}
+
+///|
+let bundle_files : Map[String, String] = {
+  "ios": "ios/Config/App.xcconfig",
+  "android": "android/app/build.gradle.kts",
+  "ohos": "ohos/AppScope/app.json5",
+}
+
+///|
+/// 一次构建：版本、模式、常量写好，产物清单清空。
+priv struct Prepared {
+  spec : BuildSpec
+  defines_file : String
+  artifacts : String
+}
+
+///|
+async fn prepare_build(
+  args : @argparse.Matches,
+  config : ProjectConfig,
+  run~ : Bool,
+) -> Prepared {
+  let mode = build_mode(args.flags, run~)
+  let manifest = @fs.read_file("moon.mod").text()
+  let (name, number) = resolve_version(
+    config.version,
+    manifest_field(manifest, "version"),
+    value(args, "build-name"),
+    value(args, "build-number"),
+  )
+  let defines = Map([])
+  for path in args.values.get("define-from-file").unwrap_or([]) {
+    guard @fs.exists(path) else {
+      raise Failure("找不到常量文件 \{path}")
+    }
+    for key, v in parse_define_file(path, @fs.read_file(path).text()) {
+      defines[key] = v
+    }
+  }
+  for item in args.values.get("define").unwrap_or([]) {
+    let (key, v) = parse_define(item)
+    defines[key] = v
+  }
+  let dir = @fs.realpath(".") + "/_build/moonbow"
+  @fs.mkdir(dir, recursive=true, allow_exist=true)
+  let defines_file = dir + "/defines.json"
+  @fs.write_file(defines_file, defines_json(defines))
+  let artifacts = dir + "/artifacts.txt"
+  @fs.write_file(artifacts, "")
+  { spec: { mode, name, number, }, defines_file, artifacts, }
+}
+
+///|
+/// 列出构建脚本报告的产物，路径相对应用根目录。
+async fn print_artifacts(prepared : Prepared) -> Unit {
+  guard @fs.exists(prepared.artifacts) else { return }
+  let root = @fs.realpath(".") + "/"
+  let lines = @fs.read_file(prepared.artifacts).text().split("\n").collect()
+  let paths = lines.filter(line => !line.is_empty())
+  guard !paths.is_empty() else { return }
+  println(
+    "\n✓ \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}",
+  )
+  for path in paths {
+    let shown = if path.has_prefix(root) {
+      path[root.length():].to_owned()
+    } else {
+      path.to_owned()
+    }
+    let size = if @fs.exists(path) && @fs.kind(path) is Regular {
+      let bytes = @fs.file_size(path).to_double()
+      let mb = (bytes / 1048576.0 * 10.0).round() / 10.0
+      "（\{mb} MB）"
+    } else {
+      ""
+    }
+    println("  \{shown}\{size}")
+  }
+}
+
+///|
+async fn desktop(
+  command : String,
+  args : @argparse.Matches,
+  config : ProjectConfig,
+) -> Int32 {
+  let run = command == "run"
+  let prepared = prepare_build(args, config, run~)
+  let profile = if prepared.spec.mode == "debug" {
+    "--debug"
   } else {
-    app.to_lower().replace_all(old="-", new="_")
+    "--release"
   }
-  let env = {
-    "MOONBOW_APP_NAME": app,
-    "BUNDLE_ID": bundle.unwrap_or("dev.moonbow." + suffix),
-  }
-  if id is Some(value) {
-    guard !value.is_empty() else { raise Failure("设备标识不能为空") }
-    let key = match platform {
-      "android" => "ANDROID_SERIAL"
-      "ios" => "SIMULATOR_UDID"
-      _ => "HDC_TARGET"
+  let env = desktop_env(prepared.spec, prepared.defines_file)
+  let status = @process.run(
+    "moon",
+    [command, "main", "--target", "native", profile],
+    extra_env=env,
+  )
+  if status == 0 && !run {
+    let manifest = @fs.read_file("moon.mod").text()
+    guard manifest_field(manifest, "name") is Some(module_name) else {
+      raise Failure("moon.mod 里没有 name")
     }
-    env[key] = value
-  }
-  if abi is Some(value) {
-    guard !ios && (value == "arm64-v8a" || value == "x86_64") else {
-      raise Failure(
-        "--abi 仅适用于 Android 和鸿蒙，可选 arm64-v8a 或 x86_64",
-      )
+    let dir = if profile == "--debug" { "debug" } else { "release" }
+    let exe = @fs.realpath(".") +
+      "/_build/native/\{dir}/build/\{module_name}/main/main.exe"
+    if @fs.exists(exe) {
+      @fs.write_file(prepared.artifacts, exe + "\n")
     }
-    let key = if platform == "android" { "ANDROID_ABI" } else { "OHOS_ABI" }
-    env[key] = value
+    print_artifacts(prepared)
   }
-  env
+  status
 }
 
 ///|
 async fn mobile(
   platform : String,
   action : String,
-  id : String?,
-  abi : String?,
-  mobile_script : String?,
+  args : @argparse.Matches,
+  config : ProjectConfig,
   watch~ : Bool,
 ) -> Int32 {
   let entry = "cmd/" + platform
   guard @fs.exists(entry + "/moon.pkg") else {
     raise Failure(
-      "缺少移动端入口 \{entry}/moon.pkg，请在 Moonbow 应用根目录运行",
+      "缺少移动端入口 \{entry}/moon.pkg，请运行 mb create --platforms \{platform} .",
     )
   }
-  if platform == "ohos" &&
-    action == "run" &&
-    @env.get_env_var("OHOS_SIGNING_CONFIG") is None {
-    raise Failure(
-      "安装鸿蒙应用需要 OHOS_SIGNING_CONFIG，生成未签名包请使用 build hap",
-    )
-  }
+  let mobile_script = config.mobile_script
   let (app, root) = project_paths(package_tree())
   let script = match mobile_script {
     Some(path) => "./" + path
-    None => "\{root}/scripts/\{platform}.sh"
+    None => "\{root}/scripts/app/\{platform}.sh"
   }
   guard @fs.exists(script) else {
     raise Failure(
-      "找不到 \{script}，请检查 moonbow.json 和 Moonbow 依赖",
+      "找不到 \{script}，请检查 moonbow.json 和 Moonbow 依赖（需要 0.7.0 以上）",
     )
   }
-  let env = mobile_env(platform, app, id, abi, @env.get_env_var("BUNDLE_ID"))
-  env["GPUI_APP_ROOT"] = @fs.realpath(".")
-  if platform == "android" &&
-    action == "run" &&
-    abi is None &&
-    @env.get_env_var("ANDROID_ABI") is None {
-    let (status, cpu) = @process.collect_stdout(
-      android_adb(),
-      ["shell", "getprop", "ro.product.cpu.abi"],
-      extra_env=env,
+  let run = action == "run"
+  let prepared = prepare_build(args, config, run~)
+  guard !watch || prepared.spec.mode == "debug" else {
+    raise Failure(
+      "--watch 只用于开发，不能与 --profile、--release 同用",
     )
+  }
+  let target_platforms = args.values.get("target-platform").unwrap_or([])
+  let options : PackOptions = {
+    abis: target_abis(target_platforms, platform),
+    split_per_abi: args.flags.get("split-per-abi") == Some(true),
+    simulator: args.flags.get("simulator") == Some(true),
+    codesign: args.flags.get("no-codesign") != Some(true),
+    export_method: value(args, "export-method"),
+    export_options_plist: match value(args, "export-options-plist") {
+      Some(path) => {
+        guard @fs.exists(path) else {
+          raise Failure("找不到导出选项 \{path}")
+        }
+        Some(@fs.realpath(path))
+      }
+      None => None
+    },
+    device_id: value(args, "device-id"),
+  }
+  check_options(platform, action, options, !target_platforms.is_empty())
+  let options = if !options.abis.is_empty() || platform == "ios" {
+    options
+  } else if platform == "android" && run {
+    // 运行时只编译设备的 ABI。
+    let adb_args = match options.device_id {
+      Some(id) => ["-s", id, "shell", "getprop", "ro.product.cpu.abi"]
+      None => ["shell", "getprop", "ro.product.cpu.abi"]
+    }
+    let (status, cpu) = @process.collect_stdout(android_adb(), adb_args)
     if status != 0 {
       return status
     }
-    env["ANDROID_ABI"] = cpu.text().trim().to_owned()
+    { ..options, abis: [cpu.text().trim().to_owned()], }
+  } else if platform == "android" {
+    // 和 Flutter 一样，默认打 arm64 和 x64 两种。
+    { ..options, abis: ["arm64-v8a", "x86_64"], }
+  } else {
+    { ..options, abis: ["arm64-v8a"], }
   }
+  let app_root = @fs.realpath(".")
+  let env = script_env(
+    platform~,
+    action~,
+    entry~,
+    app~,
+    app_root~,
+    framework=@fs.realpath(root),
+    spec=prepared.spec,
+    options~,
+    defines_file=prepared.defines_file,
+    artifacts=prepared.artifacts,
+  )
   if watch {
-    env["GPUI_ROOT"] = @fs.realpath(root)
+    let bundle = match bundle_files.get(platform) {
+      Some(file) if @fs.exists(file) =>
+        project_bundle_id(platform, @fs.read_file(file).text())
+      _ => None
+    }
+    if bundle is Some(id) {
+      env["BUNDLE_ID"] = id
+    }
     return watch_project(platform, entry, script, mobile_script, env)
   }
-  if mobile_script is Some(_) {
-    // 原生宿主必须使用应用实际解析到的框架，避免混入其他工作区的源码。
-    env["GPUI_ROOT"] = @fs.realpath(root)
-    return @process.run("sh", [script, platform, action, entry], extra_env=env)
+  let status = if mobile_script is Some(_) {
+    @process.run("sh", [script, platform, action, entry], extra_env=env)
+  } else {
+    @process.run("sh", [script, action, entry], extra_env=env)
   }
-  @process.run("sh", [script, action, entry], extra_env=env)
+  if status == 0 {
+    print_artifacts(prepared)
+  }
+  status
 }

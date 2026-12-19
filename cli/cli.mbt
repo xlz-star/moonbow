@@ -1,5 +1,5 @@
 ///|
-const VERSION : String = "0.7.0"
+const VERSION : String = "0.8.0"
 
 ///|
 fn commands(name : String) -> @argparse.Command {
@@ -8,19 +8,64 @@ fn commands(name : String) -> @argparse.Command {
     short='d',
     about="desktop、macos、windows、linux、android、ios 或 ohos",
   )
-  let abi = @argparse.OptionArg(
-    "abi",
-    about="Android 和鸿蒙支持 arm64-v8a、x86_64",
-  )
+  // build 和 run 共用：构建模式、版本号、编译期常量、ABI。
+  let mode_flags : Array[@argparse.FlagArg] = [
+    FlagArg("debug", about="调试构建（run 的默认值）"),
+    FlagArg(
+      "profile",
+      about="性能分析构建：和 release 一样优化，appinfo 的模式是 profile",
+    ),
+    FlagArg("release", about="发布构建（build 的默认值）"),
+  ]
+  let build_options : Array[@argparse.OptionArg] = [
+    OptionArg(
+      "build-name",
+      about="版本号 x.y.z，覆盖 moonbow.json 的 version",
+    ),
+    OptionArg(
+      "build-number",
+      about="构建号（正整数），覆盖 moonbow.json 的 version",
+    ),
+    OptionArg(
+      "define",
+      action=Append,
+      about="编译期常量 名字=值，可重复，用 @appinfo.constant 读取",
+    ),
+    OptionArg(
+      "define-from-file",
+      action=Append,
+      about="从 .json 或 .env 文件读取编译期常量，可重复",
+    ),
+    OptionArg(
+      "target-platform",
+      action=Append,
+      about="android-arm64、android-x64、ohos-arm64、ohos-x64，可逗号分隔",
+    ),
+  ]
   @argparse.Command(
     name,
     version="Moonbow \{VERSION}",
     about="用 MoonBit 创建和运行 GPUI 风格的跨平台应用",
     arg_required_else_help=true,
     subcommands=[
-      Command("create", about="创建共享界面的多端应用", positionals=[
-        PositionArg("directory", num_args=@argparse.ValueRange::single()),
-      ]),
+      Command(
+        "create",
+        about="创建共享界面的多端应用；在已有应用里运行时添加平台",
+        positionals=[
+          PositionArg("directory", num_args=@argparse.ValueRange::single()),
+        ],
+        options=[
+          OptionArg(
+            "platforms",
+            action=Append,
+            about="desktop、ios、android、ohos，逗号分隔；不指定时交互选择",
+          ),
+          OptionArg(
+            "org",
+            about="应用标识的前缀，默认 com.example（iOS Bundle ID、Android 包名、鸿蒙 bundleName）",
+          ),
+        ],
+      ),
       Command("doctor", about="检查开发环境，可用 -d 指定平台", options=[
         device,
       ]),
@@ -34,7 +79,7 @@ fn commands(name : String) -> @argparse.Command {
         options=[
           device,
           OptionArg("device-id", about="指定模拟器或设备标识"),
-          abi,
+          ..build_options,
         ],
         flags=[
           FlagArg(
@@ -42,19 +87,38 @@ fn commands(name : String) -> @argparse.Command {
             short='w',
             about="监听源码，热重载界面或增量构建并重启",
           ),
-          FlagArg(
-            "release",
-            about="桌面使用发布构建，移动端默认启用",
-          ),
+          ..mode_flags,
         ],
       ),
       Command(
         "build",
-        about="构建本机桌面程序、APK、iOS 模拟器应用、IPA 或 HAP",
+        about="构建桌面程序、APK、AAB、iOS 应用、IPA、HAP 或鸿蒙 APP",
         positionals=[
-          PositionArg("target", about="desktop、apk、ios、ipa 或 hap"),
+          PositionArg(
+            "target",
+            about="desktop、apk、appbundle（aab）、ios、ipa、hap 或 app",
+          ),
         ],
-        options=[abi],
+        options=[
+          ..build_options,
+          OptionArg(
+            "export-method",
+            about="IPA 导出方式：app-store（默认）、ad-hoc、development、enterprise",
+          ),
+          OptionArg(
+            "export-options-plist",
+            about="IPA 用这个 ExportOptions.plist 导出",
+          ),
+        ],
+        flags=[
+          ..mode_flags,
+          FlagArg("split-per-abi", about="每个 ABI 一个 APK"),
+          FlagArg("simulator", about="build ios 构建模拟器应用"),
+          FlagArg(
+            "no-codesign",
+            about="iOS 不签名；build ipa 只生成 xcarchive",
+          ),
+        ],
       ),
       Command("check", about="检查当前应用的 MoonBit 代码"),
       Command("test", about="运行当前应用的原生测试"),
@@ -82,16 +146,11 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
       return 0
     }
     "create" => {
-      let dest = args.values["directory"][0]
-      create_project(dest)
-      println(
-        "已创建 Moonbow 应用 \{dest}。共享界面在 app/counter.mbt。",
+      create_command(
+        args.values["directory"][0],
+        args.values.get("platforms"),
+        value(args, "org"),
       )
-      if dest != "." {
-        println("进入项目目录后执行 moonbow run。")
-      } else {
-        println("执行 moonbow run 启动应用。")
-      }
       return 0
     }
     _ => ()
@@ -129,33 +188,30 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
     "build" | "run" => {
       let run = command == "run"
       let target = if run { device } else { value(args, "target") }
-      let id = value(args, "device-id")
-      let abi = value(args, "abi")
       let watch = run && args.flags.get("watch") == Some(true)
-      guard !watch || args.flags.get("release") != Some(true) else {
-        raise Failure("--watch 仅用于开发，不能与 --release 同用")
-      }
       let config = project_config()
       let selected = target.unwrap_or(
         config.default_target.unwrap_or("desktop"),
       )
       match resolve_target(selected, run~, host=host_os()) {
         Desktop => {
-          guard id is None && abi is None else {
-            raise Failure("桌面不接受 --device-id 或 --abi")
+          for key in ["device-id", "target-platform"] {
+            guard args.values.get(key) is None else {
+              raise Failure("桌面不接受 --\{key}")
+            }
           }
           if watch {
+            guard build_mode(args.flags, run=true) == "debug" else {
+              raise Failure(
+                "--watch 只用于开发，不能与 --profile、--release 同用",
+              )
+            }
             return watch_project("desktop", "main", "", None, {})
           }
-          let profile = if !run || args.flags.get("release") == Some(true) {
-            "--release"
-          } else {
-            "--debug"
-          }
-          @process.run("moon", [command, "main", "--target", "native", profile])
+          desktop(command, args, config)
         }
         Mobile(platform, action) =>
-          mobile(platform, action, id, abi, config.mobile_script, watch~)
+          mobile(platform, action, args, config, watch~)
       }
     }
     _ => raise Failure("未知命令 \{command}")

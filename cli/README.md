@@ -30,7 +30,9 @@ mb run -w
 
 ## 命令速查
 
-`moonbow create hello` 创建项目，也可在名称合法的空目录中运行 `moonbow create .`。目录名以英文字母开头，后面可用字母、数字、连字符和下划线。创建命令不会覆盖非空目录。`app/` 包含共享的计数器界面和测试，桌面入口在 `main/`，移动端入口在 `cmd/android/`、`cmd/ios/` 和 `cmd/ohos/`。
+`moonbow create hello` 创建项目，也可在名称合法的空目录中运行 `moonbow create .`。目录名以英文字母开头，后面可用字母、数字、连字符和下划线。创建命令不会覆盖非空目录。`app/` 包含共享的计数器界面和测试。
+
+`--platforms` 选择要创建的平台（`desktop`、`ios`、`android`、`ohos`，逗号分隔）；不给时在终端里列出编号让你勾选，不是终端时只创建桌面端。每个平台生成 MoonBit 入口（桌面 `main/`，移动端 `cmd/<平台>/`）和自己的原生工程：`ios/`（Xcode）、`android/`（Gradle）、`ohos/`（DevEco），和 Flutter 一样提交到仓库、可以随意修改。`--org com.acme` 设置应用标识的前缀。在已有应用里运行 `moonbow create --platforms android .` 补上缺的平台，已有的目录保留不动。
 
 `doctor`、`devices` 和 `create` 可以在项目外使用。运行、构建、检查和维护命令需要在含 `moon.mod` 的应用根目录执行。用 `moonbow --help` 查看子命令，`moonbow run --help` 和 `moonbow build --help` 分别列出运行与打包参数。
 
@@ -38,10 +40,10 @@ mb run -w
 |---|---|
 | `moonbow doctor -d android` | 检查指定平台。省略 `-d` 时，缺少可选移动 SDK 不会导致桌面检查失败 |
 | `moonbow devices` | 列出本机桌面、已启动的 iOS 模拟器和已连接的移动设备 |
-| `moonbow run` | 启动默认目标。新项目使用本机桌面调试构建，加 `--release` 启用桌面发布构建 |
+| `moonbow run` | 启动默认目标，默认调试构建，`--profile`、`--release` 换模式 |
 | `moonbow run --watch` | 启动开发会话，保存后热重载或增量构建。可简写为 `mb run -w` |
 | `moonbow run -d ios` | 在已启动的 iOS 模拟器中运行 |
-| `moonbow run -d android --device-id emulator-5554` | 选择 adb 设备，默认读取设备 ABI |
+| `moonbow run -d android --device-id emulator-5554` | 选择 adb 设备，只编译设备的 ABI |
 | `moonbow run -d ohos` | 在鸿蒙设备中安装并启动已签名应用 |
 | `moonbow build apk` | 生成 Android APK。其他目标和输出路径见[打包](#打包) |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
@@ -49,11 +51,11 @@ mb run -w
 | `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥 |
 | `moonbow upgrade` | 通过 `moon add --upgrade` 更新当前应用的 `xlz-star/moonbow` 依赖，CLI 版本保持不变 |
 
-`run -d`（`--device`）选择平台，`--device-id` 选择具体的移动设备。`build` 在命令后直接写目标。`--abi` 只适用于 Android 和鸿蒙的 `run`、`build`，取值为 `arm64-v8a` 或 `x86_64`。
+`run -d`（`--device`）选择平台，`--device-id` 选择具体的移动设备。`build` 在命令后直接写目标。构建模式、版本号和编译期常量的选项 `run` 和 `build` 通用，见[打包](#打包)。
 
 ## 开发期热重载
 
-CLI 0.7.0 支持直接修改 `Render`、`RenderOnce`、跨包调用的辅助函数和事件闭包。正常编写 MoonBit 即可，无需为热重载添加注解。只在信任的项目中使用 `--watch`，它与 `--release` 互斥。
+CLI 0.7.0 支持直接修改 `Render`、`RenderOnce`、跨包调用的辅助函数和事件闭包。正常编写 MoonBit 即可，无需为热重载添加注解。只在信任的项目中使用 `--watch`，它只能用 debug 模式，不能和 `--profile`、`--release` 同用。
 
 ### 启动开发会话
 
@@ -141,19 +143,81 @@ let title = "计数器"
 
 ## 打包
 
+打包流程对齐 Flutter：版本号写一次，各平台的工程由 mb 在构建前写入；构建模式、编译期常量在所有平台上一致；产物路径固定，构建结束时统一列出。
+
 | 命令 | 产物 |
 |---|---|
-| `moonbow build` | 当前桌面平台的 Release 可执行文件，路径由 `moon build` 输出 |
-| `moonbow build apk` | `_build/android/<ABI>/android.apk`，原生库按 Release 构建，APK 使用调试签名 |
-| `moonbow build ios` | `_build/ios/iphonesimulator/ios.app`，用于 ARM64 模拟器 |
-| `moonbow build ipa` | `_build/ios/iphoneos/ios-unsigned.ipa` 或签名后的 `ios.ipa` |
-| `moonbow build hap` | `_build/ohos/<ABI>/ohos/ohos-unsigned.hap` 或签名后的 `ohos-signed.hap` |
+| `moonbow build` | 当前桌面平台的可执行文件 |
+| `moonbow build apk` | `_build/android/apk/<应用名>-<模式>.apk`；`--split-per-abi` 时每个 ABI 一个 `<应用名>-<ABI>-<模式>.apk` |
+| `moonbow build appbundle`（`aab`） | `_build/android/bundle/<应用名>-<模式>.aab` |
+| `moonbow build ios` | `_build/ios/iphoneos/Runner.app`；`--simulator` 时在 `iphonesimulator/` |
+| `moonbow build ipa` | `_build/ios/archive/Runner.xcarchive` 和 `_build/ios/ipa/<应用名>.ipa` |
+| `moonbow build hap` | `_build/ohos/hap/<应用名>-<模式>.hap`，没有签名时文件名带 `-unsigned` |
+| `moonbow build app` | `_build/ohos/app/<应用名>-<模式>.app`（上架华为应用市场用） |
 
-桌面只支持构建当前系统的程序。Android 和鸿蒙构建在 macOS 或 Linux 上执行，默认打包 `arm64-v8a`，可传 `--abi x86_64`。iOS 构建依赖 macOS 和 Xcode。移动端可用 `--device-id` 指定 `devices` 输出的设备标识，使用 `BUNDLE_ID` 覆盖默认的 `dev.moonbow.<项目名>`。
+桌面只支持构建当前系统的程序。Android 和鸿蒙构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
 
-真机 IPA 需要同时设置 `IOS_SIGN_IDENTITY` 和指向描述文件的 `IOS_PROVISIONING_PROFILE`。未签名 IPA 不能直接安装。鸿蒙安装需要将 `OHOS_SIGNING_CONFIG` 指向私有签名配置文件，并确保 `BUNDLE_ID` 与 Profile 匹配。签名材料请放在项目以外。
+### 版本号
 
-具体 SDK、系统版本和签名要求见[框架快速开始](https://github.com/xlz-star/moonbow#快速开始)。
+在 `moonbow.json` 里写一次，格式和 pubspec 一样是 `版本号+构建号`：
+
+```json
+{ "version": "1.2.3+42" }
+```
+
+`--build-name 1.2.4`、`--build-number 43` 覆盖其中一半。没写 `version` 时用 `moon.mod` 的版本，构建号为 1。mb 在每次构建前写入：
+
+| 平台 | 写到哪里 |
+|---|---|
+| iOS | `MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`，作为 xcodebuild 的构建设置，主程序和所有扩展一致；同时写进 `ios/Config/Moonbow.xcconfig`，在 Xcode 里直接构建时沿用 |
+| Android | `android/moonbow.properties` 的 `versionName`、`versionCode`（模板的 `build.gradle.kts` 读它）；`--split-per-abi` 时 versionCode 按 Flutter 的规则加上 ABI 编号（arm64 为 2000+N，x64 为 4000+N） |
+| 鸿蒙 | `ohos/AppScope/app.json5` 的 `versionName`、`versionCode`，和 flutter-ohos 一样直接改工程文件 |
+| MoonBit 代码 | `@appinfo.version()`、`@appinfo.build_number()` |
+
+### 构建模式
+
+`--debug`、`--profile`、`--release` 在所有 `build` 和 `run` 上通用。和 Flutter 一样，`build` 默认 release，`run` 默认 debug。profile 和 release 一样优化编译，原生工程按 Release 配置构建，区别是 `@appinfo.build_mode()` 返回 `Profile`。`--watch` 只能用 debug。
+
+### 编译期常量
+
+对应 Flutter 的 `--dart-define`：
+
+```sh
+mb build ipa --define API_URL=https://api.example.com --define-from-file config/prod.json
+```
+
+`--define 名字=值` 可重复，只按第一个等号切分。`--define-from-file` 读 `.json`（对象，值是字符串、数字或布尔）或 `.env`（每行 `名字=值`，`#` 开头的是注释），也可重复；同名时后给的覆盖先给的，`--define` 覆盖文件。代码里用 `@appinfo.constant("API_URL")` 读取，`@appinfo.constants()` 取全部。常量编进 MoonBit 的二进制，所有平台一致；不要放密钥。
+
+### ABI
+
+`--target-platform` 和 Flutter 一样接受 `android-arm64`、`android-x64`（鸿蒙是 `ohos-arm64`、`ohos-x64`），也接受 `arm64-v8a`、`x86_64`，可以逗号分隔或重复。Android 的 `build` 默认两种都打，鸿蒙默认 arm64，`run` 只编译设备的 ABI。
+
+### iOS 签名和导出
+
+`mb build ipa` 先 `xcodebuild archive`，再 `-exportArchive`。xcarchive 保留在 `_build/ios/archive/`，dSYM 在里面；App Store 导出默认 `uploadSymbols`。
+
+- `--export-method` 选导出方式：`app-store`（默认）、`ad-hoc`、`development`、`enterprise`，Xcode 15.4 起的新名字 `app-store-connect`、`release-testing`、`debugging` 也接受。
+- mb 读出 scheme 里的应用和嵌入的扩展（Bundle ID 以主程序的 Bundle ID 加点开头的 target，例如 PacketTunnel），在本机装好的描述文件里为**每个** Bundle ID 找和导出方式相符、没过期、证书在钥匙串里的一个。都找到时改用手动签名：archive 时每个 target 用自己的描述文件，ExportOptions.plist 的 `provisioningProfiles` 覆盖所有 target。一个都没找到时按工程的签名设置自动签名（`MOONBOW_XCODE_*` 见下）。只找到一部分时报错并列出缺的 Bundle ID。生成的文件在 `_build/ios/signing/`。
+- `--export-options-plist` 改用自己的导出选项，不能和 `--export-method` 同用。
+- `--no-codesign` 不签名：`build ios` 出未签名的 .app，`build ipa` 只出 xcarchive。
+- `MOONBOW_XCODE_<名字>=<值>` 形式的环境变量原样作为 Xcode 构建设置传给 xcodebuild，对应 Flutter 的 `FLUTTER_XCODE_*`，例如 `MOONBOW_XCODE_DEVELOPMENT_TEAM=ABCDE12345`。`MOONBOW_IOS_ALLOW_PROVISIONING_UPDATES=1` 让自动签名时导出加上 `-allowProvisioningUpdates`。
+
+### Android 签名
+
+和 Flutter 模板一样，release 和 profile 包用 `android/key.properties` 签名：
+
+```properties
+storeFile=/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+没有这个文件时用 debug 证书签名，mb 会给出警告，这样的包不能上架。`key.properties` 和密钥已在 `android/.gitignore` 里。
+
+### 鸿蒙签名
+
+签名配置写在 `ohos/build-profile.json5` 的 `signingConfigs`（DevEco Studio 的“自动签名”就写在这里）。不想把材料放进工程时，把 `OHOS_SIGNING_CONFIG` 指向一份签名配置的 JSON 文件，mb 只把它写进临时副本。没有签名配置时产物未签名，不能安装到设备。
 
 ## 接入已有移动工程
 
@@ -161,14 +225,39 @@ let title = "计数器"
 
 ```json
 {
+  "version": "1.2.3+42",
   "default_target": "android",
   "mobile_script": "scripts/moonbow.sh"
 }
 ```
 
-`mobile_script` 指向项目自己的移动构建脚本，适合需要 Gradle、Xcode 扩展或自定义鸿蒙宿主的应用。CLI 在应用根目录执行 `sh <脚本> <平台> <动作> <入口包>`。例如 `mb build apk` 传入 `android apk cmd/android`，`mb run -d ios` 传入 `ios run cmd/ios`。构建动作分别为 Android 的 `apk`、iOS 的 `simulator` 或 `ipa`、鸿蒙的 `hap`。运行时脚本还需安装并启动应用，脚本退出码会传给调用方。
+`mobile_script` 指向项目自己的移动构建脚本，适合工程结构和模板差别较大、需要先构建外部原生库的应用。CLI 在应用根目录执行 `sh <脚本> <平台> <动作> <入口包>`，例如 `mb build ipa` 传入 `ios ipa cmd/ios`。动作是 iOS 的 `run`、`build`、`ipa`，Android 的 `run`、`apk`、`appbundle`，鸿蒙的 `run`、`hap`、`app`。脚本退出码会传给调用方。
 
-`GPUI_ROOT` 指向本项目依赖的 Moonbow 源码，`GPUI_APP_ROOT` 指向应用目录。设备参数按平台传入 `ANDROID_SERIAL`、`SIMULATOR_UDID` 或 `HDC_TARGET`，架构通过 `ANDROID_ABI` 或 `OHOS_ABI` 传入。没有指定脚本时继续使用框架提供的打包流程。
+框架自带的流程（`$MOONBOW_ROOT/scripts/app/<平台>.sh <动作> <入口包>`）和自定义脚本收到同一组环境变量：
+
+| 变量 | 含义 |
+|---|---|
+| `MOONBOW_PLATFORM`、`MOONBOW_ACTION`、`MOONBOW_ENTRY` | 平台、动作、入口包，和命令行参数一样 |
+| `MOONBOW_APP_NAME` | 应用名（`moon.mod` 模块名的最后一段） |
+| `MOONBOW_APP_ROOT` | 应用根目录（绝对路径）；旧名 `GPUI_APP_ROOT` |
+| `MOONBOW_ROOT` | 应用实际依赖的 Moonbow 源码目录；旧名 `GPUI_ROOT` |
+| `MOONBOW_BUILD_MODE` | `debug`、`profile` 或 `release` |
+| `MOONBOW_BUILD_NAME`、`MOONBOW_BUILD_NUMBER` | 版本号和构建号（已合并 moonbow.json 和命令行） |
+| `MOONBOW_DEFINES_FILE` | 编译期常量文件：按名字排序的 JSON 对象，值都是字符串 |
+| `MOONBOW_ARTIFACTS` | 产物清单文件，见下 |
+| `MOONBOW_DEVICE_ID` | `--device-id` 的值，只在给了时设置 |
+| `MOONBOW_ANDROID_ABIS` | Android：逗号分隔的 ABI，例如 `arm64-v8a,x86_64` |
+| `MOONBOW_ANDROID_SPLIT_PER_ABI` | Android：`1` 或 `0` |
+| `MOONBOW_OHOS_ABIS` | 鸿蒙：逗号分隔的 ABI |
+| `MOONBOW_IOS_SIMULATOR` | iOS：`1` 构建模拟器应用 |
+| `MOONBOW_IOS_CODESIGN` | iOS：`0` 不签名 |
+| `MOONBOW_IOS_EXPORT_METHOD` | iOS：导出方式，默认 `app-store` |
+| `MOONBOW_IOS_EXPORT_OPTIONS_PLIST` | iOS：`--export-options-plist` 的绝对路径，只在给了时设置 |
+| `MOONBOW_XCODE_*` | 用户环境里的变量原样透传，要传给 xcodebuild 的设置去掉前缀 |
+
+MoonBit 代码由框架的底层脚本编译：`$MOONBOW_ROOT/scripts/android.sh lib <入口包>`、`scripts/ohos.sh lib <入口包>`（`ANDROID_ABI`、`OHOS_ABI` 选 ABI）和 Xcode 工程里调用的 `scripts/ios-build-moon.sh`。它们读 `MOONBOW_BUILD_MODE`、`MOONBOW_BUILD_NAME`、`MOONBOW_BUILD_NUMBER`、`MOONBOW_DEFINES_FILE`，自定义脚本保留这几个变量调用它们，appinfo 就和框架自带的流程一致。iOS 的这几个变量要作为 xcodebuild 的构建设置传入（脚本阶段只看构建设置）。
+
+**报告产物**：脚本每生成一个最终产物，就把它的绝对路径追加一行到 `$MOONBOW_ARTIFACTS`（`printf '%s\n' "$path" >> "$MOONBOW_ARTIFACTS"`）。脚本成功退出后，mb 列出这些路径、大小和版本，和自带流程的输出一样。框架脚本的写法见 `scripts/app/common.sh` 的 `report`。
 
 使用自定义宿主时，在 `moonbow.json` 的 `watch` 中填写设备上安装的调试包名。可选的 `inputs` 用于监听独立构建的外部源码，键名使用大写字母开头、以 `_ROOT` 结尾的环境变量名。已设置的环境变量优先于配置中相对应用根目录的路径。
 
@@ -184,4 +273,4 @@ let title = "计数器"
 }
 ```
 
-开发会话中 `MOONBOW_WATCH=1`，`MOONBOW_PROJECT_ROOT` 指向源工程，`GPUI_APP_ROOT` 指向开发副本。移动脚本在副本内运行，需构建该副本，保留应用数据并启动新进程。`MOONBOW_REUSE_INPUTS=1` 表示外部源码和 `scripts/` 未变，脚本可以复用已有的外部库。切换设备、包名或外部目录后重新启动会话。
+开发会话中 `MOONBOW_WATCH=1`，`MOONBOW_PROJECT_ROOT` 指向源工程，`MOONBOW_APP_ROOT`（旧名 `GPUI_APP_ROOT`）指向开发副本，`MOONBOW_BUILD_MODE` 是 `debug`。移动脚本在副本内运行，需构建该副本，保留应用数据并启动新进程。`MOONBOW_REUSE_INPUTS=1` 表示外部源码和 `scripts/` 未变，脚本可以复用已有的外部库。切换设备、包名或外部目录后重新启动会话。

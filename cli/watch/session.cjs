@@ -51,7 +51,8 @@ class Sources {
         if (!source(entry.name)) continue
         const rel = dir ? `${dir}/${entry.name}` : entry.name
         if (!external && !dir && ['android', 'ios', 'ohos'].includes(rel) && rel !== platform) continue
-        if (rel === 'ios/Config/Paths.xcconfig' || rel === 'ohos/entry/libs' ||
+        if (rel === 'ios/Config/Paths.xcconfig' || rel === 'ios/Config/Moonbow.xcconfig' ||
+            rel === 'android/moonbow.properties' || rel === 'ohos/entry/libs' ||
             rel === 'ohos/entry/src/main/ets/gpui' || rel === 'ohos/entry/src/main/cpp/types/libgpui') continue
         if (entry.isDirectory()) {
           if (external && /\.(xcframework|framework)$/.test(rel)) continue
@@ -244,7 +245,7 @@ async function run(platform, entry, script) {
   const device = transport(platform, config.watch?.[platform] ?? env.BUNDLE_ID, dir)
   const session = randomBytes(16).toString('hex')
   const send = channel(device, session)
-  env.GPUI_APP_ROOT = stage
+  env.GPUI_APP_ROOT = env.MOONBOW_APP_ROOT = stage
   if (env.OHOS_SIGNING_CONFIG) env.OHOS_SIGNING_CONFIG = path.resolve(env.OHOS_SIGNING_CONFIG)
   let current, building, application, quitting = false, lastComponents, compiled
   let failed = false
@@ -360,19 +361,6 @@ async function run(platform, entry, script) {
       const members = tree.modules.filter(m => m.source.kind === 'local' && m.name !== name).map(m => m.source.path)
       next.staged.set('moon.work', `members = ${JSON.stringify(['.', ...members])}\n`)
     }
-    if (platform === 'android' && !custom) {
-      // 共用普通调试构建的签名，避免开发副本重建后设备拒绝覆盖安装。
-      const keys = path.join(project, '.moonbow')
-      fs.mkdirSync(keys, { recursive: true })
-      fs.mkdirSync(stage, { recursive: true })
-      const link = path.join(stage, '.moonbow')
-      if (!fs.existsSync(link)) fs.symlinkSync(keys, link, 'dir')
-      const manifest = 'android/app/src/main/AndroidManifest.xml'
-      const xml = next.staged.get(manifest)?.toString() ?? read(path.join(env.GPUI_ROOT, 'android/host/AndroidManifest.xml'))
-        .replace('android:label="Moonbow"', `android:label="${env.MOONBOW_APP_NAME}"`)
-      next.staged.set(manifest, xml.replace(/android:debuggable="[^"]*"/g, '')
-        .replace(/<application\b/, '<application android:debuggable="true"'))
-    }
     if (compiled) next.values[':program'] = compiled
     for (const [file, contents] of Object.entries(runtime({ path: device.path, session, values: next.values, platform }))) {
       next.staged.set('mbwatch/' + file, contents)
@@ -395,12 +383,8 @@ async function run(platform, entry, script) {
       application = spawn(binary, [], { cwd: project, env, stdio: ['ignore', 'inherit', 'inherit'] })
       application.on('error', error => console.error(error.message))
     } else {
-      let args
-      if (custom) args = [script, platform, 'run', entry]
-      else if (platform === 'ohos') {
-        // hdc -b 只接受 debug HAP。用原路径作 $0，保留 SDK 的相对路径解析。
-        args = ['-c', read(script).replace('buildMode=release', 'buildMode=debug'), script, 'run', entry]
-      } else args = [script, 'run', entry]
+      // mb 传入 MOONBOW_BUILD_MODE=debug：鸿蒙的 hdc -b 只接受 debug HAP。
+      const args = custom ? [script, platform, 'run', entry] : [script, 'run', entry]
       await execute('sh', args, stage)
     }
     if (quitting) return

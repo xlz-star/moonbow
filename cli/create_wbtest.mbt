@@ -48,3 +48,34 @@ async test "拒绝目录内的符号链接及指向空目录的项目路径" {
   assert_eq(@fs.readdir(dest), ["Alias"])
   assert_true(@fs.readdir(empty).is_empty())
 }
+
+///|
+test "平台：逗号、空格和交互输入的编号都接受，重复的去掉，未知的报错" {
+  assert_eq(parse_platforms(["ios,android", "ios"]), ["ios", "android"])
+  assert_eq(parse_platforms(["1 4"]), ["desktop", "ohos"])
+  assert_eq(parse_platforms([" Android "]), ["android"])
+  for bad in [["web"], ["5"], [" , "]] {
+    try parse_platforms(bad) catch {
+      Failure(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("不应接受 \{bad.join(",")}")
+    }
+  }
+}
+
+///|
+async test "只选桌面时只生成桌面入口和 moonbow.json，不生成移动端入口" {
+  let base = @fs.tmpdir(prefix="moonbow")
+  defer @fs.rmdir(base, recursive=true)
+  let dest = "\{base}/Desk"
+  create_project(dest, platforms=["desktop"])
+  assert_true(@fs.exists("\{dest}/main/moon.pkg"))
+  assert_false(@fs.exists("\{dest}/cmd"))
+  assert_true(
+    @fs.read_file("\{dest}/main/moon.pkg").text().contains("\"local/Desk/app\""),
+  )
+  assert_true(
+    @fs.read_file("\{dest}/moonbow.json").text().contains("\"1.0.0+1\""),
+  )
+}

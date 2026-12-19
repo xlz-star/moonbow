@@ -20,7 +20,116 @@ fn valid_project_name(name : StringView) -> Bool {
 }
 
 ///|
-async fn create_project(dest : String) -> Unit {
+let all_platforms : Array[String] = ["desktop", "ios", "android", "ohos"]
+
+///|
+/// `--platforms` 的值：逗号或空格分隔，也接受交互输入的编号（1 起）。
+fn parse_platforms(values : Array[String]) -> Array[String] raise {
+  let out = []
+  for value in values {
+    for item in value.split(",") {
+      for word in item.split(" ") {
+        let word = word.trim()
+        if word.is_empty() {
+          continue
+        }
+        let platform = match
+          (Some(@string.parse_int(word)) catch { _ => None }) {
+          Some(n) if n >= 1 && n <= all_platforms.length() =>
+            all_platforms[n - 1]
+          _ => word.to_lower().to_owned()
+        }
+        guard all_platforms.contains(platform) else {
+          raise Failure(
+            "不支持的平台 \{word}，可选 desktop、ios、android、ohos",
+          )
+        }
+        if !out.contains(platform) {
+          out.push(platform)
+        }
+      }
+    }
+  }
+  guard !out.is_empty() else { raise Failure("至少选择一个平台") }
+  out
+}
+
+///|
+/// 没给 `--platforms` 时：在终端里让用户勾选；不是终端（脚本、CI）时只创建桌面端。
+async fn ask_platforms() -> Array[String] {
+  let tty = @process.run("sh", ["-c", "[ -t 0 ]"], stdin=@stdio.stdin) == 0
+  if !tty {
+    println(
+      "没有指定 --platforms，只创建桌面端。之后可以用 mb create --platforms ios,android,ohos . 添加。",
+    )
+    return ["desktop"]
+  }
+  println(
+    "选择要创建的平台，输入编号，用逗号或空格分隔（直接回车只选桌面）：",
+  )
+  for i, platform in all_platforms {
+    println("  \{i + 1}) \{platform}")
+  }
+  @stdio.stdout.write("> ")
+  let line = @stdio.stdin.read_until("\n").unwrap_or("")
+  if line.trim().is_empty() {
+    ["desktop"]
+  } else {
+    parse_platforms([line])
+  }
+}
+
+///|
+/// 平台的 MoonBit 入口包。
+fn entry_package(platform : String) -> String {
+  if platform == "desktop" {
+    "main"
+  } else {
+    "cmd/\{platform}"
+  }
+}
+
+///|
+/// `mb create`：目录里没有 moon.mod 时新建应用，有时给已有的应用添加平台。
+async fn create_command(
+  dest : String,
+  platforms : Array[String]?,
+  org : String?,
+) -> Unit {
+  let platforms = match platforms {
+    Some(values) => parse_platforms(values)
+    None => ask_platforms()
+  }
+  let org = org.unwrap_or("com.example")
+  let path = project_path(dest)
+  let root = if path == "." { project_path(@fs.realpath(".")) } else { path }
+  if @fs.exists("\{root}/moon.mod") {
+    add_platforms(root.to_owned(), platforms, org)
+    println("已在 \{dest} 添加 \{platforms.join("、")}。")
+    return
+  }
+  create_project(dest, platforms~, org~)
+  println(
+    "已创建 Moonbow 应用 \{dest}（\{platforms.join("、")}）。共享界面在 app/counter.mbt。",
+  )
+  let device = if platforms.contains("desktop") {
+    ""
+  } else {
+    " -d \{platforms[0]}"
+  }
+  if dest != "." {
+    println("进入项目目录后执行 mb run\{device}。")
+  } else {
+    println("执行 mb run\{device} 启动应用。")
+  }
+}
+
+///|
+async fn create_project(
+  dest : String,
+  platforms~ : Array[String] = ["desktop"],
+  org~ : String = "com.example",
+) -> Unit {
   let path = project_path(dest)
   let root = if path == "." { project_path(@fs.realpath(".")) } else { path }
   let name = match root.rev_find("/") {
@@ -49,25 +158,96 @@ async fn create_project(dest : String) -> Unit {
   }
 
   write("moon.mod", starter_manifest(name))
+  write("moonbow.json", starter_config)
   write(".gitignore", "moon.work\n.mooncakes/\n.moonbow/\n_build/\n")
   @fs.mkdir("\{root}/app")
   write("app/moon.pkg", starter_app_package)
   write("app/counter.mbt", starter_counter)
   write("app/counter_wbtest.mbt", starter_counter_test)
-  @fs.mkdir("\{root}/main")
-  write("main/moon.pkg", starter_entry_package(name, "platform"))
-  write("main/main.mbt", starter_desktop(name))
-  @fs.mkdir("\{root}/cmd")
-  for platform in ["ios", "android", "ohos"] {
-    let path = "cmd/\{platform}"
-    @fs.mkdir("\{root}/\{path}")
-    write("\{path}/moon.pkg", starter_entry_package(name, platform))
-    write("\{path}/main.mbt", starter_mobile)
-  }
+  add_platforms(root.to_owned(), platforms, org)
 }
 
 ///|
-const FRAMEWORK_VERSION : String = "0.5.1"
+/// 给应用添加平台：缺的 MoonBit 入口包和原生工程（templates/ 下的 Xcode、Gradle、
+/// DevEco 工程）补上，已有的保留。
+async fn add_platforms(
+  root : String,
+  platforms : Array[String],
+  org : String,
+) -> Unit {
+  let manifest = @fs.read_file("\{root}/moon.mod").text()
+  guard manifest_field(manifest, "name") is Some(module_name) else {
+    raise Failure("\{root}/moon.mod 里没有 name")
+  }
+  let name = module_name.split("/").last().unwrap().to_owned()
+  for platform in platforms {
+    let entry = entry_package(platform)
+    let dir = "\{root}/\{entry}"
+    if @fs.exists(dir) {
+      continue
+    }
+    guard @fs.exists("\{root}/app/moon.pkg") else {
+      raise Failure(
+        "没有 app/ 包，无法生成入口 \{entry}，请参照 mb create 生成的应用自己添加",
+      )
+    }
+    @fs.mkdir(dir, recursive=true)
+    let host = if platform == "desktop" { "platform" } else { platform }
+    @fs.write_file(
+      "\{dir}/moon.pkg",
+      starter_entry_package(module_name, host),
+      create_mode=CreateNew,
+    )
+    @fs.write_file(
+      "\{dir}/main.mbt",
+      if platform == "desktop" {
+        starter_desktop(name)
+      } else {
+        starter_mobile
+      },
+      create_mode=CreateNew,
+    )
+  }
+  let native = []
+  for platform in platforms {
+    if platform != "desktop" && !@fs.exists("\{root}/\{platform}") {
+      native.push(platform)
+    }
+  }
+  for platform in platforms {
+    if platform != "desktop" && !native.contains(platform) {
+      println("\{root}/\{platform} 已存在，保留原有工程。")
+    }
+  }
+  guard !native.is_empty() else { return }
+  // 工程模板和构建脚本来自应用实际依赖的框架版本。
+  let (_, framework) = project_paths(package_tree(cwd=root))
+  let framework = if framework.has_prefix("/") {
+    framework
+  } else {
+    "\{root}/\{framework}"
+  }
+  let script = "\{framework}/scripts/app/create.cjs"
+  guard @fs.exists(script) else {
+    raise Failure(
+      "\{framework} 没有平台工程模板，需要 xlz-star/moonbow 0.7.0 以上",
+    )
+  }
+  let args = [script, root, name, org]
+  args.append(native)
+  let status = @process.run("node", args)
+  guard status == 0 else { raise Failure("生成平台工程失败") }
+}
+
+///|
+let starter_config : String =
+  #|{
+  #|  "version": "1.0.0+1"
+  #|}
+  #|
+
+///|
+const FRAMEWORK_VERSION : String = "0.7.0"
 
 ///|
 fn starter_manifest(name : StringView) -> String {
@@ -86,10 +266,11 @@ fn starter_manifest(name : StringView) -> String {
 }
 
 ///|
-fn starter_entry_package(name : StringView, platform : String) -> String {
+/// `module` 是 moon.mod 的完整模块名。
+fn starter_entry_package(module_name : StringView, platform : String) -> String {
   (
     $|import {
-    $|  "local/\{name}/app",
+    $|  "\{module_name}/app",
     $|  "xlz-star/moonbow/\{platform}" @host,
     $|  "xlz-star/moonbow/ui",
     $|}

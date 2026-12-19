@@ -1,55 +1,42 @@
 ///|
-test "iOS 模拟器和真机归档使用不同平台，不能把归档当作可运行的设备" {
-  assert_true(
-    resolve_target("ios", run=false, host="macos") is Mobile("ios", "simulator"),
-  )
-  assert_true(
-    resolve_target("ipa", run=false, host="macos") is Mobile("ios", "ipa"),
-  )
+test "构建目标：和 Flutter 一样，build ios 是真机应用，ipa 归档导出，appbundle 和鸿蒙 app 各有动作" {
+  let cases : Array[(String, Bool, String, Target)] = [
+    ("ios", false, "macos", Mobile("ios", "build")),
+    ("ipa", false, "macos", Mobile("ios", "ipa")),
+    ("ios", true, "macos", Mobile("ios", "run")),
+    ("apk", false, "linux", Mobile("android", "apk")),
+    ("android", false, "macos", Mobile("android", "apk")),
+    ("appbundle", false, "macos", Mobile("android", "appbundle")),
+    ("aab", false, "macos", Mobile("android", "appbundle")),
+    ("hap", false, "macos", Mobile("ohos", "hap")),
+    ("app", false, "macos", Mobile("ohos", "app")),
+    ("macos", true, "macos", Desktop),
+    ("desktop", false, "linux", Desktop),
+  ]
+  for case in cases {
+    let (target, run, host, expected) = case
+    let got = resolve_target(target, run~, host~)
+    match (got, expected) {
+      (Desktop, Desktop) => ()
+      (Mobile(p, a), Mobile(ep, ea)) if p == ep && a == ea => ()
+      _ => fail("\{target}（run=\{run}，\{host}）解析错了")
+    }
+  }
   for
     (target, run, host) in [
       ("ipa", true, "macos"),
       ("ios", true, "linux"),
       ("windows", false, "macos"),
+      ("appbundle", false, "windows"),
+      ("hap", true, "macos"),
     ] {
     try resolve_target(target, run~, host~) catch {
       Failure(_) => ()
       err => raise err
     } noraise {
-      _ => fail("不应允许在 \{host} 请求目标 \{target}")
+      _ =>
+        fail("不应允许在 \{host} 请求目标 \{target}（run=\{run}）")
     }
-  }
-}
-
-///|
-test "同一个项目按平台生成合法包名并保留指定设备和签名标识" {
-  let apple = mobile_env("ios", "Demo_App", Some("udid"), None, None)
-  assert_eq(apple["BUNDLE_ID"], "dev.moonbow.demo-app")
-  assert_eq(apple["SIMULATOR_UDID"], "udid")
-  let android = mobile_env(
-    "android",
-    "Demo-App",
-    Some("emulator-5554"),
-    Some("x86_64"),
-    None,
-  )
-  assert_eq(android["BUNDLE_ID"], "dev.moonbow.demo_app")
-  assert_eq(android["ANDROID_SERIAL"], "emulator-5554")
-  assert_eq(android["ANDROID_ABI"], "x86_64")
-  let ohos = mobile_env(
-    "ohos",
-    "Demo-App",
-    Some("target"),
-    None,
-    Some("com.acme.app"),
-  )
-  assert_eq(ohos["BUNDLE_ID"], "com.acme.app")
-  assert_eq(ohos["HDC_TARGET"], "target")
-  try mobile_env("ios", "demo", None, Some("x86_64"), None) catch {
-    Failure(_) => ()
-    err => raise err
-  } noraise {
-    _ => fail("iOS 不应接受 Android ABI")
   }
 }
 
@@ -71,4 +58,42 @@ test "工作区从实际依赖解析框架，支持本地路径中的空格" {
   let (app, path) = project_paths(tree)
   assert_eq(app, "sample")
   assert_eq(path, "/dev/Moonbow dev")
+}
+
+///|
+test "moon.mod 的字段：只认 键 = \"值\" 这一行，不会把 import 里的版本当成应用版本" {
+  let manifest =
+    #|name = "xlz-star/anyveil"
+    #|
+    #|version = "0.1.0-beta.2"
+    #|
+    #|import {
+    #|  "xlz-star/moonbow@0.7.0",
+    #|}
+  assert_eq(manifest_field(manifest, "name"), Some("xlz-star/anyveil"))
+  assert_eq(manifest_field(manifest, "version"), Some("0.1.0-beta.2"))
+  assert_eq(manifest_field(manifest, "readme"), None)
+}
+
+///|
+test "热重载按原生工程里写的应用标识连接设备" {
+  assert_eq(
+    project_bundle_id(
+      "ios", "// 注释\nPRODUCT_NAME = Runner\nPRODUCT_BUNDLE_IDENTIFIER = com.acme.my-app\n",
+    ),
+    Some("com.acme.my-app"),
+  )
+  assert_eq(
+    project_bundle_id(
+      "android", "    namespace = \"com.acme.my_app\"\n        applicationId = \"com.acme.my_app\"\n",
+    ),
+    Some("com.acme.my_app"),
+  )
+  assert_eq(
+    project_bundle_id(
+      "ohos", "{\n  \"app\": {\n    \"bundleName\": \"com.acme.my_app\",\n",
+    ),
+    Some("com.acme.my_app"),
+  )
+  assert_eq(project_bundle_id("android", "plugins {}\n"), None)
 }
