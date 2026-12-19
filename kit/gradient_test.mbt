@@ -392,10 +392,14 @@ test "主题更新：设置模式载入那个模式的主题；闭包里安装�
 }
 
 ///|
-fn move_to(window : @ui.Window, x : Float, y : Float) -> Unit {
-  window.dispatch_mouse_event(
-    Move({ position: pt(x, y), modifiers: @ui.Modifiers::none(), }),
-  )
+/// 在用了 `component_gradients` 的主题下跑 `body`，结束后恢复默认主题。不加载
+/// 字体：场景里的矩形只有组件自己画的。
+fn gradient_run(body : (@testing.Tester) -> Unit raise) -> Unit raise {
+  kit_run(motion=true, fonts=Empty, t => {
+    @kit.Theme::global().apply_config(component_gradients())
+    defer reset_theme()
+    body(t)
+  })
 }
 
 ///|
@@ -421,118 +425,124 @@ fn painted(window : @ui.Window, background : @scene.Background) -> Bool {
 }
 
 ///|
+/// 画出 `root`。
+fn gradient_show(t : @testing.Tester, root : @ui.Div) -> Unit {
+  t.mount_element(() => root.into_any())
+}
+
+///|
 test "按钮：主要按钮画出令牌里的渐变，悬停和按下换成各自的渐变，纯色投影不变" {
-  let window = kit_window()
-  @kit.Theme::global().apply_config(component_gradients())
-  defer reset_theme()
-  let theme = @kit.Theme::global()
-  let root = () => {
-    @ui.div().child(@kit.Button::new("save").primary().label("保存"))
-  }
-  frame(window, root())
-  assert_eq(window.scene().quads().length(), 1)
-  assert_true(window.scene().quads()[0].background is LinearGradient(_))
-  assert_eq(
-    window.scene().quads()[0].background,
-    theme.tokens.button_primary.background,
-  )
-  // 纯色投影仍是纯色
-  assert_eq(theme.colors.primary, parsed("#4F46E5"))
-  assert_eq(theme.colors.button_primary, parsed("#4F46E5"))
-  move_to(window, 10.0, 10.0)
-  frame(window, root())
-  assert_eq(
-    window.scene().quads()[0].background,
-    theme.tokens.button_primary_hover.background,
-  )
-  assert_eq(
-    window.scene().quads()[0].background,
-    @scene.linear_gradient(
-      90.0,
-      stop(parsed("red-500"), 0.25),
-      stop(parsed("blue-600"), 0.75),
-    ),
-  )
-  press_at(window, 10.0, 10.0)
-  frame(window, root())
-  assert_eq(
-    window.scene().quads()[0].background,
-    theme.tokens.button_primary_active.background,
-  )
-  release_at(window, 10.0, 10.0)
+  gradient_run(t => {
+    let theme = @kit.Theme::global()
+    let window = t.window()
+    t.mount_element(() => {
+      @ui.div()
+      .child(@kit.Button::new("save").primary().label("保存"))
+      .into_any()
+    })
+    assert_eq(window.scene().quads().length(), 1)
+    assert_true(window.scene().quads()[0].background is LinearGradient(_))
+    assert_eq(
+      window.scene().quads()[0].background,
+      theme.tokens.button_primary.background,
+    )
+    // 纯色投影仍是纯色
+    assert_eq(theme.colors.primary, parsed("#4F46E5"))
+    assert_eq(theme.colors.button_primary, parsed("#4F46E5"))
+    let button = @testing.by_id("save")
+    t.hover(button)
+    assert_eq(
+      window.scene().quads()[0].background,
+      theme.tokens.button_primary_hover.background,
+    )
+    assert_eq(
+      window.scene().quads()[0].background,
+      @scene.linear_gradient(
+        90.0,
+        stop(parsed("red-500"), 0.25),
+        stop(parsed("blue-600"), 0.75),
+      ),
+    )
+    let press = t.start_gesture(t.center(button))
+    defer press.cancel()
+    assert_eq(
+      window.scene().quads()[0].background,
+      theme.tokens.button_primary_active.background,
+    )
+    press.up()
+  })
 }
 
 ///|
 test "按钮：描边的主要按钮把令牌渐变的每个色标按 10% 画出来" {
-  let window = kit_window()
-  @kit.Theme::global().apply_config(component_gradients())
-  defer reset_theme()
-  let theme = @kit.Theme::global()
-  frame(
-    window,
-    @ui.div().child(@kit.Button::new("o").primary().outline().label("描边")),
-  )
-  let expected = theme.tokens.primary.background.opacity(0.1)
-  assert_true(expected is LinearGradient(_))
-  assert_true(painted(window, expected))
+  gradient_run(t => {
+    let theme = @kit.Theme::global()
+    gradient_show(
+      t,
+      @ui.div().child(@kit.Button::new("o").primary().outline().label("描边")),
+    )
+    let expected = theme.tokens.primary.background.opacity(0.1)
+    assert_true(expected is LinearGradient(_))
+    assert_true(painted(t.window(), expected))
+  })
 }
 
 ///|
 test "组件按令牌画渐变：开关、复选框、单选、进度条、滑块、标签、快捷键提示" {
-  let window = kit_window()
-  @kit.Theme::global().apply_config(component_gradients())
-  defer reset_theme()
-  let tokens = @kit.Theme::global().tokens
-  frame(
-    window,
-    @ui.div()
-    .child(@kit.Switch::new("sw").checked(true))
-    .child(@kit.Switch::new("sw-off").checked(false)),
-  )
-  assert_true(painted(window, tokens.primary.background))
-  assert_true(painted(window, tokens.switch.background))
-  frame(window, @ui.div().child(@kit.Checkbox::new("cb").checked(true)))
-  assert_true(painted(window, tokens.primary.background))
-  frame(window, @ui.div().child(@kit.Radio::new("r").checked(true)))
-  assert_true(painted(window, tokens.primary.background))
-  frame(window, @ui.div().child(@kit.Progress::new("p").value(40.0)))
-  assert_true(painted(window, tokens.progress_bar.background))
-  assert_true(painted(window, tokens.progress_bar.background.opacity(0.2)))
-  frame(
-    window,
-    @ui.div()
-    .w(200.0)
-    .child(@kit.Slider::new("sl").min(0.0).max(1.0).value(0.5)),
-  )
-  assert_true(painted(window, tokens.slider_bar.background))
-  assert_true(painted(window, tokens.slider_bar.background.opacity(0.2)))
-  assert_true(painted(window, tokens.slider_bar.background.opacity(0.5)))
-  frame(
-    window,
-    @ui.div().child(
-      @kit.TabBar::new("tabs")
-      .pill()
-      .child(@kit.Tab::new("甲"))
-      .child(@kit.Tab::new("乙")),
-    ),
-  )
-  assert_true(painted(window, tokens.primary.background))
-  frame(window, @ui.div().child(@kit.Kbd::label("⌘K")))
-  assert_true(painted(window, tokens.muted.background))
+  gradient_run(t => {
+    let window = t.window()
+    let tokens = @kit.Theme::global().tokens
+    gradient_show(
+      t,
+      @ui.div()
+      .child(@kit.Switch::new("sw").checked(true))
+      .child(@kit.Switch::new("sw-off").checked(false)),
+    )
+    assert_true(painted(window, tokens.primary.background))
+    assert_true(painted(window, tokens.switch.background))
+    gradient_show(t, @ui.div().child(@kit.Checkbox::new("cb").checked(true)))
+    assert_true(painted(window, tokens.primary.background))
+    gradient_show(t, @ui.div().child(@kit.Radio::new("r").checked(true)))
+    assert_true(painted(window, tokens.primary.background))
+    gradient_show(t, @ui.div().child(@kit.Progress::new("p").value(40.0)))
+    assert_true(painted(window, tokens.progress_bar.background))
+    assert_true(painted(window, tokens.progress_bar.background.opacity(0.2)))
+    gradient_show(
+      t,
+      @ui.div()
+      .w(200.0)
+      .child(@kit.Slider::new("sl").min(0.0).max(1.0).value(0.5)),
+    )
+    assert_true(painted(window, tokens.slider_bar.background))
+    assert_true(painted(window, tokens.slider_bar.background.opacity(0.2)))
+    assert_true(painted(window, tokens.slider_bar.background.opacity(0.5)))
+    gradient_show(
+      t,
+      @ui.div().child(
+        @kit.TabBar::new("tabs")
+        .pill()
+        .child(@kit.Tab::new("甲"))
+        .child(@kit.Tab::new("乙")),
+      ),
+    )
+    assert_true(painted(window, tokens.primary.background))
+    gradient_show(t, @ui.div().child(@kit.Kbd::label("⌘K")))
+    assert_true(painted(window, tokens.muted.background))
+  })
 }
 
 ///|
 test "令牌可以直接当背景：div 画出令牌的渐变，纯色令牌画纯色" {
-  let window = kit_window()
-  @kit.Theme::global().apply_config(component_gradients())
-  defer reset_theme()
-  let tokens = @kit.Theme::global().tokens
-  frame(
-    window,
-    @ui.div()
-    .child(@ui.div().size(20.0).bg(tokens.primary))
-    .child(@ui.div().size(20.0).bg(tokens.border)),
-  )
-  assert_eq(window.scene().quads()[0].background, tokens.primary.background)
-  assert_eq(window.scene().quads()[1].background, Solid(tokens.border.color))
+  gradient_run(t => {
+    let tokens = @kit.Theme::global().tokens
+    gradient_show(
+      t,
+      @ui.div()
+      .child(@ui.div().size(20.0).bg(tokens.primary))
+      .child(@ui.div().size(20.0).bg(tokens.border)),
+    )
+    let window = t.window()
+    assert_eq(window.scene().quads()[0].background, tokens.primary.background)
+    assert_eq(window.scene().quads()[1].background, Solid(tokens.border.color))
+  })
 }
