@@ -48,7 +48,10 @@ IFS=$old_ifs
 
 # 框架包声明的 Java 依赖（android-deps.txt 的 maven 行），libgpui.so 导出了对应符号才加入。
 deps=
-for list in $(find "$root" "$app" -name android-deps.txt -not -path '*/_build/*' -not -path '*/.mooncakes/*' -type f | sort -u); do
+. "$root/scripts/lib/android-deps.sh"
+lists=$app/_build/android/deps-lists.txt
+android_deps_lists "$root" "$app" > "$lists"
+while IFS= read -r list; do
   wanted=0
   while read -r kind value _; do
     case "$kind" in
@@ -62,7 +65,7 @@ for list in $(find "$root" "$app" -name android-deps.txt -not -path '*/_build/*'
         case ",$deps," in *",$value,"*) ;; *) deps=${deps:+$deps,}$value ;; esac ;;
     esac
   done < "$list"
-done
+done < "$lists"
 
 # Properties 文件里反斜杠和冒号要转义。
 prop() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g')"; }

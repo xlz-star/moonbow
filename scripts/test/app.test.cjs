@@ -192,3 +192,28 @@ test("签名：每个 target 按 Bundle ID 取描述文件的 xcconfig，导出�
   assert.equal(automatic.method, "release-testing");
   assert.equal(automatic.provisioningProfiles, undefined);
 });
+
+test("android-deps.txt：框架作为 .mooncakes 依赖时也能找到它自己的声明，应用里别的副本和构建目录不算", () => {
+  const { execFileSync } = require("node:child_process");
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), "deps app-"));
+  const put = (rel) => {
+    fs.mkdirSync(path.dirname(path.join(app, rel)), { recursive: true });
+    fs.writeFileSync(path.join(app, rel), "maven x:y:1\n");
+  };
+  const root = path.join(app, ".mooncakes/xlz-star/moonbow");
+  put(".mooncakes/xlz-star/moonbow/http/okhttp/android-deps.txt");
+  put(".mooncakes/xlz-star/moonbow/_build/ws/gpui/http/okhttp/android-deps.txt");
+  put(".mooncakes/someone/other/android-deps.txt");
+  put("_build/android/ws/gpui/http/okhttp/android-deps.txt");
+  put("native/android-deps.txt");
+  const list = (frameworkRoot) => execFileSync("sh", ["-c",
+    '. "$0"; android_deps_lists "$1" "$2"',
+    path.join(__dirname, "../lib/android-deps.sh"), frameworkRoot, app], { encoding: "utf8" })
+    .trim().split("\n").map((file) => path.relative(app, file));
+  assert.deepEqual(list(root).sort(), [
+    ".mooncakes/xlz-star/moonbow/http/okhttp/android-deps.txt",
+    "native/android-deps.txt",
+  ]);
+  // 应用就是框架本身（框架仓库里的示例）时不重复
+  assert.deepEqual(list(app), ["native/android-deps.txt"]);
+});

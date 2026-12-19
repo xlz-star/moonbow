@@ -73,8 +73,8 @@ symbols=$stage/symbols
 deps=$out/deps
 jars=$stage/jars
 : > "$jars"
-find "$root" "$app" -name android-deps.txt -not -path '*/_build/*' -not -path '*/.mooncakes/*' -type f |
-  sort -u > "$stage/deps"
+. "$root/scripts/lib/android-deps.sh"
+android_deps_lists "$root" "$app" > "$stage/deps"
 while IFS= read -r list; do
   wanted=0
   while read -r kind value digest; do
