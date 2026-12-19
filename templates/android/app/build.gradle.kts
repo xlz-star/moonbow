@@ -5,15 +5,14 @@ plugins {
     id("com.android.application")
 }
 
-// mb 每次构建前写入 moonbow.properties（不提交）：框架目录、版本号、构建号、ABI、
-// MoonBit 编译出的 libgpui.so 所在目录和框架需要的 Java 依赖。在 Android Studio
-// 里构建时沿用上一次 mb 构建的值。
+// mb 每次构建前写入 moonbow.properties（不提交）：版本号、构建号、ABI、MoonBit 编译出的
+// libgpui.so 所在目录，以及 :moonbow 模块的位置（框架的 Android 宿主和插件，见
+// settings.gradle.kts）。在 Android Studio 里构建时沿用上一次 mb 构建的值。
 val moonbow = Properties().apply {
     val file = rootProject.file("moonbow.properties")
     if (file.isFile) file.inputStream().use { load(it) }
 }
 fun setting(key: String): String? = moonbow.getProperty(key)?.takeIf { it.isNotEmpty() }
-val moonbowRoot = setting("moonbow.root") ?: error("缺少 android/moonbow.properties，请先用 mb build apk 构建一次")
 val abis = (setting("moonbow.abis") ?: "arm64-v8a").split(",")
 
 // release 签名按 Flutter 模板的惯例读 android/key.properties：storeFile、storePassword、
@@ -70,7 +69,6 @@ android {
     }
 
     sourceSets.named("main") {
-        java.srcDir("$moonbowRoot/android/host")
         setting("moonbow.jniLibs")?.let { jniLibs.srcDir(it) }
     }
 }
@@ -87,6 +85,6 @@ androidComponents {
 }
 
 dependencies {
-    // 框架包声明的 Java 依赖（例如 http/okhttp 用的 OkHttp），只在 libgpui.so 用到时加入。
-    setting("moonbow.dependencies")?.split(",")?.forEach { add("implementation", it) }
+    // 框架的 Android 宿主和应用用到的插件（含它们的 Java 依赖）。
+    implementation(project(":moonbow"))
 }

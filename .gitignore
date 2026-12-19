@@ -2,6 +2,6 @@ _build/
 target/
 .mooncakes/
 dist/
-internal/host/target.mbt
+host/target.mbt
 appinfo/generated.mbt
 /cli/*.embed.mbt

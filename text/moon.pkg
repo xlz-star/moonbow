@@ -1,5 +1,5 @@
 import {
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/vendor/moon_cosmic" @cosmic,
   "xlz-star/moonbow/vendor/moon_cosmic/font_fallback",

@@ -1,5 +1,5 @@
 #if defined(__ANDROID__)
-#include "jni.h"
+#include "../../include/moonbow/jni.h"
 #include "moonbit.h"
 
 static JavaVM *vm;

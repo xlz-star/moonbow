@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/buffer" @core_buffer,
   "moonbitlang/core/encoding/utf8",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/mobile",
 }
 

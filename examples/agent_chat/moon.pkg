@@ -1,6 +1,6 @@
 import {
   "xlz-star/moonbow/examples/agent_chat/chat",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/platform",
   "xlz-star/moonbow/process",
   "xlz-star/moonbow/ui",

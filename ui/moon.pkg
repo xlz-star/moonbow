@@ -1,7 +1,7 @@
 import {
   "xlz-star/moonbow/background",
   "xlz-star/moonbow/image",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/text",
   "xlz-star/moonbow/vector",

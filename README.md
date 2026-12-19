@@ -13,6 +13,10 @@ moonbow run --watch
 
 保存 `app/counter.mbt` 即可预览修改。按 `q` 结束开发会话。只想启动一次时用 `moonbow run`。
 
+从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。
+
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。
+
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
 ## 与 GPUI 的性能对比
@@ -2556,16 +2560,12 @@ client.close() // 进行中的请求得到 Canceled
 
 `@http_system.client(app)` 按平台选一个实现。桌面的命令行程序没有应用信息，默认 User-Agent 用可执行文件名，版本是 `0`。
 
-**网络权限由应用声明。**
-- Android：在清单里加 `<uses-permission android:name="android.permission.INTERNET" />`。要访问明文 `http://`，还要配 `android:usesCleartextTraffic` 或网络安全配置。
-- 鸿蒙：在 `module.json5` 的 `requestPermissions` 里加 `ohos.permission.INTERNET`。
-- 框架自带的宿主清单不声明这些权限。
+**网络权限和原生依赖**
 
-**Android 上的 OkHttp**
-- `scripts/android.sh apk` 和 `run`：libgpui.so 用到 `http/okhttp` 时，构建脚本从 Maven Central 下载 okhttp 4.12.0、okio-jvm 3.6.0、kotlin-stdlib 1.9.10，按 [http/okhttp/android-deps.txt](http/okhttp/android-deps.txt) 校验 sha256 后编进 dex。APK 会增大约 3 MB。
-- 用 Gradle 集成（`android.sh lib` 只生成 .so）：
-  - `lib` 模式不打包 OkHttp，应用自己声明 `implementation("com.squareup.okhttp3:okhttp:4.12.0")`。
-  - OkHttp 的类和方法由 JNI 按名字查找。开启 R8 时，在 `proguardFiles(...)` 里加上 [http/okhttp/proguard-rules.pro](http/okhttp/proguard-rules.pro)。
+- Android 收集到 `http/okhttp` 时自动合并 `android.permission.INTERNET`。访问明文 `http://` 还需由应用配置网络安全策略。
+- 鸿蒙的 `http/rcp` 需要 HMS SDK 和 `ohos.permission.INTERNET`，新模板已有此权限。旧工程在 `module.json5` 的 `requestPermissions` 里声明。
+- `mb build apk` 和 `mb build appbundle` 通过 Gradle 的 `:moonbow` 库引入 OkHttp 和混淆规则。单独调用 `scripts/android.sh lib` 只生成原生库，自建 Gradle 工程需自行添加依赖和[混淆规则](http/okhttp/proguard-rules.pro)。
+- `scripts/android.sh apk` 和 `run` 按[插件清单](http/okhttp/moonbow-plugin.json)下载并校验 OkHttp 4.12.0、Okio 3.6.0 和 Kotlin 标准库 1.9.10 的 SHA-256，再编进 dex。
 - `@okhttp.available()` 可以检查 OkHttp 是否可用。找不到时请求都得到 `Unavailable`，logcat 里有一条 `Moonbow` 错误。
 
 **测试**

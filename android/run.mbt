@@ -51,6 +51,8 @@ pub fn run(
   guard @host.ANDROID else {
     abort("请使用 scripts/android.sh 为 Android 构建应用")
   }
+  // JNI_OnLoad 初始化应用类加载器，供第三方插件的后台线程使用。
+  guard @jni.ready() else { abort("Android 应用类加载器初始化失败") }
   @mobile.start(app, init, background, on_render_error=render_error)
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),

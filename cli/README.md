@@ -46,12 +46,21 @@ mb run -w
 | `moonbow run -d android --device-id emulator-5554` | 选择 adb 设备，只编译设备的 ABI |
 | `moonbow run -d ohos` | 在鸿蒙设备中安装并启动已签名应用 |
 | `moonbow build apk` | 生成 Android APK。其他目标和输出路径见[打包](#打包) |
+| `moonbow plugins` | 列出插件、原生依赖和权限，更新锁文件和移动端注册代码。`--check` 只校验锁文件 |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
 | `moonbow test` | 运行应用的 native 测试 |
 | `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥 |
 | `moonbow upgrade` | 通过 `moon add --upgrade` 更新当前应用的 `xlz-star/moonbow` 依赖，CLI 版本保持不变 |
 
 `run -d`（`--device`）选择平台，`--device-id` 选择具体的移动设备。`build` 在命令后直接写目标。构建模式、版本号和编译期常量的选项 `run` 和 `build` 通用，见[打包](#打包)。
+
+## 插件
+
+框架 0.8.0 起，从应用入口的源码依赖中收集 `moonbow-plugin.json`。引入或升级插件后执行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。`mb plugins --check` 在 CI 中检查整个应用，包括测试包。具体入口的构建只收集源码依赖。`mb build` 默认使用 release 模式，要求锁文件一致。开发构建会自动更新，传 `--locked` 可禁止更新。`mb test` 也会为原生插件设置头文件目录和链接参数。
+
+`mb plugins` 在 macOS 和 Linux 上为已有移动工程生成宿主注册代码。第一次安装到设备仍要用 `mb build` 或 `mb run` 编译原生库。已有 Android 工程按提示在 Gradle 中引入 `:moonbow`，移除对框架 Java 目录的直接引用。iOS 的旧同步组路径由工具精确迁移。鸿蒙工程使用宿主插件时需要在 `EntryAbility` 注册并转发生命周期。完整约定见[插件文档](../docs/plugins.md)。
+
+本地插件可以放进应用的 `moon.work`。`mb run --watch` 会监听本地成员，函数体改动尝试热替换，清单、原生源码和类型变化会触发增量构建和重启。注册表依赖不参与监听。
 
 ## 开发期热重载
 

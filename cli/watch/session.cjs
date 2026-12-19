@@ -13,7 +13,7 @@ const { runtime } = require('./runtime.cjs')
 const { transport, channel } = require('./transport.cjs')
 
 const ignored = new Set(['_build', 'build', 'target', 'dist', 'node_modules', 'oh_modules',
-  'DerivedData', 'xcuserdata', 'pkg.generated.mbti', 'oh-package-lock.json5', 'local.properties'])
+  'DerivedData', 'xcuserdata', 'pkg.generated.mbti', 'oh-package-lock.json5', 'local.properties', 'moonbow.plugins.lock'])
 const source = name => !name.startsWith('.') && !ignored.has(name) &&
   !/(_test|_wbtest)\.mbt$|(~|\.sw[op]|\.tmp|\.log|\.xcuserstate)$/.test(name)
 const read = file => fs.readFileSync(file, 'utf8')
@@ -34,11 +34,12 @@ class Sources {
     this.watches = new Map()
     this.cache = new Map()
   }
-  scan(roots, platform) {
+  scan(roots, platform, members = []) {
     const files = new Map()
     const seen = new Set()
-    const walk = (base, dir, external) => {
+    const walk = (base, dir, external, member) => {
       const folder = path.join(base, dir)
+      if (seen.has(folder)) return
       seen.add(folder)
       if (!this.watches.has(folder)) {
         const watcher = fs.watch(folder, (_, name) => {
@@ -56,7 +57,7 @@ class Sources {
             rel === 'ohos/entry/src/main/ets/gpui' || rel === 'ohos/entry/src/main/cpp/types/libgpui') continue
         if (entry.isDirectory()) {
           if (external && /\.(xcframework|framework)$/.test(rel)) continue
-          walk(base, rel, external)
+          walk(base, rel, external, member)
         } else if (entry.isFile()) {
           if (external && /\.(aar|jar|a|o|so)$/.test(rel)) continue
           const file = path.join(base, rel)
@@ -65,7 +66,12 @@ class Sources {
           const stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
           const old = this.cache.get(key)
           if (old?.stamp === stamp) files.set(key, old)
-          else if (external) files.set(key, { stamp, hash: stamp, external })
+          else if (member && rel.endsWith('.mbt')) {
+            const body = read(file)
+            const folder = path.posix.dirname(rel)
+            const pkg = folder === '.' ? member : `${member}/${folder}`
+            files.set(key, { stamp, hash: digest(body), external, pkg, shape: declarations(body) })
+          } else if (external) files.set(key, { stamp, hash: stamp, external })
           else {
             const bytes = fs.readFileSync(file)
             files.set(key, { stamp, hash: digest(bytes), bytes, mode: Number(stat.mode) & 0o777 })
@@ -74,6 +80,7 @@ class Sources {
       }
     }
     walk(project, '', false)
+    for (const member of members) walk(member.source.path, '', true, member.name)
     for (const root of roots) walk(root, '', true)
     for (const [folder, watcher] of this.watches) {
       if (!seen.has(folder)) {
@@ -96,6 +103,11 @@ function prepare(files, entry, name, baseline) {
   const shape = createHash('sha256')
   const inputs = createHash('sha256')
   for (const [rel, file] of files) {
+    if (file.pkg) {
+      native.update(rel).update(file.hash)
+      shape.update(rel).update(file.shape)
+      continue
+    }
     if (file.external || rel.startsWith('scripts/')) inputs.update(rel).update(file.hash)
     if (file.external) continue
     if (rel.startsWith('assets/')) {
@@ -224,6 +236,9 @@ async function run(platform, entry, script) {
   const config = fs.existsSync('moonbow.json') ? JSON.parse(read('moonbow.json')) : {}
   const custom = !!config.mobile_script
   const env = { ...process.env, MOONBOW_WATCH: '1', MOONBOW_PROJECT_ROOT: project }
+  const pluginTool = env.MOONBOW_ROOT && path.join(env.MOONBOW_ROOT, 'scripts/lib/plugins.cjs')
+  env.MOONBOW_PLUGINS_LOCK = path.join(project, 'moonbow.plugins.lock')
+  let workspace = [], members = [], recording, desktopEnv = {}
   const roots = []
   for (const [variable, fallback] of Object.entries(config.watch?.inputs ?? {})) {
     if (!/^[A-Z_][A-Z_0-9]*_ROOT$/.test(variable)) throw Error(`无效的外部源码路径变量 ${variable}`)
@@ -309,12 +324,22 @@ async function run(platform, entry, script) {
 
   async function update(mode) {
     const start = Date.now()
-    const files = sources.scan(roots, platform)
+    let files = sources.scan(roots, platform, members.filter(m => fs.existsSync(m.source.path)))
+    if (!current || failed || ['moon.work', 'moon.mod'].some(key => files.get(key)?.hash !== current.files.get(key)?.hash)) {
+      const tree = JSON.parse(await execute('moon', ['tree', '--json'], project, true))
+      workspace = tree.modules.filter(m => m.source.kind === 'local' && fs.realpathSync(m.source.path) !== project)
+      members = workspace.filter(m => m.name !== 'xlz-star/moonbow')
+      files = sources.scan(roots, platform, members)
+    }
     if (mode === 1 && current && !failed && files.size === current.files.size &&
         [...files].every(([rel, file]) => current.files.get(rel)?.hash === file.hash)) return
     const name = files.get('moon.mod')?.bytes.toString().match(/^name\s*=\s*"([^"]+)"/m)?.[1]
     if (!name) throw Error('请检查 moon.mod 中的应用名称')
-    if (!current || current.name !== name) render.setup(modules, name, env)
+    const names = [name, ...members.map(m => m.name)].join(',')
+    if (recording !== names) {
+      render.setup(modules, names, env)
+      recording = names
+    }
     if (!current || [...files].some(([rel, file]) => /\.mbt$|moon\.(pkg|mod|work)$/.test(rel) &&
         current.files.get(rel)?.hash !== file.hash) || [...current.files.keys()].some(rel => !files.has(rel))) {
       await execute('moon', ['check', '--target', 'native', '--no-mbti', '--output-json', '-q', entry], project)
@@ -333,10 +358,13 @@ async function run(platform, entry, script) {
         if (!file.endsWith('.mbt')) continue
         // A previous attempt may have failed before publication. Always sync
         // the complete candidate and compare against the original host build.
-        if (body !== current.baseline.staged.get(file)) packages.add(path.posix.dirname(file))
+        if (body !== current.baseline.staged.get(file)) packages.add(name + '/' + path.posix.dirname(file))
         write(path.join(stage, file), body)
       }
-      const candidate = await render.compileRender(current.plan, modules, name, packages, execute)
+      for (const [file, input] of files) {
+        if (input.pkg && input.hash !== current.hostFiles.get(file)?.hash) packages.add(input.pkg)
+      }
+      const candidate = await render.compileRender(current.plan, modules, names, packages, execute)
       if (candidate.reason) log(`需要重新构建，${candidate.reason}`)
       else {
         await device.module(candidate.key, fs.readFileSync(candidate.file))
@@ -357,9 +385,8 @@ async function run(platform, entry, script) {
     const reuse = !!current && current.inputs === next.inputs
     env.MOONBOW_REUSE_INPUTS = reuse ? '1' : '0'
     log(`${current ? '增量构建' : '首次构建'} ${platform}${roots.length && reuse ? '，复用外部原生库' : ''}`)
-    if (files.has('moon.work')) {
-      const tree = JSON.parse(await execute('moon', ['tree', '--json'], project, true))
-      const members = tree.modules.filter(m => m.source.kind === 'local' && m.name !== name).map(m => m.source.path)
+    if (files.has('moon.work') || workspace.length) {
+      const members = workspace.map(m => m.source.path)
       next.staged.set('moon.work', `members = ${JSON.stringify(['.', ...members])}\n`)
     }
     if (compiled) next.values[':program'] = compiled
@@ -370,6 +397,15 @@ async function run(platform, entry, script) {
     await execute('moon', ['check', '--target', 'native', '--no-mbti', '--output-json', '-q', entry], stage)
     let binary
     if (desktop) {
+      if (pluginTool && fs.existsSync(pluginTool)) {
+        for (const key of Object.keys(desktopEnv)) {
+          if (process.env[key] === undefined) delete env[key]
+          else env[key] = process.env[key]
+        }
+        const os = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform]
+        desktopEnv = JSON.parse(await execute(process.execPath, [pluginTool, 'desktop', os, entry], stage, true))
+        Object.assign(env, desktopEnv)
+      }
       const output = await execute('moon', ['run', '--target', 'native', '--debug', '--build-only', '-q', entry], stage, true)
       binary = JSON.parse(output).artifacts_path?.[0]
       if (!binary) throw Error('moon run 没有报告可执行文件路径')
@@ -394,7 +430,7 @@ async function run(platform, entry, script) {
     if (quitting) return
     delete next.values[':program'] // 程序已编入本轮启动数据。
     await send({ values: next.values }, 12000)
-    current = { name, native: next.native, inputs: next.inputs, files, program: compiled,
+    current = { name, native: next.native, inputs: next.inputs, files, hostFiles: files, program: compiled,
       shape: next.shape, baseline: next, plan: render.capture(modules), live: !!compiled }
     log(`${platform} 应用已确认启动 · ${Date.now() - start} ms`)
   }

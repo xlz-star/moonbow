@@ -8,12 +8,22 @@ set -eu
 . "$(cd "$(dirname "$0")" && pwd -P)/common.sh"
 action=${1:-hap}
 entry=${2:-cmd/ohos}
-case "$action" in run|hap|app) ;; *) die "用法：$0 [run|hap|app] [入口包]" ;; esac
+case "$action" in run|hap|app|plugins) ;; *) die "用法：$0 [run|hap|app] [入口包]" ;; esac
 check_entry "$entry"
 project=$app/ohos
 [ -f "$project/build-profile.json5" ] && [ -f "$project/AppScope/app.json5" ] \
   || die "缺少鸿蒙工程 $project，请运行 mb create --platforms ohos ."
 abis=${MOONBOW_OHOS_ABIS:-arm64-v8a}
+# 插件：先检查工程满足插件的要求（权限、EntryAbility 接入），再编译。
+. "$root/scripts/lib/plugins.sh"
+plugins_prepare ohos "$entry"
+node "$root/scripts/lib/plugins-ohos.cjs" check "$MOONBOW_PLUGINS" "$project" || exit 1
+main=$project/entry/src/main
+mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui"
+rsync -a --delete --exclude='/types/' --exclude='/plugins/' "$root/ohos/host/" "$main/ets/gpui/"
+node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
+rsync -a --delete "$root/ohos/host/types/" "$main/cpp/types/libgpui/"
+[ "$action" != plugins ] || exit 0
 
 # 命令行工具的布局为 <tools>/{bin,sdk}，DevEco Studio 的布局为 Contents/{sdk,tools}。
 sdk=${DEVECO_SDK_HOME:-${HOS_SDK_HOME:-}}
@@ -34,7 +44,6 @@ done
 
 # 每个 ABI 编译一份 libgpui.so，和框架的宿主一起放进工程（这些文件不提交，见 ohos/.gitignore）。
 lib_name=$(basename "$entry")
-main=$project/entry/src/main
 rm -rf "$project/entry/libs"
 old_ifs=$IFS
 IFS=,
@@ -47,9 +56,6 @@ for abi in $abis; do
   IFS=,
 done
 IFS=$old_ifs
-mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui"
-rsync -a --delete --exclude='/types/' "$root/ohos/host/" "$main/ets/gpui/"
-rsync -a --delete "$root/ohos/host/types/" "$main/cpp/types/libgpui/"
 
 # 版本号写进 AppScope/app.json5（和 flutter-ohos 一样改工程文件，只改这两个值）。
 node - "$project/AppScope/app.json5" <<'JS'

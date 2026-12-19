@@ -157,6 +157,7 @@ priv struct Prepared {
 async fn prepare_build(
   args : @argparse.Matches,
   config : ProjectConfig,
+  platform : String,
   run~ : Bool,
 ) -> Prepared {
   let mode = build_mode(args.flags, run~)
@@ -180,7 +181,13 @@ async fn prepare_build(
     let (key, v) = parse_define(item)
     defines[key] = v
   }
-  let dir = @fs.realpath(".") + "/_build/moonbow"
+  // Xcode 会保留常量文件路径。其他平台或开发会话不能改写它或清空本次产物。
+  let base = @fs.realpath(".") + "/_build"
+  let dir = if args.flags.get("watch") == Some(true) {
+    "\{base}/moonbow-watch/\{platform}"
+  } else {
+    "\{base}/moonbow/\{platform}/\{mode}"
+  }
   @fs.mkdir(dir, recursive=true, allow_exist=true)
   let defines_file = dir + "/defines.json"
   @fs.write_file(defines_file, defines_json(defines))
@@ -218,19 +225,61 @@ async fn print_artifacts(prepared : Prepared) -> Unit {
 }
 
 ///|
+fn plugin_env(args : @argparse.Matches) -> Map[String, String] {
+  if args.flags.get("locked") == Some(true) {
+    { "MOONBOW_PLUGINS_LOCKED": "1" }
+  } else {
+    Map([])
+  }
+}
+
+///|
+/// 框架负责生成编译器包装，旧框架和没有 Moonbow 依赖的测试包沿用 moon 默认行为。
+async fn desktop_plugins(
+  tree : PackageTree,
+  entry : String,
+  env : Map[String, String],
+) -> Unit {
+  guard tree.nodes.any(node => {
+    node is Object({ "module": String("xlz-star/moonbow"), .. })
+  }) else {
+    return
+  }
+  let (_, framework) = project_paths(tree)
+  let script = "\{framework}/scripts/lib/plugins.cjs"
+  guard @fs.exists(script) else { return }
+  let (status, output) = @process.collect_stdout(
+    "node",
+    [script, "desktop", host_os(), entry],
+    extra_env=env,
+  )
+  if status != 0 {
+    @env.exit(status)
+  }
+  let extra : Map[String, String] = @json.from_json(@json.parse(output.text()))
+  for key, value in extra {
+    env[key] = value
+  }
+}
+
+///|
 async fn desktop(
   command : String,
   args : @argparse.Matches,
   config : ProjectConfig,
 ) -> Int32 {
   let run = command == "run"
-  let prepared = prepare_build(args, config, run~)
+  let prepared = prepare_build(args, config, "desktop", run~)
   let profile = if prepared.spec.mode == "debug" {
     "--debug"
   } else {
     "--release"
   }
   let env = desktop_env(prepared.spec, prepared.defines_file)
+  for key, value in plugin_env(args) {
+    env[key] = value
+  }
+  desktop_plugins(package_tree(), "main", env)
   if run {
     return @process.run(
       "moon",
@@ -298,7 +347,7 @@ async fn mobile(
     )
   }
   let run = action == "run"
-  let prepared = prepare_build(args, config, run~)
+  let prepared = prepare_build(args, config, platform, run~)
   guard !watch || prepared.spec.mode == "debug" else {
     raise Failure(
       "--watch 只用于开发，不能与 --profile、--release 同用",
@@ -355,6 +404,9 @@ async fn mobile(
     defines_file=prepared.defines_file,
     artifacts=prepared.artifacts,
   )
+  for key, value in plugin_env(args) {
+    env[key] = value
+  }
   if watch {
     let bundle = match bundle_files.get(platform) {
       Some(file) if @fs.exists(file) =>

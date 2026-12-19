@@ -84,6 +84,8 @@ pub fn Tester::new(
   let clock = Ref(0.0)
   app.set_clock(() => clock.val)
   app.set_deterministic_background(seed)
+  // 通道替身的结果走应用的定时器，和真机一样在下一轮事件里交付，pump 时推进。
+  @channel.set_mock_scheduler(Some(f => app.after(0.0, _ => f()) |> ignore))
   app.set_caret_blink(false)
   app.set_system_reduce_motion(false)
   app.set_system_layout_direction(direction)
@@ -495,13 +497,20 @@ pub fn Tester::finish(self : Tester) -> Unit raise TesterError {
   } else {
     Some(self.describe_pending())
   }
+  self.dispose()
+  if pending is Some(pending) {
+    raise PendingAtEnd(pending~)
+  }
+}
+
+///|
+fn Tester::dispose(self : Tester) -> Unit {
   for tester in self.env.windows {
     tester.window.dispose()
   }
   self.env.windows.clear()
-  if pending is Some(pending) {
-    raise PendingAtEnd(pending~)
-  }
+  @channel.clear_mocks()
+  @channel.set_mock_scheduler(None)
 }
 
 // ---- 假平台 ----

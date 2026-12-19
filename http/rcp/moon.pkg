@@ -10,5 +10,5 @@ pkgtype(kind: "library")
 
 options(
   "native-stub": [ "native.c" ],
-  link: { "native": { "stub-cc-flags": "${build.HTTP_RCP_FLAGS}" } },
+  link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
 )

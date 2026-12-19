@@ -1,7 +1,8 @@
 // Android：经由 JNI 调用 OkHttp 4.12（相当于 Flutter 的 `ok_http`）。每个客户端
 // 一个 OkHttpClient（连接池），每个请求在自己的线程上 `Call.execute()`，取消时
 // `Call.cancel()`。类和方法按名字查找，开启 R8 的应用要保留它们（见
-// proguard-rules.pro）。其他平台只留空实现供链接。
+// proguard-rules.pro）。OkHttp 由插件清单 moonbow-plugin.json 声明，应用用到这个包时
+// mb 才把它打进 APK。其他平台只留空实现供链接。
 
 #include "../transport.h"
 
@@ -11,11 +12,7 @@
 #include <stdio.h>
 #include <unistd.h>
 
-#include "../../internal/jni/jni.h"
-
-// 导出的标记：scripts/android.sh 看到它（android-deps.txt）才把 OkHttp 打进独立
-// APK。其他导出函数在 libgpui.so 里是隐藏的，release 构建也不留静态符号表。
-__attribute__((visibility("default"))) const char moonbow_okhttp_linked[] = "okhttp 4.12";
+#include "../../include/moonbow/jni.h"
 
 static struct {
   int ready;

@@ -19,6 +19,8 @@ CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
 // ── Moonbow 与 MoonBit ──
 // 框架目录。mb 构建时由 Moonbow.xcconfig 覆盖为应用实际解析到的框架。
 GPUI_ROOT = $(SRCROOT)/../.mooncakes/xlz-star/moonbow
+// 框架宿主和插件的 Swift 源码，由 mb 每次构建前汇集，Xcode 的同步组指向这里。
+MOONBOW_IOS_HOST = $(SRCROOT)/../_build/ios/host
 // 相对应用根目录（含 moon.mod 的目录）的 MoonBit 可执行包。
 MOON_PACKAGE = cmd/ios
 MOON_HOME = $(HOME)/.moon

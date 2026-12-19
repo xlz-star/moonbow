@@ -1,6 +1,7 @@
 import {
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/channel",
   "moonbitlang/core/debug",
   "moonbitlang/core/env",
   "moonbitlang/core/math",
@@ -10,6 +11,7 @@ import {
 import {
   "xlz-star/moonbow/examples/showcase",
   "xlz-star/moonbow/testing",
+  "xlz-star/moonbow/channel",
 } for "test"
 
 supported_targets = "native"

@@ -1,5 +1,5 @@
 ///|
-const VERSION : String = "0.8.2"
+const VERSION : String = "0.9.0"
 
 ///|
 fn commands(name : String) -> @argparse.Command {
@@ -9,7 +9,12 @@ fn commands(name : String) -> @argparse.Command {
     about="desktop、macos、windows、linux、android、ios 或 ohos",
   )
   // build 和 run 共用：构建模式、版本号、编译期常量、ABI。
+  let locked = @argparse.FlagArg(
+    "locked",
+    about="检查插件锁文件，不更新它",
+  )
   let mode_flags : Array[@argparse.FlagArg] = [
+    locked,
     FlagArg("debug", about="调试构建（run 的默认值）"),
     FlagArg(
       "profile",
@@ -120,8 +125,15 @@ fn commands(name : String) -> @argparse.Command {
           ),
         ],
       ),
-      Command("check", about="检查当前应用的 MoonBit 代码"),
-      Command("test", about="运行当前应用的原生测试"),
+      Command(
+        "plugins",
+        about="列出插件和原生依赖，更新锁文件和注册代码",
+        flags=[FlagArg("check", about="只检查锁文件，不写入"), locked],
+      ),
+      Command("check", about="检查当前应用的 MoonBit 代码", flags=[
+        locked,
+      ]),
+      Command("test", about="运行当前应用的原生测试", flags=[locked]),
       Command("clean", about="清除当前应用的构建产物"),
       Command("upgrade", about="更新当前应用的 Moonbow 框架依赖"),
     ],
@@ -161,11 +173,25 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
     )
   }
   match command {
+    "plugins" => {
+      let (_, framework) = project_paths(package_tree())
+      let script = "\{framework}/scripts/lib/plugins.cjs"
+      guard @fs.exists(script) else {
+        raise Failure("mb plugins 需要 Moonbow 0.8.0 以上")
+      }
+      let params = [script, "report"]
+      if args.flags.get("check") == Some(true) ||
+        args.flags.get("locked") == Some(true) {
+        params.push("--check")
+      }
+      @process.run("node", params)
+    }
     "test" | "check" => {
       let params = [command, "--target", "native"]
+      let tree = package_tree()
       // 应用根目录同时是工作区根时，避免选中其他模块的测试。
       if @fs.exists("moon.work") {
-        let tree = package_tree()
+        // 只选应用模块的根包。
         for index in tree.root {
           guard tree.nodes[index] is Object({ "rel": String(path), .. }) else {
             raise Failure("无法读取当前模块的包路径")
@@ -176,7 +202,9 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
           raise Failure("当前应用没有 MoonBit 包")
         }
       }
-      @process.run("moon", params)
+      let env = plugin_env(args)
+      desktop_plugins(tree, "*", env)
+      @process.run("moon", params, extra_env=env)
     }
     "clean" =>
       @process.run("moon", [
@@ -206,7 +234,14 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
                 "--watch 只用于开发，不能与 --profile、--release 同用",
               )
             }
-            return watch_project("desktop", "main", "", None, {})
+            let prepared = prepare_build(args, config, "desktop", run=true)
+            let env = desktop_env(prepared.spec, prepared.defines_file)
+            for key, val in plugin_env(args) {
+              env[key] = val
+            }
+            let (_, framework) = project_paths(package_tree())
+            env["MOONBOW_ROOT"] = @fs.realpath(framework)
+            return watch_project("desktop", "main", "", None, env)
           }
           desktop(command, args, config)
         }

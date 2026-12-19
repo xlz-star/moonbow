@@ -32,6 +32,9 @@ mobile_target=ohos
 [ -x "$GPUI_MOBILE_CC" ] || die "找不到鸿蒙 NDK 编译器 $GPUI_MOBILE_CC"
 work=$app/_build/ohos/$abi
 lib=$work/$name/libgpui.so
+# 插件：上层脚本（mb build hap）已经收集过时沿用；系统库由编译器包装在链接时追加。
+. "$root/scripts/lib/plugins.sh"
+plugins_prepare ohos "$package"
 . "$root/scripts/mobile-lib.sh"
 [ "$action" != lib ] || exit 0
 
@@ -41,7 +44,9 @@ project=$work/$name/project
 main=$project/entry/src/main
 mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui" "$project/entry/libs/$abi"
 rsync -a "$template/" "$project/"
-rsync -a --delete --exclude='types/' "$root/ohos/host/" "$main/ets/gpui/"
+node "$root/scripts/lib/plugins-ohos.cjs" check "$MOONBOW_PLUGINS" "$project"
+rsync -a --delete --exclude='types/' --exclude='/plugins/' "$root/ohos/host/" "$main/ets/gpui/"
+node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
 cp "$root/ohos/host/types/"* "$main/cpp/types/libgpui/"
 cp "$lib" "$project/entry/libs/$abi/"
 if [ -f "$app/ohos/Services.ets" ]; then cp "$app/ohos/Services.ets" "$main/ets/"; fi

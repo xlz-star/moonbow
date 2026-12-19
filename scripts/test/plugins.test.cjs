@@ -1,0 +1,184 @@
+// node --test scripts/test：插件收集（依赖闭包、清单校验、版本范围、锁文件）和 Android 生成。
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const plugins = require("../lib/plugins.cjs");
+const android = require("../lib/plugins-android.cjs");
+
+// 一个应用：入口包 cmd/android 依赖 app，app 依赖框架装在 .mooncakes 里的 http/okhttp；
+// 测试专用的导入（kinds 只有 blackbox-test）指向另一个插件。
+function fixture() {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), "plugins app-"));
+  fs.writeFileSync(path.join(app, "moon.mod"), 'name = "local/app"\nversion = "0.1.0"\n');
+  const framework = path.join(app, ".mooncakes/xlz-star/moonbow");
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(framework, rel)), { recursive: true });
+    fs.writeFileSync(path.join(framework, rel), text);
+  };
+  put("moon.mod", 'name = "xlz-star/moonbow"\nversion = "0.8.0"\n');
+  put("http/okhttp/moonbow-plugin.json", JSON.stringify({
+    moonbow: ">=0.8.0 <0.9.0",
+    android: { permissions: ["android.permission.INTERNET"], maven: [{ coordinate: "com.squareup.okhttp3:okhttp:4.12.0" }] },
+  }));
+  put("testonly/moonbow-plugin.json", JSON.stringify({ moonbow: ">=0.8.0", android: { permissions: ["android.permission.CAMERA"] } }));
+  const tree = {
+    version: 3,
+    root: [0, 1],
+    nodes: [
+      { module: "local/app", rel: "cmd/android", source: { kind: "local", path: app } },
+      { module: "local/app", rel: "app", source: { kind: "local", path: app } },
+      { module: "xlz-star/moonbow", rel: "http/okhttp", source: { kind: "registry" } },
+      { module: "xlz-star/moonbow", rel: "testonly", source: { kind: "registry" } },
+    ],
+    edges: [
+      { from: 0, to: 1, kinds: ["source"] },
+      { from: 1, to: 2, kinds: ["source", "whitebox-test"] },
+      { from: 1, to: 3, kinds: ["blackbox-test"] },
+    ],
+  };
+  return { app, framework, tree, put };
+}
+
+test("插件收集：沿源码导入找到装在 .mooncakes 里的框架插件，测试专用的导入不算", () => {
+  const { app, framework, tree } = fixture();
+  const { result, changes } = plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false });
+  assert.deepEqual(result.plugins.map((p) => p.id), ["xlz-star/moonbow/http/okhttp"]);
+  assert.equal(result.plugins[0].dir, path.join(framework, "http/okhttp"));
+  assert.equal(changes.length, 1);
+  assert.match(changes[0], /新增插件 xlz-star\/moonbow\/http\/okhttp/);
+  // 全部包（mb plugins）时测试导入也算
+  const all = plugins.discover(tree, app, "local/app", "*");
+  assert.deepEqual(all.map((p) => p.id), ["xlz-star/moonbow/http/okhttp", "xlz-star/moonbow/testonly"]);
+});
+
+test("锁文件：锁定时拒绝版本、权限和移除差异，并保留原文件", () => {
+  const { app, framework, tree, put } = fixture();
+  plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false });
+  // 只改版本号和版本范围
+  put("moon.mod", 'name = "xlz-star/moonbow"\nversion = "0.8.1"\n');
+  put("http/okhttp/moonbow-plugin.json", JSON.stringify({
+    moonbow: ">=0.8.1 <0.9.0",
+    android: { permissions: ["android.permission.INTERNET"], maven: [{ coordinate: "com.squareup.okhttp3:okhttp:4.12.0" }] },
+  }));
+  assert.throws(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: true }), /0\.8\.0 → 0\.8\.1/);
+  // 新增权限
+  put("http/okhttp/moonbow-plugin.json", JSON.stringify({
+    moonbow: ">=0.8.0 <0.9.0",
+    android: { permissions: ["android.permission.INTERNET", "android.permission.CAMERA"], maven: [{ coordinate: "com.squareup.okhttp3:okhttp:4.12.0" }] },
+  }));
+  assert.throws(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: true }),
+    /Android 新增 permissions android\.permission\.CAMERA/);
+  // 开发构建更新锁文件后一致
+  plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false });
+  assert.doesNotThrow(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: true }));
+  const lock = path.join(app, "moonbow.plugins.lock");
+  const before = fs.readFileSync(lock, "utf8");
+  const without = { ...tree, edges: tree.edges.filter((e) => e.to !== 2) };
+  assert.throws(() => plugins.prepare("android", "cmd/android", app, { tree: without, framework, locked: true }), /移除插件/);
+  assert.equal(fs.readFileSync(lock, "utf8"), before);
+  plugins.prepare("android", "cmd/android", app, { tree: without, framework, locked: false });
+  assert.deepEqual(plugins.readLock(lock).plugins, {});
+});
+
+test("清单校验：版本范围、未知字段、Android 只收 Java、同一构件的两个版本", () => {
+  assert.equal(plugins.satisfies("0.8.3", ">=0.8.0 <0.9.0"), true);
+  assert.equal(plugins.satisfies("0.9.0", ">=0.8.0 <0.9.0"), false);
+  assert.equal(plugins.satisfies("0.8.0-rc1", ">=0.8.0"), true);
+  assert.throws(() => plugins.parseManifest({ android: {} }, "x"), /moonbow 字段必填/);
+  assert.throws(() => plugins.parseManifest({ moonbow: ">=0.8.0", android: { permisions: [] } }, "x"), /未知字段 permisions/);
+  assert.throws(() => plugins.parseManifest({ moonbow: ">=0.8.0", windows: { libs: ["a"] } }, "x"), /未知字段 libs/);
+  const { app, framework, tree, put } = fixture();
+  put("http/okhttp/android/Hello.kt", "class Hello");
+  put("http/okhttp/moonbow-plugin.json", JSON.stringify({ moonbow: ">=0.8.0", android: { sources: ["android"] } }));
+  assert.throws(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false }), /只支持 Java/);
+  const a = { id: "a", version: "1", manifest: { moonbow: ">=0.8.0", platforms: { android: { maven: [{ coordinate: "g:x:1" }] } } } };
+  const b = { id: "b", version: "1", manifest: { moonbow: ">=0.8.0", platforms: { android: { maven: [{ coordinate: "g:x:2" }] } } } };
+  assert.throws(() => plugins.checkConflicts([a, b], "0.8.0"), /g:x 有两个版本：1（a）和 2（b）/);
+});
+
+test("Android：注册类逐个 try/catch，Manifest 片段只收权限和组件并合并进基础 Manifest", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "android-"));
+  const fragment = path.join(dir, "AndroidManifest.xml");
+  fs.writeFileSync(fragment, `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- 注释 -->
+  <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
+  <application>
+    <activity android:name="dev.x.Consent" android:exported="false" />
+    <service android:name="dev.x.Tunnel"><intent-filter><action android:name="a" /></intent-filter></service>
+  </application>
+</manifest>`);
+  const list = [
+    { id: "a/b", plugin: "dev.a.A", files: [], sources: [] },
+    { id: "c/d", files: [], sources: [], permissions: ["android.permission.INTERNET"], manifest: fragment },
+  ];
+  const java = android.registrant(list);
+  assert.equal((java.match(/try \{/g) || []).length, 1);
+  assert.match(java, /registry\.add\("a\/b", new dev\.a\.A\(\)\);/);
+  const base = `<manifest xmlns:android="x" package="p">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="L">
+        <activity android:name="dev.gpui.GPUIActivity" />
+    </application>
+</manifest>`;
+  const merged = android.mergeManifest(base, list);
+  assert.equal((merged.match(/android\.permission\.INTERNET/g) || []).length, 1);
+  assert.match(merged, /BIND_VPN_SERVICE/);
+  assert.match(merged, /<service android:name="dev\.x\.Tunnel"><intent-filter>[\s\S]*<\/service>\s*<\/application>/);
+  fs.writeFileSync(fragment, '<manifest><uses-sdk android:minSdkVersion="35" /></manifest>');
+  assert.throws(() => android.libraryManifest(list), /不能有 <uses-sdk>/);
+});
+
+test("Android 权限片段和混淆规则改动不能绕过锁定", () => {
+  const { app, framework, tree, put } = fixture();
+  const folder = "http/okhttp/";
+  put(folder + "moonbow-plugin.json", JSON.stringify({ moonbow: ">=0.8.0", android: { manifest: "extra.xml", proguard: ["rules.pro"] } }));
+  put(folder + "extra.xml", "<manifest></manifest>");
+  put(folder + "rules.pro", "");
+  const prepare = locked => plugins.prepare("android", "cmd/android", app, { tree, framework, locked });
+  prepare(false);
+  put(folder + "extra.xml", '<manifest><uses-permission android:name="android.permission.CAMERA" /></manifest>');
+  assert.throws(() => prepare(true), /android.permission.CAMERA/);
+  prepare(false);
+  put(folder + "rules.pro", "-keep class dev.example.** { *; }");
+  assert.throws(() => prepare(true), /宿主源码有变化/);
+});
+
+test("鸿蒙只承认 requestPermissions 里的权限和实际转发的生命周期", t => {
+  const ohos = require("../lib/plugins-ohos.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ohos-plugin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = path.join(dir, "entry/src/main");
+  fs.mkdirSync(main, { recursive: true });
+  const mod = path.join(main, "module.json5");
+  const p = { plugins: [{ id: "a/b", plugin: "Example", permissions: ["ohos.permission.INTERNET"] }] };
+  fs.writeFileSync(mod, `{ module: { srcEntry: './Ability.ets', requestPermissions: [
+    // { name: 'ohos.permission.INTERNET' },
+    { name: 'other', reason: 'ohos.permission.INTERNET' } ] } }`);
+  fs.writeFileSync(path.join(main, "Ability.ets"), "// GPUIPlugins.attach(this.context)");
+  assert.match(ohos.check(p, dir).join("\n"), /INTERNET[\s\S]*Ability\.ets/);
+  fs.writeFileSync(mod, `{module: {srcEntry:'./Ability.ets',requestPermissions:[{name:'ohos.permission.INTERNET'},],}}`);
+  fs.copyFileSync(path.join(__dirname, "../../templates/ohos/entry/src/main/ets/entryability/EntryAbility.ets"), path.join(main, "Ability.ets"));
+  assert.deepEqual(ohos.check(p, dir), []);
+});
+
+test("iOS 拒绝重复的 Swift 文件名和缺少的权限说明，迁移只改唯一同步组", t => {
+  const ios = require("../lib/plugins-ios.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ios-plugin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "Engine.swift");
+  fs.writeFileSync(file, "class Engine {}");
+  const p = { plugins: [{ id: "a/b", files: [file], sources: [dir], info_plist: ["NSCameraUsageDescription"], hooks: ["open_url"] }] };
+  assert.throws(() => ios.hostFiles(p, dir), /Engine.swift/);
+  assert.match(ios.check(p, dir, {}).join("\n"), /NSCameraUsageDescription[\s\S]*openURLContexts/);
+  const proj = path.join(dir, "project.pbxproj");
+  const old = 'path = "$(GPUI_ROOT)/ios/swift";';
+  fs.writeFileSync(proj, old + old);
+  assert.throws(() => ios.migrate(proj), /同步组/);
+  assert.equal(fs.readFileSync(proj, "utf8"), old + old);
+  fs.writeFileSync(proj, old);
+  assert.equal(ios.migrate(proj), true);
+  assert.equal(ios.migrate(proj), false);
+});

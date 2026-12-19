@@ -6,14 +6,31 @@ set -eu
 . "$(cd "$(dirname "$0")" && pwd -P)/common.sh"
 action=${1:-apk}
 entry=${2:-cmd/android}
-case "$action" in run|apk|appbundle) ;; *) die "用法：$0 [run|apk|appbundle] [入口包]" ;; esac
+case "$action" in run|apk|appbundle|plugins) ;; *) die "用法：$0 [run|apk|appbundle] [入口包]" ;; esac
 check_entry "$entry"
 project=$app/android
 [ -f "$project/app/build.gradle.kts" ] || [ -f "$project/app/build.gradle" ] \
   || die "缺少 Android 工程 $project，请运行 mb create --platforms android ."
+node "$root/scripts/lib/plugins-android.cjs" check-project "$project" || exit 1
+. "$root/scripts/lib/plugins.sh"
+plugins_prepare android "$entry"
 abis=${MOONBOW_ANDROID_ABIS:-arm64-v8a}
 split=${MOONBOW_ANDROID_SPLIT_PER_ABI:-0}
 [ "$split" != 1 ] || [ "$action" = apk ] || die '--split-per-abi 只用于 apk'
+lib_name=$(basename "$entry")
+jni=$app/_build/android/$lib_name/jniLibs
+# 框架宿主和插件放进 Gradle 库模块 :moonbow，应用模块依赖它（见 docs/plugins.md）。
+module=$app/_build/android/moonbow
+node "$root/scripts/lib/plugins-android.cjs" gradle "$MOONBOW_PLUGINS" "$module" "$root"
+props=$project/moonbow.properties
+if [ "$action" = plugins ]; then
+  # 保留上次打包时的 ABI 和版本设置，只刷新生成目录。
+  if [ -f "$props" ]; then grep -vE '^moonbow\.(root|module|jniLibs)=' "$props" > "$props.tmp" || :
+  else echo '# 由 mb 生成，不要编辑或提交。' > "$props.tmp"; fi
+  printf 'moonbow.root=%s\nmoonbow.module=%s\nmoonbow.jniLibs=%s\n' "$root" "$module" "$jni" >> "$props.tmp"
+  mv -f "$props.tmp" "$props"
+  exit 0
+fi
 
 case "$(uname -s)" in
   Darwin) sdk_default=$HOME/Library/Android/sdk ;;
@@ -34,8 +51,6 @@ if [ -n "${JAVA_HOME:-}" ]; then PATH=$JAVA_HOME/bin:$PATH; fi
 command -v java >/dev/null || die '请安装 JDK 17 并设置 JAVA_HOME'
 
 # 每个 ABI 编译一份 libgpui.so，放进 Gradle 读取的 jniLibs 目录。
-lib_name=$(basename "$entry")
-jni=$app/_build/android/$lib_name/jniLibs
 old_ifs=$IFS
 IFS=,
 for abi in $abis; do
@@ -46,37 +61,16 @@ for abi in $abis; do
 done
 IFS=$old_ifs
 
-# 框架包声明的 Java 依赖（android-deps.txt 的 maven 行），libgpui.so 导出了对应符号才加入。
-deps=
-. "$root/scripts/lib/android-deps.sh"
-lists=$app/_build/android/deps-lists.txt
-android_deps_lists "$root" "$app" > "$lists"
-while IFS= read -r list; do
-  wanted=0
-  while read -r kind value _; do
-    case "$kind" in
-      symbol)
-        wanted=0
-        for so in "$jni"/*/libgpui.so; do
-          if LC_ALL=C grep -aq "$value" "$so"; then wanted=1; fi
-        done ;;
-      maven)
-        [ "$wanted" = 1 ] || continue
-        case ",$deps," in *",$value,"*) ;; *) deps=${deps:+$deps,}$value ;; esac ;;
-    esac
-  done < "$list"
-done < "$lists"
 
 # Properties 文件里反斜杠和冒号要转义。
 prop() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g')"; }
-props=$project/moonbow.properties
 {
   echo '# 由 mb 生成，不要编辑或提交。'
   prop moonbow.root "$root"
+  prop moonbow.module "$module"
   prop moonbow.jniLibs "$jni"
   prop moonbow.abis "$abis"
   prop moonbow.splitPerAbi "$([ "$split" = 1 ] && echo true || echo false)"
-  prop moonbow.dependencies "$deps"
   if [ -n "${MOONBOW_BUILD_NAME:-}" ]; then prop moonbow.buildName "$MOONBOW_BUILD_NAME"; fi
   if [ -n "${MOONBOW_BUILD_NUMBER:-}" ]; then prop moonbow.buildNumber "$MOONBOW_BUILD_NUMBER"; fi
 } > "$props.tmp"

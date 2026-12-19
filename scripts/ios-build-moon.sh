@@ -69,16 +69,25 @@ mkdir -p "$out/ws/gpui"
 out=$(cd "$out" && pwd -P)
 
 # 暂存目录里放框架副本和指向应用的链接，由 moon.work 组成工作区。框架的 build.js 会改写
-# internal/host/target.mbt，写在副本里就不影响桌面构建，每种 SDK 也各有独立的增量构建目录。
+# host/target.mbt，写在副本里就不影响桌面构建，每种 SDK 也各有独立的增量构建目录。
 # 先写平台标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
 echo ios > "$out/ws/gpui/.mobile-target"
 rsync -a --delete \
   --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/_build' --exclude='target/' \
-  --exclude='/.mooncakes' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' --exclude='.DS_Store' \
+  --exclude='/.mooncakes' --exclude='/host/target.mbt' --exclude='/.mobile-target' --exclude='.DS_Store' \
   --exclude='/scripts/ios-template' --exclude='/templates' \
   "$GPUI_ROOT/" "$out/ws/gpui/"
 [ "$(readlink "$out/ws/app" 2>/dev/null || true)" = "$app" ] || ln -sfn "$app" "$out/ws/app"
-printf 'members = [\n  "app",\n  "gpui",\n]\n' > "$out/ws/moon.work.tmp"
+# 插件：mb 收集的结果（MOONBOW_PLUGINS，写在 Moonbow.xcconfig 里）给出应用工作区里的其他本地
+# 模块和插件要链接的系统库。没有用 mb 构建过时两者都为空。
+members=
+plugin_flags=
+if [ -n "${MOONBOW_PLUGINS:-}" ] && [ -f "$MOONBOW_PLUGINS" ]; then
+  members=$(node "$GPUI_ROOT/scripts/lib/plugins.cjs" members "$MOONBOW_PLUGINS")
+  plugin_flags=$(node "$GPUI_ROOT/scripts/lib/plugins.cjs" ldflags "$MOONBOW_PLUGINS")
+fi
+printf 'members = [\n  "app",\n  "gpui",%s\n]\n' "${members:+
+  $members,}" > "$out/ws/moon.work.tmp"
 if [ -f "$out/ws/moon.work" ] && cmp -s "$out/ws/moon.work.tmp" "$out/ws/moon.work"; then
   rm -f "$out/ws/moon.work.tmp"
 else
@@ -97,7 +106,8 @@ set -- env -i PATH="$PATH" HOME="$HOME" \
   GPUI_IOS_CLANG="$(xcrun --sdk "$platform" --find clang)" \
   GPUI_IOS_LIBTOOL="$(xcrun --sdk "$platform" --find libtool)" \
   GPUI_IOS_TARGET="$target" GPUI_IOS_SDKROOT="$sdkroot" \
-  GPUI_IOS_RUNTIME_INC="$GPUI_ROOT/scripts/ios-runtime" GPUI_IOS_GENERATED="$out/_build"
+  GPUI_IOS_RUNTIME_INC="$GPUI_ROOT/scripts/ios-runtime" GPUI_IOS_GENERATED="$out/_build" \
+  GPUI_IOS_INCLUDE="$out/ws/gpui/include"
 for name in USER TMPDIR LANG DEVELOPER_DIR MOON_HOME http_proxy https_proxy all_proxy no_proxy \
   HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY \
   MOONBOW_BUILD_MODE MOONBOW_BUILD_NAME MOONBOW_BUILD_NUMBER MOONBOW_DEFINES_FILE; do
@@ -110,10 +120,14 @@ cd "$out/ws"
 module=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$app/moon.mod" | head -n 1)
 exe=$out/_build/native/$profile/build/$module/$package/$(basename "$package").exe
 { [ -f "$exe" ] && [ -f "$exe.flags" ]; } || die "moon 没有产出 $exe 和 $exe.flags"
+# 插件的系统库接在 moon 给出的链接参数后面，每个参数一行。
+cp -f "$exe.flags" "$out/gpui_moon.flags"
+# shellcheck disable=SC2086 # 清单里的库名和框架名不含空白
+for flag in $plugin_flags; do printf '%s\n' "$flag" >> "$out/gpui_moon.flags"; done
 
 mkdir -p "$BUILT_PRODUCTS_DIR"
 # 内容没变就不动文件，免得 Xcode 无谓地重新链接。
-for file in "$exe:libgpui_moon.a" "$exe.flags:gpui_moon.flags"; do
+for file in "$exe:libgpui_moon.a" "$out/gpui_moon.flags:gpui_moon.flags"; do
   dest=$BUILT_PRODUCTS_DIR/${file##*:}
   if [ ! -f "$dest" ] || ! cmp -s "${file%:*}" "$dest"; then
     cp -f "${file%:*}" "$dest.tmp"

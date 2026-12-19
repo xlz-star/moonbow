@@ -26,11 +26,14 @@ final class GPUIEngine {
     static let shared = GPUIEngine()
     let messenger = GPUIMessenger()
     fileprivate private(set) var started = false
+    /// 应用用到的插件（见 Plugins.swift）。第一次访问时注册，最迟在 `start()` 启动 MoonBit 之前。
+    private(set) lazy var plugins = attachPlugins()
     private init() {}
 
     func start() {
         guard !started else { return }
         started = true
+        _ = plugins
         gpui_ios_bind({ [messenger] kind, id, name, method, data in
             messenger.receive(kind, id, name, method, data)
         }, { [messenger] active in

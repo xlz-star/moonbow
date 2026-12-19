@@ -1,10 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "xlz-star/moonbow/internal/host"
+package "xlz-star/moonbow/host"
 
 // Values
 pub const ANDROID : Bool = false
 
 pub const IOS : Bool = false
+
+pub const LINUX : Bool = false
 
 pub const MACOS : Bool = true
 

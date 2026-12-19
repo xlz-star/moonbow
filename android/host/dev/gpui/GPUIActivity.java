@@ -6,6 +6,7 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -81,6 +82,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // 插件先注册通道，MoonBit 首帧就能调用它们。
+        GPUIPlugins.attach(this);
         int background = nativeStart(GPUIMessenger.shared());
         if (nativeCupertinoScroll()) cupertino = new CupertinoScroll();
         GPUIMessenger.shared().started();
@@ -212,11 +215,13 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        GPUIPlugins.resumed(this);
         updateActive();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        GPUIPlugins.paused(this);
         deactivate();
         super.onPause();
     }
@@ -229,7 +234,25 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     @Override protected void onDestroy() {
         disconnect();
         if (errorDialog != null) errorDialog.dismiss();
+        GPUIPlugins.detach(this, isChangingConfigurations());
         super.onDestroy();
+    }
+
+    /** 子类覆写时保留对 super 的调用，插件才能收到新的 Intent。 */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        GPUIPlugins.newIntent(this, intent);
+    }
+
+    // 插件发起的请求（宿主分配的 requestCode）交给插件，其余交给子类。
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (!GPUIPlugins.activityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (!GPUIPlugins.permissionsResult(requestCode, permissions, grantResults)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
     }
 
     @Override public void onTrimMemory(int level) {

@@ -22,8 +22,8 @@ extern "C" fn native_start(
   verb : Bytes,
   headers : Bytes,
   body : Bytes,
-  timeout_ms : Int,
-  max_bytes : Int,
+  timeout_ms : Int32,
+  max_bytes : Int32,
   follow_redirects : Bool,
 ) -> RawRequest = "moonbow_rcp_start"
 
@@ -45,7 +45,7 @@ priv struct Transport {
 }
 
 ///|
-impl @http.Transport for Transport with start(self, outgoing, sink) {
+impl @http.Transport for Transport with fn start(self, outgoing, sink) {
   let request = native_start(
     self.session,
     @http.c_string(outgoing.url),
@@ -61,7 +61,7 @@ impl @http.Transport for Transport with start(self, outgoing, sink) {
 }
 
 ///|
-impl @http.Transport for Transport with close(self) {
+impl @http.Transport for Transport with fn close(self) {
   session_close(self.session)
 }
 
@@ -77,7 +77,7 @@ pub fn app_info() -> @http.AppInfo {
 pub fn client(app : @ui.App) -> @http.Client {
   @http.Client::new(
     app,
-    Transport::{ app, session: session_new() },
+    Transport::{ app, session: session_new(), },
     user_agent=app_info().user_agent(),
   )
 }

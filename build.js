@@ -55,7 +55,7 @@ if (!mobile && !mac && !win && process.platform !== "linux") {
   throw new Error(`不支持的桌面平台 ${process.platform}`);
 }
 
-// 本地检查由 dev_build 生成。依赖包要在扫描时就带上这些文件（见 internal/host 和 appinfo
+// 本地检查由 dev_build 生成。依赖包要在扫描时就带上这些文件（见 host 和 appinfo
 // 的 .moonignore），这里在编译前把发布机的平台换成构建机的平台，把 mb 传入的版本、
 // 构建模式和常量写进 appinfo。
 function writeIfChanged(file, source) {
@@ -63,9 +63,19 @@ function writeIfChanged(file, source) {
     fs.writeFileSync(file, source);
   }
 }
+// 插件和应用按这些常量选择各平台的实现（见 docs/plugins.md）。
+const linux = !mobile && !mac && !win;
+const constant = (name, value, doc) => `///|\n/// ${doc}\npub const ${name} : Bool = ${value}\n`;
 writeIfChanged(
-  path.join(__dirname, "internal/host/target.mbt"),
-  `///|\npub const MACOS : Bool = ${mac}\n\n///|\npub const WINDOWS : Bool = ${win}\n\n///|\npub const IOS : Bool = ${ios}\n\n///|\npub const ANDROID : Bool = ${android}\n\n///|\npub const OHOS : Bool = ${ohos}\n`,
+  path.join(__dirname, "host/target.mbt"),
+  [
+    constant("MACOS", mac, "macOS 桌面。"),
+    constant("WINDOWS", win, "Windows 桌面。"),
+    constant("LINUX", linux, "Linux 桌面。"),
+    constant("IOS", ios, "iOS 和 iPadOS（含模拟器）。"),
+    constant("ANDROID", android, "Android。"),
+    constant("OHOS", ohos, "HarmonyOS NEXT。"),
+  ].join("\n"),
 );
 writeIfChanged(
   path.join(__dirname, "appinfo/generated.mbt"),
@@ -86,12 +96,10 @@ const vars = {
 };
 // http/cupertino 在 Apple 平台用 NSURLSession，按 ARC 编译。
 vars.HTTP_APPLE_FLAGS = mac || ios ? "-ObjC -fobjc-arc" : vars.NATIVE_FLAGS;
-vars.HTTP_RCP_FLAGS = vars.NATIVE_FLAGS;
 vars.GPU_FLAGS = vars.OBJC_FLAGS;
 vars.PLATFORM_FLAGS = mac ? vars.OBJC_FLAGS : vars.NATIVE_FLAGS;
 if (ios || mac) {
   link("internal/native_gpu", "-framework Metal -framework QuartzCore -framework Foundation" + (ios ? " -framework UIKit" : " -framework AppKit"));
-  link("http/cupertino", "-framework Foundation");
 }
 if (ios) {
   link("ios", "-Wl,-dead_strip -framework UIKit -framework QuartzCore -framework Foundation");
@@ -104,10 +112,6 @@ if (ios) {
   link("ohos", "-lace_napi.z -lnative_window");
   link("internal/native_gpu", "-lEGL -lGLESv3 -lhilog_ndk.z");
   link("text", "-lnative_drawing");
-  // http/rcp 用 HMS 的 Remote Communication Kit，头文件和库不在 OpenHarmony 的 sysroot 里
-  const hms = `${process.env.DEVECO_SDK_HOME}/default/hms/native/sysroot/usr`;
-  vars.HTTP_RCP_FLAGS = `-I"${hms}/include"`;
-  link("http/rcp", `-L"${hms}/lib/${process.env.GPUI_OHOS_TRIPLE}" -lrcp_c -lbundle_ndk.z -ldeviceinfo_ndk.z`);
 } else if (mac) {
   link("vendor/window/macos", "-Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreGraphics -framework CoreVideo -framework ApplicationServices");
 } else if (win) {
@@ -118,12 +122,9 @@ if (ios) {
   if (root) vars.PLATFORM_FLAGS += ` /I"${root}/include"`;
   const sdl = root ? `"${root}/lib/${arch}/SDL3.lib"` : "SDL3.lib";
   link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib`);
-  link("http/winhttp", "winhttp.lib");
 } else {
   link("platform", "-lSDL3 -ldl");
   link("text", "-lfontconfig");
   link("background", "-pthread");
-  // libcurl 在运行时加载，没有安装时请求返回不可用
-  link("http/curl", "-ldl -pthread");
 }
 console.log(JSON.stringify({ vars, link_configs }));

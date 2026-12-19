@@ -39,7 +39,7 @@
 		AA0000000000000000000008 /* GPUI Swift */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			name = "GPUI Swift";
-			path = "$(GPUI_ROOT)/ios/swift";
+			path = "$(MOONBOW_IOS_HOST)";
 			sourceTree = "<absolute>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */

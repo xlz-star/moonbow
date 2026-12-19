@@ -1,5 +1,5 @@
 ///|
-extern "C" fn sleep_ms(ms : Int) -> Unit = "moonbow_example_sleep_ms"
+extern "C" fn sleep_ms(ms : Int32) -> Unit = "moonbow_example_sleep_ms"
 
 ///|
 /// 桌面上运行 `@http` 自检，不开窗口。
@@ -17,7 +17,9 @@ fn main {
     () => @http_system.client(app),
     base,
     platform,
-    o => println("\{if o.ok { "PASS" } else { "FAIL" }} \{o.name}：\{o.detail}"),
+    o => {
+      println("\{if o.ok { "PASS" } else { "FAIL" }} \{o.name}：\{o.detail}")
+    },
     outcomes => finished.val = Some(outcomes),
   )
   // 没有窗口的事件循环：交付结果、触发定时器

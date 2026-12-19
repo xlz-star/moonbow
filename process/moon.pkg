@@ -1,6 +1,6 @@
 import {
   "xlz-star/moonbow/background",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }

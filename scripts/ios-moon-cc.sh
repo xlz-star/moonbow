@@ -11,7 +11,7 @@
 #
 # 环境变量：GPUI_IOS_CLANG  GPUI_IOS_LIBTOOL  GPUI_IOS_TARGET  GPUI_IOS_SDKROOT
 #   GPUI_IOS_RUNTIME_INC（scripts/ios-runtime）  GPUI_IOS_GENERATED（moon 的 target 目录，规范化路径）
-#   GPUI_IOS_ENTRY（默认 gpui_moon_main）
+#   GPUI_IOS_ENTRY（默认 gpui_moon_main）  GPUI_IOS_INCLUDE（框架的公开头文件目录 include）
 set -eu
 
 cc() {
@@ -28,6 +28,8 @@ for arg in "$@"; do
 done
 
 if [ "$compile" = 1 ]; then
+  # 插件的 C 代码用 #include <moonbow/jni.h> 这类写法引用框架的公开头文件。
+  if [ -n "${GPUI_IOS_INCLUDE:-}" ]; then set -- "-I$GPUI_IOS_INCLUDE" "$@"; fi
   for arg in "$@"; do
     case "$arg" in
       */lib/runtime/*.c)

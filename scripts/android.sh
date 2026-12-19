@@ -44,6 +44,9 @@ out=$app/_build/android
 work=$out/$abi
 version=$(basename "$ndk")
 lib=$out/$name/jniLibs/$abi/libgpui.so
+# 插件：上层脚本（mb build apk）已经收集过时沿用；系统库由编译器包装在链接时追加。
+. "$root/scripts/lib/plugins.sh"
+plugins_prepare android "$package"
 . "$root/scripts/mobile-lib.sh"
 [ "$action" != lib ] || exit 0
 
@@ -64,36 +67,11 @@ fi
 stage=$(mktemp -d "$work/apk.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-# 框架包的 Java 依赖（例如 http/okhttp 用的 OkHttp），见各包的 android-deps.txt：
-# libgpui.so 导出了声明的符号时才下载、校验 sha256 并编进 dex。lib 模式不走这里，
-# 由应用的 Gradle 工程自己声明依赖。
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-symbols=$stage/symbols
-"$bin/llvm-nm" -D --defined-only "$lib" | awk '{print $NF}' > "$symbols"
-deps=$out/deps
-jars=$stage/jars
-: > "$jars"
-. "$root/scripts/lib/android-deps.sh"
-android_deps_lists "$root" "$app" > "$stage/deps"
-while IFS= read -r list; do
-  wanted=0
-  while read -r kind value digest; do
-    case "$kind" in
-      symbol) if grep -qx "$value" "$symbols"; then wanted=1; else wanted=0; fi ;;
-      jar)
-        [ "$wanted" = 1 ] || continue
-        file=$deps/$digest.jar
-        if [ ! -f "$file" ] || [ "$(sha256 "$file")" != "$digest" ]; then
-          mkdir -p "$deps"
-          curl -fsSL --retry 2 -o "$file.tmp" "$value" || die "下载失败：$value"
-          [ "$(sha256 "$file.tmp")" = "$digest" ] || { rm -f "$file.tmp"; die "sha256 不符：$value"; }
-          mv "$file.tmp" "$file"
-        fi
-        grep -qx "$file" "$jars" || echo "$file" >> "$jars"
-        ;;
-    esac
-  done < "$list"
-done < "$stage/deps"
+# 插件：jar 按 sha256 下载并缓存，生成注册类，权限和组件合并进 Manifest 的副本。lib 模式
+# 不走这里，由 Gradle 工程的 :moonbow 模块处理（见 docs/plugins.md）。
+node "$root/scripts/lib/plugins-android.cjs" standalone "$MOONBOW_PLUGINS" "$stage" "$manifest" "$out/deps" "$bundle"
+manifest=$stage/AndroidManifest.xml
+jars=$stage/jars.txt
 
 cd "$stage"
 mkdir -p classes "lib/$abi" resources
@@ -108,15 +86,19 @@ while IFS= read -r jar; do
 done < "$jars"
 dex_inputs="$*"
 set -- "$host_src"/dev/gpui/*.java
+while IFS= read -r src; do set -- "$@" "$src"; done < plugin-sources.txt
 if [ -d "$main_src/java" ]; then
-  find "$main_src/java" -name '*.java' -type f -print > sources
-  while IFS= read -r src; do set -- "$@" "$src"; done < sources
+  find "$main_src/java" -name '*.java' -type f -print > app-sources.txt
+  while IFS= read -r src; do set -- "$@" "$src"; done < app-sources.txt
 fi
 javac -encoding UTF-8 --release 17 -classpath "$classpath" -d classes "$@"
 jar --create --file classes.jar -C classes .
 # shellcheck disable=SC2086 # 路径由本脚本生成，不含空格
 "$tools/d8" --release --lib "$sdkjar" --min-api 29 --output . classes.jar $dex_inputs
+# 应用的 Manifest 来自 Gradle 模板，SDK 版本写在 build.gradle.kts 里，这里给出同样的默认值
+# （Manifest 里写了时以 Manifest 为准）。
 "$tools/aapt2" link -I "$sdkjar" --manifest "$manifest" \
+  --min-sdk-version 29 --target-sdk-version 36 \
   --rename-manifest-package "$bundle" -o unsigned.apk
 zip -q -0 unsigned.apk classes*.dex "lib/$abi/libgpui.so"
 if [ -n "$(ls resources)" ]; then (cd resources && zip -q -r ../unsigned.apk .); fi

@@ -32,6 +32,9 @@ if [ "$sdk" = iphoneos ] && [ -n "$identity$profile" ]; then
   [ -f "$profile" ] || die "找不到描述文件 $profile"
 fi
 
+. "$root/scripts/lib/plugins.sh"
+plugins_prepare ios "$package"
+node -e 'if (require(process.argv[1]).plugins.some(p => p.files.length || p.entitlements || p.info_plist || p.hooks)) process.exit(1)' "$MOONBOW_PLUGINS" || die '此插件需要 Xcode 宿主，请使用 mb build ios'
 SDKROOT=$(xcrun --sdk "$sdk" --show-sdk-path)
 GPUI_CLANG=$(xcrun --sdk "$sdk" --find clang)
 MOON_AR=$(xcrun --sdk "$sdk" --find ar)
@@ -44,19 +47,25 @@ cat > "$out/bin/$MOON_CC" <<'EOF'
 #!/bin/sh
 for arg in "$@"; do
   case "$arg" in
+    -c) compile=1 ;;
     */lib/runtime/*.c) set -- "-I$GPUI_IOS_RUNTIME_INC" "$@"; break ;;
   esac
 done
+if [ "${compile:-0}" = 1 ]; then
+  set -- -I"$GPUI_IOS_RUNTIME_INC/../../include" "$@"
+else
+  set -- "$@" ${MOONBOW_PLUGIN_LDFLAGS:-}
+fi
 exec "$GPUI_CLANG" -target "$GPUI_IOS_TARGET" -isysroot "$SDKROOT" "$@"
 EOF
 chmod +x "$out/bin/$MOON_CC"
 
 # 只复制框架，避免把应用里的 .mooncakes 或构建目录递归带入工作区。
-# build.js 在每个 SDK 的副本中改写 internal/host/target.mbt，不改动已安装的依赖。
+# build.js 在每个 SDK 的副本中改写 host/target.mbt，不改动已安装的依赖。
 # 先写平台标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
 echo ios > "$out/ws/gpui/.mobile-target"
 rsync -a --delete --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='_build/' --exclude='target/' \
-  --exclude='.mooncakes/' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' "$root/" "$out/ws/gpui/"
+  --exclude='.mooncakes/' --exclude='/host/target.mbt' --exclude='/.mobile-target' "$root/" "$out/ws/gpui/"
 if [ "$app" = "$root" ]; then
   work=$out/ws/gpui
   entry=$package
@@ -66,7 +75,7 @@ else
   module=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$app/moon.mod" | head -1)
   [ -n "$module" ] || die "无法读取 $app/moon.mod 的模块名"
   [ "$(readlink "$work/app" || true)" = "$app" ] || ln -sfn "$app" "$work/app"
-  printf 'members = ["app", "gpui"]\n' > "$work/moon.work"
+  printf 'members = ["app", "gpui"%s]\n' "${MOONBOW_PLUGIN_MEMBERS:+, $MOONBOW_PLUGIN_MEMBERS}" > "$work/moon.work"
   entry=app/$package
   artifact=$module/$package
 fi

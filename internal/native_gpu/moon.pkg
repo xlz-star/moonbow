@@ -1,6 +1,6 @@
 import {
   "xlz-star/moonbow/internal/gpu_encode" @encode,
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
   "moonbitlang/core/hashmap",
 }

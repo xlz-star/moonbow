@@ -1,6 +1,6 @@
 import {
   "xlz-star/moonbow/icons",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/markdown",
   "xlz-star/moonbow/process",
   "xlz-star/moonbow/scene",

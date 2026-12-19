@@ -5,7 +5,7 @@
   # 先写标记再复制框架，编辑器的语言服务在工作区里运行 moon 时也能得到正确的平台。
   echo "$mobile_target" > "$work/ws/gpui/.mobile-target"
   rsync -a --delete --exclude='/.git' --exclude='/cli' --exclude='/dist' --exclude='/templates' --exclude='_build/' --exclude='target/' \
-    --exclude='.mooncakes/' --exclude='/internal/host/target.mbt' --exclude='/.mobile-target' "$root/" "$work/ws/gpui/"
+    --exclude='.mooncakes/' --exclude='/host/target.mbt' --exclude='/.mobile-target' "$root/" "$work/ws/gpui/"
   # Mooncakes 解压后脚本可能没有可执行位，只修改工作区内的副本。
   export MOON_CC=mobile-moon-cc.sh MOON_AR="$bin/llvm-ar"
   chmod +x "$work/ws/gpui/scripts/$MOON_CC"
@@ -18,7 +18,8 @@
     artifact=$package
   else
     [ "$(readlink app || true)" = "$app" ] || ln -sfn "$app" app
-    printf 'members = ["app", "gpui"]\n' > moon.work
+    # 应用工作区里的其他本地模块（本地开发的插件等）一起加进来，见 scripts/lib/plugins.sh。
+    printf 'members = ["app", "gpui"%s]\n' "${MOONBOW_PLUGIN_MEMBERS:+, $MOONBOW_PLUGIN_MEMBERS}" > moon.work
     module=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$app/moon.mod" | head -1)
     target=app/$package
     artifact=$module/$package

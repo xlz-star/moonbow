@@ -34,8 +34,9 @@ function unit(source, name) {
     throw Error('当前 moonc 的 C 输出格式不支持 Render 热替换')
   }
   const data = source.slice(0, first.index)
-  const prefix = modulePrefix(name)
-  const application = new RegExp('^_M0[IFM]P\\d+' + prefix)
+  const prefixes = name.split(',').map(modulePrefix)
+  const prefix = prefixes[0]
+  const application = new RegExp('^_M0[IFM]P\\d+(?:' + prefixes.join('|') + ')')
   const functions = []
   const slots = new Map()
   let match = first
@@ -202,8 +203,12 @@ function record(dir, name, argv) {
     if (argv[i] === '-rsp-file') args.push(...read(argv[++i]).split(/\r?\n/).filter(s => s && !s.startsWith('#')))
     else args.push(argv[i])
   }
-  const build = args[0] === 'build-package' && args.includes('-pkg') && get(args, '-pkg').startsWith(name + '/')
-  const link = args[0] === 'link-core' && args.includes('-main') && get(args, '-main').startsWith(name + '/') && get(args, '-target') === 'native'
+  const [app, ...members] = name.split(',')
+  const build = args[0] === 'build-package' && args.includes('-pkg') && [app, ...members].some(module => {
+    const pkg = get(args, '-pkg')
+    return pkg === module || pkg.startsWith(module + '/')
+  })
+  const link = args[0] === 'link-core' && args.includes('-main') && get(args, '-main').startsWith(app + '/') && get(args, '-target') === 'native'
   const debug = (build || link) && !args.includes('-O0')
   if (debug) args.push('-O0')
   const result = spawnSync('moonc', debug ? [...argv, '-O0'] : argv, { stdio: 'inherit' })
@@ -232,7 +237,7 @@ function setup(dir, name, env) {
     fs.writeFileSync(file, `#!/bin/sh
 case "$1" in
   link-core|-rsp-file) ;;
-  build-package) case " $* " in *${quote(' -pkg ' + name + '/')}*) ;; *) exec moonc "$@" ;; esac ;;
+  build-package) case " $* " in ${name.split(',').map(m => `*${quote(' -pkg ' + m + '/')}*|*${quote(' -pkg ' + m + ' ')}*`).join('|')}) ;; *) exec moonc "$@" ;; esac ;;
   *) exec moonc "$@" ;;
 esac
 exec ${[process.execPath, __filename, dir, name].map(quote).join(' ')} "$@"
@@ -268,8 +273,7 @@ async function compileRender(plan, dir, name, files, execute) {
     await execute('moonc', ['-rsp-file', rsp], cwd)
   }
   // Never overwrite Moon's .core/.mi files with an uncommitted candidate.
-  for (const folder of files) {
-    const pkg = name + '/' + folder
+  for (const pkg of files) {
     const key = hash(pkg)
     const record = path.join(dir, key + '.json')
     if (!fs.existsSync(record)) return { reason: `缺少 ${pkg} 的编译参数` }

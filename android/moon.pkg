@@ -1,6 +1,7 @@
 import {
   "xlz-star/moonbow/channel",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
+  "xlz-star/moonbow/internal/jni",
   "xlz-star/moonbow/internal/mobile",
   "xlz-star/moonbow/ios/buffer",
   "xlz-star/moonbow/scene",

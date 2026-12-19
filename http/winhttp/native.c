@@ -9,6 +9,7 @@
 #include <process.h>
 #include <stdio.h>
 #include <winhttp.h>
+#pragma comment(lib, "winhttp.lib")
 
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4

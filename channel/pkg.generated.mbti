@@ -6,9 +6,21 @@ import {
 }
 
 // Values
+pub fn clear_mocks() -> Unit
+
+pub fn mock_binary(String, (Bytes) -> Result[Bytes, ChannelError]) -> Unit
+
+pub fn mock_message(String, (Value) -> Result[Value, ChannelError]) -> Unit
+
+pub fn mock_method(String, (String, Value) -> Result[Value, ChannelError]) -> Unit
+
+pub fn mock_stream(String, (Value, (Result[Value, ChannelError]) -> Unit, () -> Unit) -> () -> Unit) -> Unit
+
 pub fn send_binary(String, Bytes, (Result[Bytes, ChannelError]) -> Unit) -> ChannelTask
 
 pub fn set_binary_handler(String, ((Bytes) -> Result[Bytes, ChannelError])?) -> Unit
+
+pub fn unmock(String) -> Unit
 
 // Errors
 

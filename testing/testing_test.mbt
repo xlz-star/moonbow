@@ -505,3 +505,78 @@ test "假平台：剪贴板、通知、文件选择都有记录" {
     assert_true(picked.val is Selected(["/tmp/a.txt"]))
   })
 }
+
+///|
+test "通道替身：结果在下一轮事件里交付，取消订阅会通知替身，测试结束后自动移除" {
+  let reply : Ref[String] = Ref("")
+  let events : Array[String] = []
+  let stopped = Ref(false)
+  @testing.run(t => {
+    @channel.mock_method("demo/echo", (action, value) => {
+      match value {
+        @channel.String(text) => Ok(@channel.String("\{action} \{text}"))
+        _ => Err({ code: "invalid_message", message: "", })
+      }
+    })
+    @channel.mock_stream("demo/ticks", (_, emit, _) => {
+      emit(Ok(@channel.Int(1L)))
+      emit(Ok(@channel.Int(2L)))
+      () => stopped.val = true
+    })
+    @channel.MethodChannel("demo/echo").invoke("say", arguments=String("hi"), result => {
+      reply.val = match result {
+        Ok(@channel.String(text)) => text
+        _ => "?"
+      }
+    })
+    |> ignore
+    let ticks = @channel.EventChannel("demo/ticks").listen(event => {
+      if event is Ok(@channel.Int(n)) {
+        events.push(n.to_string())
+      }
+    })
+    assert_eq(reply.val, "")
+    t.pump()
+    assert_eq(reply.val, "say hi")
+    assert_eq(events, ["1", "2"])
+    ticks.cancel()
+    assert_true(stopped.val)
+  })
+  // 测试结束后替身已移除，桌面上没有原生宿主。
+  @channel.MethodChannel("demo/echo").invoke("say", result => {
+    reply.val = match result {
+      Err(error) => error.code
+      _ => "?"
+    }
+  })
+  |> ignore
+  assert_eq(reply.val, "unavailable")
+}
+
+///|
+test "测试体中途退出会取消未交付的通道请求并停止事件源" {
+  let stopped = Ref(0)
+  let tasks : Array[@channel.ChannelTask] = []
+  let error = raised(() => {
+    @testing.run(t => {
+      @channel.mock_stream("demo/source", (_, _, _) => () => stopped.val += 1)
+      @channel.mock_message("demo/message", value => Ok(value))
+      tasks.push(@channel.EventChannel("demo/source").listen(_ => ()))
+      tasks.push(@channel.MessageChannel("demo/message").send(Null, _ => ()))
+      t.expect_one(@testing.by_id("missing"))
+    })
+  })
+  assert_true(error is Some(_))
+  assert_eq(stopped.val, 1)
+  assert_true(
+    tasks is [stream, message] && !stream.is_pending() && !message.is_pending(),
+  )
+  let code = Ref("")
+  @channel.MessageChannel("demo/message").send(Null, result => {
+    if result is Err(e) {
+      code.val = e.code
+    }
+  })
+  |> ignore
+  assert_eq(code.val, "unavailable")
+}

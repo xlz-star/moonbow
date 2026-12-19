@@ -190,8 +190,8 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
       framework="/apps/anyveil/.mooncakes/xlz-star/moonbow",
       spec~,
       options~,
-      defines_file="/apps/anyveil/_build/moonbow/defines.json",
-      artifacts="/apps/anyveil/_build/moonbow/artifacts.txt",
+      defines_file="/apps/anyveil/_build/moonbow/\{platform}/profile/defines.json",
+      artifacts="/apps/anyveil/_build/moonbow/\{platform}/profile/artifacts.txt",
     )
   }
   let ios = common(
@@ -207,11 +207,11 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
   assert_eq(ios["MOONBOW_BUILD_NUMBER"], "32321")
   assert_eq(
     ios["MOONBOW_DEFINES_FILE"],
-    "/apps/anyveil/_build/moonbow/defines.json",
+    "/apps/anyveil/_build/moonbow/ios/profile/defines.json",
   )
   assert_eq(
     ios["MOONBOW_ARTIFACTS"],
-    "/apps/anyveil/_build/moonbow/artifacts.txt",
+    "/apps/anyveil/_build/moonbow/ios/profile/artifacts.txt",
   )
   assert_eq(ios["MOONBOW_ROOT"], ios["GPUI_ROOT"])
   assert_eq(ios["MOONBOW_APP_ROOT"], ios["GPUI_APP_ROOT"])

@@ -6,11 +6,11 @@ import {
 }
 
 import {
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
 } for "wbtest"
 
 import {
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
 } for "test"
 
 supported_targets = "native"

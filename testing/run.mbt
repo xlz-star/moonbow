@@ -1,6 +1,16 @@
 // 跑测试：多个种子、多个变体，测试结束时检查遗留的工作。
 
 ///|
+fn[T] Tester::execute(self : Tester, body : (Tester) -> T raise) -> T raise {
+  let result = {
+    errdefer self.dispose()
+    body(self)
+  }
+  self.finish()
+  result
+}
+
+///|
 /// 用 `iterations` 个种子各跑一次 `body`（种子影响后台任务的完成顺序，用来暴露
 /// 竞态）。每一轮结束时调用 `Tester::finish` 检查遗留的工作。失败时报出种子；
 /// 设置环境变量 `SEED` 时只跑那一个种子。其余参数同 `Tester::new`。
@@ -37,10 +47,7 @@ pub fn run(
       direction~,
       setup?,
     )
-    try {
-      body(tester)
-      tester.finish()
-    } catch {
+    tester.execute(body) catch {
       error =>
         if seeds.length() > 1 || seed != 0UL {
           raise SeedFailed(seed~, message=error.to_string())
@@ -109,8 +116,7 @@ pub fn[T] variants(
           setup?,
         )
         try {
-          let value = body(tester)
-          tester.finish()
+          let value = tester.execute(body)
           results.push((variant, value))
         } catch {
           error =>

@@ -86,6 +86,8 @@ mv "$config.tmp" "$config"
 cat > "$stage/ios/Config/Local.xcconfig" <<EOF
 // 本机配置，不要提交，覆盖 App.xcconfig 里的同名设置。
 GPUI_ROOT = $root
+// 不经过 mb 构建：直接编译框架的 Swift 宿主，不接入插件。
+MOONBOW_IOS_HOST = $root/ios/swift
 // DEVELOPMENT_TEAM = XXXXXXXXXX
 EOF
 cat > "$stage/moon.mod" <<EOF

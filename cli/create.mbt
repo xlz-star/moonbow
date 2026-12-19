@@ -247,7 +247,7 @@ let starter_config : String =
   #|
 
 ///|
-const FRAMEWORK_VERSION : String = "0.7.1"
+const FRAMEWORK_VERSION : String = "0.8.0"
 
 ///|
 fn starter_manifest(name : StringView) -> String {

@@ -5,7 +5,7 @@ import {
   "xlz-star/moonbow/http/okhttp",
   "xlz-star/moonbow/http/rcp",
   "xlz-star/moonbow/http/winhttp",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/ui",
 }
 

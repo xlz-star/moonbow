@@ -1,6 +1,6 @@
 ///|
 /// 当前运行的操作系统。字体文件在哪里、默认字体是什么、拿什么当回退字体都因
-/// 系统而异；平台常量由 `build.js` 生成（见 `internal/host`）。
+/// 系统而异；平台常量由 `build.js` 生成（见 `host`）。
 priv enum HostOs {
   Apple
   Ios

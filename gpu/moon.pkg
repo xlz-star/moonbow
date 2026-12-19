@@ -1,6 +1,6 @@
 import {
   "xlz-star/moonbow/internal/gpu_encode" @encode,
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/native_gpu",
   "xlz-star/moonbow/scene",
   "Milky2018/wgpu_mbt" @wgpu,

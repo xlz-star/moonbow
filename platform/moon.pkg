@@ -2,7 +2,7 @@ import {
   "justjavac/dialog",
   "moonbitlang/x/path",
   "xlz-star/moonbow/gpu",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/vendor/window/core",

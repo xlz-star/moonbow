@@ -1,7 +1,7 @@
 import {
   "xlz-star/moonbow/background",
   "xlz-star/moonbow/http",
-  "xlz-star/moonbow/internal/host",
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/jni",
   "xlz-star/moonbow/ui",
 }
