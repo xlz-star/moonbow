@@ -180,14 +180,14 @@ fn Host::release_renderer(self : Host) -> Unit {
 }
 
 ///|
-// 平台识别触摸手势，窗口按鼠标按钮和滚轮分发。
+// 平台识别触摸手势。返回值用于系统返回兜底、面板与列表的手势仲裁。
 pub fn event(
   kind : Int32,
   x : Float,
   y : Float,
   dx : Float,
   dy : Float,
-) -> Unit {
+) -> Bool {
   let host = running.val.unwrap()
   let window = host.window
   match kind {
@@ -206,7 +206,45 @@ pub fn event(
     }
     // 后台收到内存警告时先释放 GPU 资源，回到前台由 draw 重建，保留输入和应用状态。
     7 => host.release_renderer()
+    14..<=27 => return dispatch_gesture(window, kind, x, y, dx, dy)
     _ => dispatch_touch(window, kind, { x, y, }, dx, dy)
+  }
+  false
+}
+
+///|
+fn dispatch_gesture(
+  window : @ui.Window,
+  kind : Int32,
+  x : Float,
+  y : Float,
+  dx : Float,
+  dy : Float,
+) -> Bool {
+  match kind {
+    14 => {
+      let right = x == 1
+      if @host.IOS &&
+        right == @ui.LayoutDirection::global(window.app()).start_is_left() {
+        return false
+      }
+      window.dispatch_back(Started(right~, progress=dx))
+    }
+    15 => window.dispatch_back(Progress(dx))
+    16 => window.dispatch_back(Cancelled)
+    17 => window.dispatch_back(Invoked)
+    18 =>
+      dy.abs() > dx.abs() && window.dispatch_vertical_pan(Begin({ x, y, }, dy))
+    19 => window.dispatch_vertical_pan(Move(y))
+    20 => window.dispatch_vertical_pan(End(y, dy))
+    21 => window.dispatch_vertical_pan(Cancel)
+    22 => window.handles_back()
+    23 => window.dispatch_back(Released(dx, dy))
+    24 => window.dispatch_touch(Down({ x, y, }))
+    25 => window.dispatch_touch(Move({ x, y, }))
+    26 => window.dispatch_touch(Up({ x, y, }))
+    27 => window.dispatch_touch(Cancel)
+    _ => false
   }
 }
 
@@ -219,10 +257,7 @@ pub fn android_event(
   dx : Float,
   dy : Float,
 ) -> Bool {
-  guard kind >= 9 && kind <= 13 else {
-    event(kind, x, y, dx, dy)
-    return false
-  }
+  guard kind >= 9 && kind <= 13 else { return event(kind, x, y, dx, dy) }
   let window = running.val.unwrap().window
   window.dispatch_touch_scroll(
     {

@@ -359,6 +359,67 @@ test "on_key_down：从焦点元素向外冒泡，停止传递后外层收不到
 }
 
 ///|
+test "Escape 先交给绑定和焦点监听，只有未消费的单次按键走顶层返回" {
+  let app = @ui.App::new()
+  let w = @ui.Window::new(app)
+  let focus = app.focus_handle()
+  let cancel = @ui.action("search::cancel")
+  app.bind_keys([@ui.KeyBinding::new("escape", cancel)])
+  let log = []
+  let mode = Ref(0)
+  frame(
+    w,
+    @ui.div()
+    .track_focus(focus)
+    .on_action(cancel, (w, _) => {
+      if mode.val == 0 {
+        log.push("action")
+      } else {
+        w.propagate()
+      }
+    })
+    .on_key_down((_, w, _) => {
+      if mode.val == 1 {
+        log.push("key")
+        w.stop_propagation()
+      }
+      if mode.val == 2 {
+        w.prevent_default()
+      }
+    }),
+  )
+  assert_false(key(w, "escape"))
+  w.on_back("route", (_, _, _) => {
+    log.push("route")
+    true
+  })
+  w.on_back("panel", (e, _, _) => {
+    if e is Invoked {
+      log.push("panel")
+      true
+    } else {
+      false
+    }
+  })
+  focus.focus(w)
+  assert_true(key(w, "escape"))
+  mode.val = 1
+  assert_true(key(w, "escape"))
+  mode.val = 2
+  assert_false(key(w, "escape"))
+  w.blur()
+  assert_false(key(w, "shift-escape"))
+  assert_false(
+    w.dispatch_key_down({
+      keystroke: @ui.Keystroke::parse("escape"),
+      is_held: true,
+    }),
+  )
+  assert_true(key(w, "escape"))
+  assert_eq(log, ["action", "key", "panel"])
+}
+
+///|
 struct Label {
   mut text : String
 }
@@ -414,4 +475,32 @@ test "按键匹配：Shift 打出的符号按字符匹配，字母必须连 Shif
     key_char: Some("+"),
   }
   assert_true(@ui.Keystroke::parse("+").matches(plus))
+}
+
+///|
+test "按住时目标被替换或失焦只取消一次，覆盖层挡住下层触摸" {
+  let w = @ui.Window::new(@ui.App::new())
+  let events : Array[@ui.TouchEvent] = []
+  let button = () => {
+    @ui.div().size_full().id("old").on_touch((e, _, _) => events.push(e))
+  }
+  let p = pt(20, 20)
+  frame(
+    w,
+    @ui.div()
+    .size_full()
+    .child(button())
+    .child(@ui.div().absolute().top(0).left(0).size_full().occlude()),
+  )
+  assert_false(w.dispatch_touch(Down(p)))
+  frame(w, button())
+  assert_true(w.dispatch_touch(Down(p)))
+  frame(w, @ui.div().size_full())
+  assert_false(w.dispatch_touch(Up(p)))
+  frame(w, button())
+  assert_true(w.dispatch_touch(Down(p)))
+  w.set_active(false)
+  w.set_active(true)
+  assert_false(w.dispatch_touch(Up(p)))
+  assert_eq(events, [Down(p), Cancel, Down(p), Cancel])
 }

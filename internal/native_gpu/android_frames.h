@@ -14,7 +14,7 @@ typedef struct {
 } ShadowCover;
 
 typedef struct {
-  // binding 为 0 时是滤镜，否则是图元批次。阴影没有纹理，复用该位置记录遮挡。
+  // 正数为图元绑定，0 是滤镜，-1 是局部复制后的一批玻璃。
   int32_t binding;
   union {
     struct {
@@ -22,6 +22,7 @@ typedef struct {
       union { Texture *texture; ShadowCover cover; };
     } draw;
     struct { int32_t src, dst, width, height, index, load; } filter;
+    struct { int32_t x, y, width, height, start, count; } glass;
   };
 } Command;
 

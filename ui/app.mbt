@@ -314,6 +314,12 @@ pub fn[R] App::update(self : App, f : () -> R) -> R {
 }
 
 ///|
+/// 当前最外层更新结束后调用。渲染中的组件可用它在本帧结束后释放业务资源。
+pub fn App::after_update(self : App, callback : () -> Unit) -> Unit {
+  self.push_effect(Callback(callback))
+}
+
+///|
 fn App::push_effect(self : App, effect : Effect) -> Unit {
   self.effects.push(effect)
   if self.update_depth == 0 {
@@ -593,7 +599,7 @@ pub fn FocusHandle::focus(self : FocusHandle, window : Window) -> Unit {
 
 ///|
 pub fn FocusHandle::is_focused(self : FocusHandle, window : Window) -> Bool {
-  window.focused == Some(self.id)
+  !window.inert && window.focused == Some(self.id)
 }
 
 ///|

@@ -190,6 +190,19 @@ pub fn PolychromeSprite::new(
 }
 
 ///|
+/// 圆角边缘的最大采样偏移、折射带宽度、反光强度、相对光源位置与表面色。
+/// 前两个量在场景中使用设备像素，在 UI 中使用逻辑像素。
+#derive(Eq, Debug)
+pub(all) struct LiquidGlass {
+  refraction : Float
+  depth : Float
+  highlight : Float
+  light_x : Float
+  light_y : Float
+  tint : Rgba
+}
+
+///|
 /// 在圆角范围内合成此前绘制的内容。sigma 使用设备像素，裁剪只限制写入区域。
 #derive(Eq, Debug)
 pub(all) struct BackdropBlur {
@@ -197,6 +210,7 @@ pub(all) struct BackdropBlur {
   corner_radii : Corners
   corner_shape : CornerShape
   color_matrix : ColorMatrix?
+  glass : LiquidGlass?
   content_mask : ContentMask
   sigma : Float
   opacity : Float
@@ -457,9 +471,10 @@ pub fn Scene::insert_backdrop_blur(
   corner_radii~ : Corners = Corners::all(0.0),
   corner_shape~ : CornerShape = Circular,
   color_matrix? : ColorMatrix,
+  glass? : LiquidGlass,
   content_mask~ : ContentMask = unmasked,
 ) -> Unit {
-  if (sigma <= 0.0 && color_matrix is None) ||
+  if (sigma <= 0.0 && color_matrix is None && glass is None) ||
     !sigma.is_finite() ||
     self.culled(bounds, content_mask) {
     return
@@ -470,6 +485,7 @@ pub fn Scene::insert_backdrop_blur(
     corner_radii: corner_radii.clamp_to(bounds),
     corner_shape,
     color_matrix,
+    glass,
     content_mask,
     sigma: sigma.max(0.0),
     opacity: self.opacity,

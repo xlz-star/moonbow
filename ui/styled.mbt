@@ -584,6 +584,32 @@ pub fn Div::backdrop_blur(
 }
 
 ///|
+/// 对当前层已绘制的背景做局部折射。模糊半径、偏移和边缘宽度使用逻辑像素，
+/// 光源在自身边框盒内从左上 (0, 0) 到右下 (1, 1)，可逐帧跟随触点。
+/// `blur=0` 保留清晰的折射，之后的填充和子元素不参与采样。
+pub fn Div::liquid_glass(
+  self : Div,
+  blur~ : Float = 4.0,
+  refraction~ : Float = 10.0,
+  depth~ : Float = 16.0,
+  highlight~ : Float = 0.65,
+  light_x~ : Float = 0.32,
+  light_y~ : Float = 0.10,
+  tint~ : @scene.Rgba = @scene.rgba(0xffffff26U),
+) -> Div {
+  self.style.backdrop_blur = blur
+  self.style.liquid_glass = Some({
+    refraction: refraction.max(0),
+    depth: depth.max(0),
+    highlight: highlight.clamp(min=0, max=1),
+    light_x,
+    light_y,
+    tint,
+  })
+  self
+}
+
+///|
 /// 追加一层盒阴影，可多次调用叠加。blur 是逻辑像素表示的高斯标准差。
 pub fn Div::shadow(
   self : Div,

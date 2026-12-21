@@ -46,9 +46,12 @@ pub struct BlurPass {
   target : Int32
   width : Int32
   height : Int32
+  region : @scene.Bounds
   // private fields
 }
+pub fn BlurPass::is_copy(Self) -> Bool
 pub fn BlurPass::load(Self) -> Bool
+pub fn BlurPass::uniform_sample(Self) -> Self
 
 pub struct BlurPlan {
   passes : Array[BlurPass]

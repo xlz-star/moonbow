@@ -52,6 +52,26 @@ extern "C" fn android_cover_shadow(
 ) -> Unit = "gpui_android_cover_shadow"
 
 ///|
+extern "C" fn android_damage(
+  ctx : Context,
+  x : Int32,
+  y : Int32,
+  w : Int32,
+  h : Int32,
+) -> Unit = "gpui_android_damage"
+
+///|
+extern "C" fn android_glass(
+  ctx : Context,
+  x : Int32,
+  y : Int32,
+  w : Int32,
+  h : Int32,
+  start : Int32,
+  count : Int32,
+) -> Unit = "gpui_android_glass"
+
+///|
 #borrow(data)
 extern "C" fn native_instances(
   ctx : Context,
@@ -287,7 +307,8 @@ fn Renderer::sync_pages(
     if page == pages.length() {
       pages.push({ texture, version, })
     } else {
-      self.backdrop = None
+      // 同一 Atlas 只追加图块，旧坐标、像素和透明间隔都不变。新增字形
+      // 由图元比较覆盖；换 Atlas 时 clear_textures 仍会丢弃整个缓存。
       native_drop_texture(pages[page].texture)
       pages[page] = { texture, version, }
     }
@@ -541,6 +562,12 @@ pub fn Renderer::draw(
     if blur.width == 0 {
       self.backdrop = None
     }
+    let (work_width, work_height) = if self.backdrop is Some(cache) &&
+      !scene.has_layers() {
+      cache.prepare(blur, fill is Some(_))
+    } else {
+      (blur.width, blur.height)
+    }
     if !blur.passes.is_empty() {
       self.upload_instances(
         7,
@@ -550,14 +577,31 @@ pub fn Renderer::draw(
       )
     }
     let clear = fill.unwrap_or(background)
+    if @host.ANDROID {
+      if self.backdrop is Some(cache) &&
+        !scene.has_layers() &&
+        !cache.damage.is_empty() &&
+        cache.damage != blur.passes.last().unwrap().region {
+        let d = cache.damage
+        android_damage(
+          ctx,
+          d.x.to_int(),
+          d.y.to_int(),
+          d.width.to_int(),
+          d.height.to_int(),
+        )
+      } else {
+        android_damage(ctx, 0, 0, 0, 0)
+      }
+    }
     guard native_begin(
       ctx,
       clear.r,
       clear.g,
       clear.b,
       clear.a,
-      blur.width,
-      blur.height,
+      work_width,
+      work_height,
       blur.layers,
     ) else {
       raise AcquireFailed
@@ -593,14 +637,50 @@ pub fn Renderer::draw(
     match kind {
       BeginLayer | EndLayer(_) | BackdropBlur => {
         if drawing {
-          for i in blur.offsets[start]..<blur.offsets[start + count] {
-            let p = blur.passes[i]
-            let dst = if p.target == 0 && blur.width == 0 {
-              -1
+          let mut j = start
+          while j < start + count {
+            let first = blur.offsets[j]
+            let end = blur.offsets[j + 1]
+            if @host.ANDROID &&
+              first < end &&
+              !scene.has_layers() &&
+              self.backdrop is Some(cache) &&
+              cache.samples[j].copy is Some(rect) {
+              let n = if cache.samples[j].uniform {
+                cache.copy_batch(blur, j, start + count)
+              } else {
+                1
+              }
+              android_glass(
+                ctx,
+                rect.x.to_int(),
+                rect.y.to_int(),
+                rect.width.to_int(),
+                rect.height.to_int(),
+                first,
+                n,
+              )
+              j += n
             } else {
-              p.target
+              for i in first..<end {
+                let p = blur.passes[i]
+                let dst = if p.target == 0 && blur.width == 0 {
+                  -1
+                } else {
+                  p.target
+                }
+                native_filter(
+                  ctx,
+                  p.source,
+                  dst,
+                  p.width,
+                  p.height,
+                  i,
+                  p.load(),
+                )
+              }
+              j += 1
             }
-            native_filter(ctx, p.source, dst, p.width, p.height, i, p.load())
           }
         }
         if retain && start + count == blur.offsets.length() - 1 {

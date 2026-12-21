@@ -135,6 +135,10 @@ pub fn Window::dispose(self : Window) -> Unit {
   self.input_handler = None
   self.next_input_handler = None
   self.mouse_listeners.clear()
+  self.cancel_touch()
+  self.hitboxes.clear()
+  self.gestures.target = None
+  self.gestures.pointer = None
   self.dispatch_nodes.clear()
   self.next_dispatch_nodes.clear()
   self.deferred_draws.clear()

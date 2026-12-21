@@ -98,6 +98,10 @@ pub impl Element for Deferred with fn request_layout(self, window) {
 
 ///|
 pub impl Element for Deferred with fn prepaint(self, bounds, window) {
+  if window.inert {
+    self.index = -1
+    return
+  }
   self.index = window.deferred_draws.length()
   let priority = match window.deferred_floor {
     Some(floor) => self.priority.max(floor)

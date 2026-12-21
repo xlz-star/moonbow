@@ -62,6 +62,7 @@ pub(all) struct BackdropBlur {
   corner_radii : Corners
   corner_shape : CornerShape
   color_matrix : ColorMatrix?
+  glass : LiquidGlass?
   content_mask : ContentMask
   sigma : Float
   opacity : Float
@@ -168,6 +169,16 @@ pub(all) struct LinearColorStop {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct LiquidGlass {
+  refraction : Float
+  depth : Float
+  highlight : Float
+  light_x : Float
+  light_y : Float
+  tint : Rgba
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MonochromeSprite {
   bounds : Bounds
   content_mask : ContentMask
@@ -252,7 +263,7 @@ pub fn Scene::clear(Self) -> Unit
 pub fn Scene::clip(Self) -> ContentMask
 pub fn Scene::has_layers(Self) -> Bool
 pub fn Scene::images(Self) -> ArrayView[ImageSprite]
-pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, content_mask? : ContentMask) -> Unit
+pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, glass? : LiquidGlass, content_mask? : ContentMask) -> Unit
 pub fn Scene::insert_image(Self, ImageSprite) -> Unit
 pub fn Scene::insert_path_sprite(Self, PathSprite) -> Unit
 pub fn Scene::insert_polychrome_sprite(Self, PolychromeSprite) -> Unit
@@ -272,6 +283,7 @@ pub fn Scene::set_transform(Self, Transform, ContentMask) -> Unit
 pub fn Scene::shadows(Self) -> ArrayView[Shadow]
 pub fn Scene::sprites(Self) -> ArrayView[MonochromeSprite]
 pub fn Scene::transform(Self) -> Transform
+pub fn Scene::transform_since(Self, SceneMark, Transform, ContentMask) -> Unit
 pub fn Scene::with_group_opacity(Self, Float, () -> Unit) -> Unit
 
 type SceneMark

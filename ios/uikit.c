@@ -8,8 +8,10 @@
 
 // 与 internal/mobile/run.mbt 的 event 对应。所有 MoonBit 回调都在主线程执行。
 enum { Active, Inactive, Disconnect, Tap, ScrollStart, ScrollMove, ScrollEnd, MemoryWarning, LongPress };
+enum { BackStart = 14, BackMove, BackCancel, PanStart = 18, PanMove, PanEnd, PanCancel, BackRelease = 23 };
+enum { TouchDown = 24, TouchMove, TouchUp, TouchCancel };
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
-typedef void (*Event)(int32_t, float, float, float, float);
+typedef int32_t (*Event)(int32_t, float, float, float, float);
 typedef void (*Edit)(moonbit_string_t, int32_t, int32_t, int32_t, int32_t);
 typedef int32_t (*Key)(moonbit_string_t, int32_t);
 typedef void (*Deliver)(int32_t, int64_t, moonbit_string_t, moonbit_string_t, moonbit_bytes_t);
@@ -226,6 +228,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   CGPoint _anchor, _velocity;
   CGPoint _pressOrigin;
   BOOL _suppressPress;
+  BOOL _pressed;
+  int _panKind;
+  CGFloat _backDirection;
   CFTimeInterval _lastTick;
 }
 
@@ -276,8 +281,10 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   press.minimumPressDuration = 0.5;
   press.allowableMovement = 8;
   press.allowedTouchTypes = @[@(UITouchTypeDirect)];
-  // 轻点和长按共享按下位置，滚动与长按由 UIKit 互斥识别。
+  // 轻点、长按和拖动共享首个触点的位置，滚动与长按由 UIKit 互斥识别。
   tap.delegate = self;
+  // 手势胜负由下面的仲裁处理。保留 responder 的系统取消通知。
+  tap.cancelsTouchesInView = pan.cancelsTouchesInView = press.cancelsTouchesInView = NO;
   [tap requireGestureRecognizerToFail:press];
   [_surface addGestureRecognizer:tap];
   [_surface addGestureRecognizer:pan];
@@ -330,6 +337,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   // 旋转或键盘伸缩后旧的触点可能已经落到另一个控件上。
   if (!CGSizeEqualToSize(_viewport, _surface.bounds.size)) {
     _suppressPress = YES;
+    [self cancelPan];
     [self stopMomentum];
     _viewport = _surface.bounds.size;
   }
@@ -374,6 +382,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   _link.paused = YES;
   [_timer invalidate];
   _timer = nil;
+  [self cancelPan];
   [self stopMomentum];
   if (activeChanged) activeChanged(NO);
   event(Inactive, 0, 0, 0, 0);
@@ -438,7 +447,12 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 // 仅轻点识别器使用这个代理。在触点落下时停住惯性，不等到松手或长按超时。
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
   _suppressPress = !_active || _lastTick != 0 || gesture.numberOfTouches > 0;
-  _pressOrigin = [touch locationInView:_surface];
+  if (gesture.numberOfTouches == 0) _pressOrigin = [touch locationInView:_surface];
+  [self cancelPress];
+  if (!_suppressPress) {
+    _pressed = event(TouchDown, _pressOrigin.x, _pressOrigin.y, 0, 0);
+    if (_pressed) [self wake];
+  }
   if (_lastTick) {
     [self stopMomentum];
     [self wake];
@@ -446,9 +460,23 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   return YES;
 }
 
+- (void)cancelPress {
+  if (!_pressed) return;
+  _pressed = NO;
+  event(TouchCancel, 0, 0, 0, 0);
+  [self wake];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)input {
+  _suppressPress = YES;
+  [self cancelPress];
+  [super touchesCancelled:touches withEvent:input];
+}
+
 - (void)longPress:(UILongPressGestureRecognizer *)press {
   if (press.state != UIGestureRecognizerStateBegan || !_active || _suppressPress) return;
   [self.editor flushEdits];
+  [self cancelPress];
   event(LongPress, _pressOrigin.x, _pressOrigin.y, 0, 0);
   [self wake];
 }
@@ -457,28 +485,89 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   if (!_active || _suppressPress) return;
   [self.editor flushEdits];
   CGPoint p = [tap locationInView:_surface];
+  if (_pressed) {
+    _pressed = NO;
+    if (!event(TouchUp, p.x, p.y, 0, 0)) return;
+  }
   event(Tap, p.x, p.y, 0, 0);
   [self wake];
 }
 
-- (void)pan:(UIPanGestureRecognizer *)pan {
-  CGPoint delta = [pan translationInView:_surface];
-  [pan setTranslation:CGPointZero inView:_surface];
-  if (pan.state == UIGestureRecognizerStateBegan) {
-    [self stopMomentum];
-    CGPoint p = [pan locationInView:_surface];
-    _anchor = CGPointMake(p.x - delta.x, p.y - delta.y);
-    event(ScrollStart, _anchor.x, _anchor.y, 0, 0);
+- (void)cancelPan {
+  [self cancelPress];
+  if (!_panKind || _panKind == TouchMove) {
+    _panKind = 0;
+    return;
   }
-  if (delta.x || delta.y) event(ScrollMove, _anchor.x, _anchor.y, delta.x, delta.y);
-  if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
-    _velocity = [pan velocityInView:_surface];
-    if (pan.state == UIGestureRecognizerStateEnded && hypot(_velocity.x, _velocity.y) > 50) {
-      _lastTick = CACurrentMediaTime();
+  event(_panKind == BackStart ? BackCancel : _panKind == PanStart ? PanCancel : ScrollEnd,
+        _anchor.x, _anchor.y, 0, 0);
+  _panKind = 0;
+}
+
+- (void)pan:(UIPanGestureRecognizer *)pan {
+  if (!_active) return;
+  if (pan.state == UIGestureRecognizerStateCancelled || pan.state == UIGestureRecognizerStateFailed) {
+    [self cancelPan];
+    [self wake];
+    return;
+  }
+  CGFloat width = MAX(1, _surface.bounds.size.width);
+  BOOL began = pan.state == UIGestureRecognizerStateBegan;
+  BOOL ended = pan.state == UIGestureRecognizerStateEnded;
+  if (began) {
+    [self stopMomentum];
+    [self.editor flushEdits];
+    _anchor = _pressOrigin;
+  }
+  if (!began && !_panKind) return;
+  // UIKit 识别成功时 translation 可能仍为零。边缘、手柄命中和跟手进度
+  // 都从触点落下算起，列表仍只接收 UIKit 越过滚动阈值后的增量。
+  CGPoint delta;
+  if (!began && _panKind == ScrollStart) {
+    delta = [pan translationInView:_surface];
+  } else {
+    CGPoint p = [pan locationInView:_surface];
+    delta = CGPointMake(p.x - _anchor.x, p.y - _anchor.y);
+  }
+  if (began) {
+    BOOL right = _anchor.x > width / 2;
+    _backDirection = right ? -1 : 1;
+    CGFloat inward = _backDirection * delta.x;
+    if (!self.editor.isFirstResponder && (right ? width - _anchor.x : _anchor.x) <= 20 &&
+        inward > fabs(delta.y) && event(BackStart, right, 0, inward / width, 0)) {
+      _panKind = BackStart;
+      _pressed = NO;
+    } else if (_pressed && event(TouchMove, _anchor.x + delta.x, _anchor.y + delta.y, 0, 0)) {
+      _panKind = TouchMove;
+    } else if (fabs(delta.y) > fabs(delta.x) && event(PanStart, _anchor.x, _anchor.y, delta.x, delta.y)) {
+      _panKind = PanStart;
+      _pressed = NO;
     } else {
-      event(ScrollEnd, _anchor.x, _anchor.y, 0, 0);
+      _pressed = NO;
+      delta = [pan translationInView:_surface];
+      _panKind = ScrollStart;
+      event(ScrollStart, _anchor.x, _anchor.y, 0, 0);
     }
   }
+  if (_panKind == TouchMove) {
+    if (!began && _pressed) event(ended ? TouchUp : TouchMove, _anchor.x + delta.x, _anchor.y + delta.y, 0, 0);
+    if (ended) _pressed = NO;
+  } else if (_panKind == BackStart) {
+    if (!began) event(ended ? BackRelease : BackMove, 0, 0, _backDirection * delta.x / width,
+                      _backDirection * [pan velocityInView:_surface].x / width);
+  } else if (_panKind == PanStart) {
+    CGPoint v = [pan velocityInView:_surface];
+    if (!began) event(ended ? PanEnd : PanMove, delta.x, delta.y, v.x, v.y);
+  } else {
+    [pan setTranslation:CGPointZero inView:_surface];
+    if (delta.x || delta.y) event(ScrollMove, _anchor.x, _anchor.y, delta.x, delta.y);
+    if (ended) {
+      _velocity = [pan velocityInView:_surface];
+      if (hypot(_velocity.x, _velocity.y) > 50) _lastTick = CACurrentMediaTime();
+      else event(ScrollEnd, _anchor.x, _anchor.y, 0, 0);
+    }
+  }
+  if (ended) _panKind = 0;
   [self wake];
 }
 

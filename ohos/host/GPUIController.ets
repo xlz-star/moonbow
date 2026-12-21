@@ -73,7 +73,7 @@ export class GPUIController extends XComponentController {
   private readonly gestures: GPUITouch = new GPUITouch(
     (kind: Input, x: number, y: number, dx: number, dy: number) => {
       if (kind === Input.Tap) this.showOnTap = true
-      native.event(kind, x, y, dx, dy)
+      return native.event(kind, x, y, dx, dy)
     }, () => this.request())
 
   constructor(ui: UIContext) {
@@ -188,6 +188,14 @@ export class GPUIController extends XComponentController {
     else if (delay > 0 && !this.queued) {
       this.timer = setTimeout(() => this.request(), Math.min(2147483647, Math.ceil(delay)))
     }
+  }
+
+  back(): boolean {
+    if (!this.active) return false
+    this.gestures.cancel()
+    const handled = native.event(Input.Back, 0, 0, 0, 0)
+    if (handled) this.request()
+    return handled
   }
 
   key(event: KeyEvent): boolean {

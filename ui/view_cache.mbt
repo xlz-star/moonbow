@@ -11,6 +11,7 @@
 /// 缓存视图能否沿用上一帧的结果，取决于这些外部条件是否和上一帧相同。
 #derive(Eq)
 priv struct ViewCacheKey {
+  inert : Bool
   bounds : @scene.Bounds
   mask : @scene.ContentMask
   /// 继承到的文字样式
@@ -34,6 +35,7 @@ priv struct PhaseMark {
   hitboxes : Int32
   deferred : Int32
   inspect : Int32
+  target : BackTarget?
 }
 
 ///|
@@ -51,6 +53,7 @@ priv struct PhaseRecord {
   deferred : Bool
   /// 登记的检查记录，父记录在阶段之外的是 -1，见 `Window::record_inspect`
   inspect : Array[InspectRecord]
+  target : BackTarget?
 }
 
 ///|
@@ -205,6 +208,7 @@ fn Window::phase_mark(self : Window) -> PhaseMark {
     hitboxes: self.hitboxes.length(),
     deferred: self.deferred_draws.length(),
     inspect: self.inspect_records.length(),
+    target: self.gestures.target,
   }
 }
 
@@ -227,12 +231,20 @@ fn Window::record_phase(self : Window, mark : PhaseMark) -> PhaseRecord {
     hitboxes: self.hitboxes[mark.hitboxes:].to_owned(),
     deferred: self.deferred_draws.length() > mark.deferred,
     inspect: self.record_inspect(mark.inspect),
+    target: if physical_equal(mark.target, self.gestures.target) {
+      None
+    } else {
+      self.gestures.target
+    },
   }
 }
 
 ///|
 /// 重放一个阶段的输出，同样记进本帧的记录（外层的缓存视图录制时要用）。
 fn Window::replay_phase(self : Window, record : PhaseRecord) -> Unit {
+  if record.target is Some(_) {
+    self.gestures.target = record.target
+  }
   for id in record.views {
     self.record_view(id)
   }
@@ -310,6 +322,7 @@ impl Element for CachedView with fn request_layout(self, window) {
 ///|
 impl Element for CachedView with fn prepaint(self, bounds, window) {
   let key : ViewCacheKey = {
+    inert: window.inert,
     bounds,
     mask: window.content_mask(),
     text: window.text_style(),

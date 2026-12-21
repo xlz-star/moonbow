@@ -190,6 +190,7 @@ priv struct Interactivity {
   mut mouse_down : Array[(MouseButton, (MouseDownEvent, Window, App) -> Unit)]
   mut mouse_up : Array[(MouseButton, (MouseUpEvent, Window, App) -> Unit)]
   mut mouse_move : Array[(MouseMoveEvent, Window, App) -> Unit]
+  mut touch : (Bool, (TouchEvent, Window, App) -> Unit)?
   /// 鼠标进入、离开命中区域时调用，见 `Div::on_hover`
   mut hover_listeners : Array[(Bool, Window, App) -> Unit]
   mut scroll_wheel : Array[(ScrollWheelEvent, Window, App) -> Unit]
@@ -235,6 +236,7 @@ fn Interactivity::new() -> Interactivity {
     mouse_down: no_mouse_down,
     mouse_up: no_mouse_up,
     mouse_move: no_mouse_move,
+    touch: None,
     hover_listeners: no_hover_listeners,
     scroll_wheel: no_scroll_wheel,
     click: no_click,
@@ -376,6 +378,7 @@ fn Div::needs_hitbox(self : Div) -> Bool {
   ia.occlude ||
   ia.hover is Some(_) ||
   ia.active is Some(_) ||
+  ia.touch is Some(_) ||
   !ia.mouse_down.is_empty() ||
   !ia.mouse_up.is_empty() ||
   !ia.mouse_move.is_empty() ||
@@ -628,11 +631,21 @@ fn Div::prepaint_hitbox(
   } else {
     ia.hitbox = None
   }
-  if self.scroll is None {
-    return self.prepaint_opacity(bounds, 0.0, 0.0, window)
+  let start = window.hitboxes.length() - 1
+  let (offset_x, offset_y) = if self.scroll is None {
+    (0.0F, 0.0F)
+  } else {
+    self.update_scroll(bounds, window)
   }
-  let (offset_x, offset_y) = self.update_scroll(bounds, window)
   self.prepaint_opacity(bounds, offset_x, offset_y, window)
+  if !window.inert && ia.touch is Some((horizontal, listener)) {
+    window.hitboxes[start].touch = Some({
+      id: ia.global_id,
+      horizontal,
+      listener,
+      children: window.hitboxes.length() - start - 1,
+    })
+  }
 }
 
 ///|
@@ -879,13 +892,16 @@ fn Style::paint_surface(
       corner_shape=self.corner_shape,
     )
   }
-  if self.backdrop_blur > 0.0 || self.backdrop_color_matrix is Some(_) {
+  if self.backdrop_blur > 0.0 ||
+    self.backdrop_color_matrix is Some(_) ||
+    self.liquid_glass is Some(_) {
     window.paint_backdrop_blur(
       bounds,
       self.backdrop_blur,
       corner_radii=self.corner_radii,
       corner_shape=self.corner_shape,
       color_matrix?=self.backdrop_color_matrix,
+      glass?=self.liquid_glass,
     )
   }
   let widths = self.border_widths
@@ -976,10 +992,10 @@ fn Div::paint_contents(
   }
   refined.apply(ia.active, pressed)
   style.paint_surface(window, bounds, refined.background, refined.border_color)
-  if ia.hitbox is Some(hitbox) {
+  if !window.inert && ia.hitbox is Some(hitbox) {
     self.register_mouse_listeners(hitbox, bounds, window)
   }
-  let has_node = self.needs_dispatch_node()
+  let has_node = !window.inert && self.needs_dispatch_node()
   if has_node {
     window.push_dispatch_node(
       ia.focus,
@@ -994,11 +1010,15 @@ fn Div::paint_contents(
   // Tab 顺序：Tab 组把里面的元素收成一组，组按自己的 `tab_index` 排进外层。容器
   // 自己的句柄登记在组里面：聚焦容器再按 Tab 才会进到这个组的第一站，而不是跳到
   // 整个窗口的第一站。不是停靠点的句柄也登记，Tab 从它所在的位置往后找
-  let tab_group = if ia.tab_group { ia.tab_index } else { None }
+  let tab_group = if !window.inert && ia.tab_group {
+    ia.tab_index
+  } else {
+    None
+  }
   if tab_group is Some(index) {
     window.tab_stops.begin_group(index)
   }
-  if ia.focus is Some(handle) {
+  if !window.inert && ia.focus is Some(handle) {
     window.tab_stops.insert(handle.id, handle.tab_index, handle.tab_stop)
   }
   let clip = self.clip_mask(bounds)

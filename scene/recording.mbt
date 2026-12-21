@@ -146,3 +146,84 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
     }
   }
 }
+
+///|
+/// 将 mark 之后的图元整体变换，再裁到窗口坐标的 clip。原始录制保持不变。
+/// 图元自己的遮罩仍在局部坐标里，只有窗口裁剪随页面一起移动。
+pub fn Scene::transform_since(
+  self : Scene,
+  mark : SceneMark,
+  transform : Transform,
+  clip : ContentMask,
+) -> Unit {
+  let placed = (t : Transform) => {
+    if t.is_identity() {
+      transform
+    } else {
+      t.then(transform)
+    }
+  }
+  let clipped = (m : ContentMask) => {
+    if physical_equal(m, unmasked) {
+      clip
+    } else {
+      transform.map_mask(m).intersect(clip)
+    }
+  }
+  for i in mark.quads..<self.quads.length() {
+    let p = self.quads[i]
+    self.quads[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.shadows..<self.shadows.length() {
+    let p = self.shadows[i]
+    self.shadows[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.backdrops..<self.backdrops.length() {
+    let p = self.backdrops[i]
+    self.backdrops[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.sprites..<self.sprites.length() {
+    let p = self.sprites[i]
+    self.sprites[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.path_sprites..<self.path_sprites.length() {
+    let p = self.path_sprites[i]
+    self.path_sprites[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.polychrome_sprites..<self.polychrome_sprites.length() {
+    let p = self.polychrome_sprites[i]
+    self.polychrome_sprites[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.images..<self.images.length() {
+    let p = self.images[i]
+    self.images[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+}

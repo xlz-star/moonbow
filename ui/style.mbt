@@ -166,6 +166,7 @@ pub(all) struct Style {
   mut box_shadows : Array[BoxShadow]
   mut backdrop_blur : Float
   mut backdrop_color_matrix : @scene.ColorMatrix?
+  mut liquid_glass : @scene.LiquidGlass?
   /// 单独乘到每个图元的不透明度，0 到 1
   mut opacity : Float
   /// 合成整棵子树后应用的不透明度，0 到 1
@@ -227,6 +228,7 @@ pub fn Style::new() -> Style {
     box_shadows: [],
     backdrop_blur: 0.0,
     backdrop_color_matrix: None,
+    liquid_glass: None,
     opacity: 1.0,
     group_opacity: 1.0,
     transform: identity_transform,

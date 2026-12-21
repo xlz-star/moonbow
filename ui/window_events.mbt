@@ -16,6 +16,7 @@ priv struct Hitbox {
   /// 挡住它下面的命中区域
   occlude : Bool
   cursor : CursorStyle?
+  mut touch : TouchTarget?
   /// 登记它的元素所在的视图，悬停状态变了时重画；-1 表示不在任何视图里
   view : Int32
 }
@@ -87,6 +88,7 @@ fn Window::end_interaction_frame(self : Window) -> Unit {
   self.rendered_views = self.next_rendered_views
   self.next_rendered_views = rendered
   self.input_handler = self.next_input_handler
+  self.refresh_touch()
   self.caches.end_frame()
   // 本帧没用到的元素状态随之丢弃
   let states = self.element_states
@@ -250,6 +252,9 @@ pub fn Window::insert_hitbox(
   occlude~ : Bool = false,
   cursor? : CursorStyle,
 ) -> HitboxId {
+  if self.inert {
+    return HitboxId(-1)
+  }
   let id = self.next_hitbox_id
   self.next_hitbox_id += 1
   let bounds = bounds.intersect(self.content_mask().bounds)
@@ -273,6 +278,7 @@ pub fn Window::insert_hitbox(
     clip,
     occlude,
     cursor,
+    touch: None,
     view: self.painting_view,
   })
   HitboxId(id)
@@ -364,6 +370,9 @@ pub fn Window::cursor_style(self : Window) -> CursorStyle {
 /// 登记鼠标事件监听者。应在绘制阶段调用。在 `Window::with_transform` 里登记
 /// 的监听者收到的事件位置是局部坐标。
 pub fn Window::on_mouse_event(self : Window, listener : MouseListener) -> Unit {
+  if self.inert {
+    return
+  }
   if self.transform.is_identity() {
     self.mouse_listeners.push(listener)
   } else if self.transform.inverse() is Some(inverse) {
@@ -398,6 +407,9 @@ pub fn Window::mouse_position(self : Window) -> Point? {
 /// 分发鼠标事件：先按绘制顺序走捕获阶段，再按相反顺序走冒泡阶段。
 pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
   self.app.update(() => {
+    if self.gestures.tracking_back || self.pointer_pan(event) {
+      return
+    }
     self.mouse_position = Some(event.position())
     self.update_hover()
     self.propagate = true
@@ -525,6 +537,10 @@ pub fn Window::is_active(self : Window) -> Bool {
 pub fn Window::set_active(self : Window, active : Bool) -> Unit {
   guard self.active != active else { return }
   self.app.update(() => {
+    if !active {
+      self.cancel_touch()
+      self.cancel_gestures(self.gestures.target)
+    }
     self.active = active
     self.focus_revision += 1
     self.refresh()
@@ -549,6 +565,9 @@ pub fn Window::observe_active(
 
 ///|
 pub fn Window::focus(self : Window, id : Int32) -> Unit {
+  if self.inert {
+    return
+  }
   if self.focused != Some(id) {
     self.focused = Some(id)
     self.focus_revision += 1
@@ -558,6 +577,9 @@ pub fn Window::focus(self : Window, id : Int32) -> Unit {
 
 ///|
 pub fn Window::blur(self : Window) -> Unit {
+  if self.inert {
+    return
+  }
   if self.focused is Some(_) {
     self.focused = None
     self.focus_revision += 1
@@ -781,7 +803,8 @@ pub fn Window::dispatch_action(self : Window, action : Action) -> Bool {
 ///|
 /// 分发按键：先按优先级依次分发匹配的绑定的动作，有人处理就停（与 GPUI 一致：
 /// 优先的动作没人注册时轮到下一个）；都没人处理时，从焦点元素向外调用
-/// `on_key_down` 监听者；仍未停止传递的 Tab 用来切换焦点。返回事件是否被处理。
+/// `on_key_down` 监听者。随后 Tab 切换焦点，单按 Escape 交给顶层返回处理器。
+/// 返回事件是否被处理。
 pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
   self.app.update(() => {
     self.default_prevented = false
@@ -831,6 +854,13 @@ pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
       !m.platform {
       self.focus_next(reverse=m.shift)
       return true
+    }
+    if self.propagate &&
+      !self.default_prevented &&
+      !event.is_held &&
+      event.keystroke.key == "escape" &&
+      m == Modifiers::none() {
+      return self.dispatch_back(Invoked)
     }
     // 没被绑定和监听者处理的可打印字符交给获得焦点的输入框
     if self.propagate &&

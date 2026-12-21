@@ -221,6 +221,7 @@ type App
 pub fn App::active_drag_cursor_style(Self) -> CursorStyle?
 pub fn App::active_window(Self) -> Window?
 pub fn App::after(Self, Double, (Self) -> Unit) -> Timer
+pub fn App::after_update(Self, () -> Unit) -> Unit
 pub fn App::bind_keys(Self, Array[KeyBinding]) -> Unit
 pub fn App::binding_for_action_in_context(Self, Action, String?) -> KeyBinding?
 pub fn App::bindings_for_action(Self, Action) -> Array[KeyBinding]
@@ -286,6 +287,15 @@ pub(all) enum AvailableSpace {
 pub(all) enum Axis {
   Horizontal
   Vertical
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BackEvent {
+  Started(right~ : Bool, progress~ : Float)
+  Progress(Float)
+  Cancelled
+  Released(Float, Float)
+  Invoked
 }
 
 pub struct BackgroundTask {
@@ -458,6 +468,7 @@ pub fn Div::left_relative(Self, Float) -> Self
 pub fn Div::letter_spacing(Self, Float) -> Self
 pub fn Div::line_height(Self, Float) -> Self
 pub fn Div::line_through(Self) -> Self
+pub fn Div::liquid_glass(Self, blur? : Float, refraction? : Float, depth? : Float, highlight? : Float, light_x? : Float, light_y? : Float, tint? : @scene.Rgba) -> Self
 pub fn Div::m(Self, Float) -> Self
 pub fn Div::max_h(Self, Float) -> Self
 pub fn Div::max_w(Self, Float) -> Self
@@ -491,6 +502,7 @@ pub fn Div::on_mouse_down_out(Self, (MouseDownEvent, Window, App) -> Unit) -> Se
 pub fn Div::on_mouse_move(Self, (MouseMoveEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_mouse_up(Self, MouseButton, (MouseUpEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_scroll_wheel(Self, (ScrollWheelEvent, Window, App) -> Unit) -> Self
+pub fn Div::on_touch(Self, (TouchEvent, Window, App) -> Unit, horizontal? : Bool) -> Self
 pub fn Div::opacity(Self, Float) -> Self
 pub fn Div::overflow_hidden(Self) -> Self
 pub fn Div::overflow_scroll(Self, ScrollHandle) -> Self
@@ -1304,6 +1316,7 @@ pub(all) struct Style {
   mut box_shadows : Array[BoxShadow]
   mut backdrop_blur : Float
   mut backdrop_color_matrix : @scene.ColorMatrix?
+  mut liquid_glass : @scene.LiquidGlass?
   mut opacity : Float
   mut group_opacity : Float
   mut transform : @scene.Transform
@@ -1433,6 +1446,14 @@ pub(all) struct TimingSample {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum TouchEvent {
+  Down(Point)
+  Move(Point)
+  Up(Point)
+  Cancel
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum TouchPhase {
   Started
   Moved
@@ -1457,6 +1478,14 @@ pub struct TransitionState {
 pub fn TransitionState::new() -> Self
 pub fn[T : Animatable] TransitionState::sample(Self, T, Transition, Window) -> MotionValue[T]
 
+#derive(Eq, @debug.Debug)
+pub(all) enum VerticalPan {
+  Begin(Point, Float)
+  Move(Float)
+  End(Float, Float)
+  Cancel
+}
+
 type WeakEntity[T]
 pub fn[T] WeakEntity::upgrade(Self[T]) -> Entity[T]?
 
@@ -1479,6 +1508,7 @@ pub fn Window::current_view(Self) -> Int32
 pub fn Window::cursor_style(Self) -> CursorStyle
 pub fn Window::default_prevented(Self) -> Bool
 pub fn Window::dispatch_action(Self, Action) -> Bool
+pub fn Window::dispatch_back(Self, BackEvent) -> Bool
 pub fn Window::dispatch_file_drop(Self, FileDropEvent) -> Unit
 pub fn Window::dispatch_ime_commit(Self, String) -> Unit
 pub fn Window::dispatch_ime_delete_surrounding(Self, Int32, Int32) -> Unit
@@ -1487,9 +1517,12 @@ pub fn Window::dispatch_ime_selection(Self, (Int32, Int32)) -> Unit
 pub fn Window::dispatch_key_down(Self, KeyDownEvent) -> Bool
 pub fn Window::dispatch_mouse_event(Self, MouseEvent) -> Unit
 pub fn Window::dispatch_soft_key(Self, String, Modifiers) -> Bool
+pub fn Window::dispatch_touch(Self, TouchEvent) -> Bool
 pub fn Window::dispatch_touch_scroll(Self, ScrollWheelEvent, momentum? : Bool) -> Bool
+pub fn Window::dispatch_vertical_pan(Self, VerticalPan) -> Bool
 pub fn Window::dispose(Self) -> Unit
 pub fn Window::draw(Self, AnyElement, Float, Float, Float) -> Unit
+pub fn Window::end_page_input(Self) -> Unit
 pub fn Window::focus(Self, Int32) -> Unit
 pub fn Window::focus_lost_restore_target(Self) -> FocusHandle?
 pub fn Window::focus_next(Self, reverse? : Bool) -> Unit
@@ -1498,10 +1531,12 @@ pub fn Window::focused_id(Self) -> Int32?
 pub fn Window::frame_count(Self) -> Int32
 pub fn Window::global_element_id(Self) -> String
 pub fn Window::handle_input(Self, FocusHandle, InputHandler, set_selection? : ((Int32, Int32)) -> Unit, keyboard? : KeyboardOptions) -> Unit
+pub fn Window::handles_back(Self) -> Bool
 pub fn Window::hitboxes_at(Self, Point) -> Array[HitboxId]
 pub fn Window::image_error(Self, ImageSource) -> String?
 pub fn Window::image_size(Self, ImageSource) -> (Int32, Int32)?
 pub fn Window::ime_cursor_bounds(Self) -> @scene.Bounds?
+pub fn Window::inert_element(Self, () -> AnyElement) -> AnyElement
 pub fn Window::inherited_text_color(Self, @scene.Rgba) -> @scene.Rgba
 pub fn Window::insert_hitbox(Self, @scene.Bounds, occlude? : Bool, cursor? : CursorStyle) -> HitboxId
 pub fn Window::inspect(Self) -> InspectNode
@@ -1522,6 +1557,7 @@ pub fn Window::new(App) -> Self
 pub fn Window::next_frame_at(Self) -> Double?
 pub fn Window::observe_active(Self, (Bool, Self, App) -> Unit) -> Subscription
 pub fn Window::observe_appearance(Self, (WindowAppearance, Self, App) -> Unit) -> Subscription
+pub fn Window::on_back(Self, String, (BackEvent, Self, App) -> Bool, pan? : (VerticalPan, Self, App) -> Bool) -> Unit
 pub fn Window::on_blur(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_close_requested(Self, () -> Bool) -> Unit
 pub fn Window::on_closed(Self, () -> Unit) -> Unit
@@ -1532,7 +1568,7 @@ pub fn Window::on_focus_lost(Self, (Self, App) -> Unit) -> Subscription
 pub fn Window::on_focus_out(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_invalidate(Self, () -> Unit) -> Unit
 pub fn Window::on_mouse_event(Self, (MouseEvent, DispatchPhase, Self, App) -> Unit) -> Unit
-pub fn Window::paint_backdrop_blur(Self, @scene.Bounds, Float, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape, color_matrix? : @scene.ColorMatrix) -> Unit
+pub fn Window::paint_backdrop_blur(Self, @scene.Bounds, Float, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape, color_matrix? : @scene.ColorMatrix, glass? : @scene.LiquidGlass) -> Unit
 pub fn Window::paint_image(Self, ImageSource, @scene.Bounds) -> Unit
 pub fn[B : @scene.IntoBackground] Window::paint_path(Self, @vector.Path, Float, Float, B, style? : @vector.PathStyle) -> Unit
 pub fn[B : @scene.IntoBackground] Window::paint_quad(Self, @scene.Bounds, background~ : B, border_color? : @scene.Rgba, border_widths? : @scene.Edges, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape) -> Unit

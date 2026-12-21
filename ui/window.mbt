@@ -84,6 +84,9 @@ struct Window {
   /// 下一个命中区域的编号：跨帧递增，缓存视图重放的监听者拿着的编号仍然有效
   mut next_hitbox_id : Int32
   mouse_listeners : Array[MouseListener]
+  gestures : Gestures
+  // 首次录制转场页时，子树只输出图元。
+  mut inert : Bool
   /// 上一次画出来的键盘分发树：两帧之间的按键、动作分发，以及渲染、预绘制、
   /// 绘制期间的反查（焦点路径、快捷键提示）都看它；每帧画完时和
   /// `next_dispatch_nodes` 交换
@@ -220,6 +223,8 @@ pub fn Window::new(app : App) -> Window {
     groups: @hashmap.HashMap([]),
     next_hitbox_id: 0,
     mouse_listeners: [],
+    gestures: Gestures::new(),
+    inert: false,
     dispatch_nodes: [root_dispatch_node()],
     next_dispatch_nodes: [],
     dispatch_current: 0,
@@ -547,6 +552,8 @@ fn Window::draw_frame(
   self.groups.clear()
   self.text_styles.push(default_text)
   self.begin_interaction_frame()
+  let previous = self.gestures.target
+  self.gestures.target = None
   self.deferred_draws.clear()
   let child = root.request_layout(self)
   // 正在拖动的东西的预览：布局和根元素一起算，预绘制、绘制在推迟的元素之后
@@ -572,6 +579,14 @@ fn Window::draw_frame(
   self.paint_deferred()
   self.paint_drag_preview(preview)
   self.end_interaction_frame()
+  if previous is Some(target) {
+    let same = self.gestures.target is Some(next) &&
+      next.id == target.id &&
+      (!self.gestures.tracking_pan || next.pan is Some(_))
+    if !same {
+      self.cancel_gestures(previous)
+    }
+  }
   self.app.text_system.finish_frame()
 }
 
@@ -852,6 +867,7 @@ pub fn Window::paint_backdrop_blur(
   corner_radii~ : @scene.Corners = @scene.Corners::all(0.0),
   corner_shape~ : @scene.CornerShape = Circular,
   color_matrix? : @scene.ColorMatrix,
+  glass? : @scene.LiquidGlass,
 ) -> Unit {
   self.scene.insert_backdrop_blur(
     self.device(bounds),
@@ -860,6 +876,11 @@ pub fn Window::paint_backdrop_blur(
     corner_radii=self.device_corners(corner_radii),
     corner_shape~,
     color_matrix?,
+    glass?=glass.map(g => {
+      ..g,
+      refraction: g.refraction * self.scale,
+      depth: g.depth * self.scale,
+    }),
   )
 }
 

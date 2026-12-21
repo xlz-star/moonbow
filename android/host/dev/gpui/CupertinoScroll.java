@@ -97,9 +97,13 @@ final class CupertinoScroll {
         return Math.abs(speed) > 100 ? Math.max(-8000, Math.min(8000, speed)) : 0;
     }
 
+    float releaseVelocity(long sinceSampleMs) {
+        return sinceSampleMs > STOP_MS ? 0 : (float)estimate();
+    }
+
     void release(long time, long sinceSampleMs) {
         // MOVE 之间按事件时间断开采样。UP 不参与拟合，只看收到最后一个样本后过了多久。
-        velocity = sinceSampleMs > STOP_MS ? 0 : estimate();
+        velocity = releaseVelocity(sinceSampleMs);
         distance = 0;
         released = time;
     }

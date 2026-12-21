@@ -8,7 +8,7 @@
 
 int gpui_moon_main(int argc, char **argv);
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
-typedef void (*Event)(int32_t, float, float, float, float);
+typedef int32_t (*Event)(int32_t, float, float, float, float);
 typedef void (*Edit)(moonbit_string_t, int32_t, int32_t, int32_t, int32_t);
 typedef int32_t (*Key)(moonbit_string_t, int32_t);
 typedef void (*Deliver)(int32_t, int64_t, moonbit_string_t, moonbit_string_t, moonbit_bytes_t);
@@ -178,8 +178,10 @@ static napi_value draw(napi_env env, napi_callback_info info) {
 static napi_value input(napi_env env, napi_callback_info info) {
   napi_value a[5];
   if (!args(env, info, 5, a)) return NULL;
-  event(numeric(a[0]), numeric(a[1]), numeric(a[2]), numeric(a[3]), numeric(a[4]));
-  return NULL;
+  bool handled = event(numeric(a[0]), numeric(a[1]), numeric(a[2]), numeric(a[3]), numeric(a[4]));
+  napi_value result;
+  napi_get_boolean(env, handled, &result);
+  return result;
 }
 
 static napi_value text_edit(napi_env env, napi_callback_info info) {

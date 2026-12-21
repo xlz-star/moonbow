@@ -692,6 +692,7 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 | 方法 | 触发时机 |
 |---|---|
 | `on_click` | 左键在同一元素上按下又松开（需要 `id`）。`window.click_count()` 可以区分双击 |
+| `on_touch(f, horizontal=true)` | 单指按压、横拖、松手或取消。需要稳定的 `id`，默认关闭横拖 |
 | `on_mouse_down(button, f)` / `on_mouse_up(button, f)` | 指定按键按下或松开 |
 | `on_mouse_move` / `on_scroll_wheel` | 鼠标移动、滚轮 |
 | `on_mouse_down_out` | 鼠标在元素外面按下，常用来关闭弹出层 |
@@ -700,6 +701,10 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 | `on_key_down` / `on_action` / `capture_action` | 键盘，见[第 6 节](#6-键盘动作按键绑定和焦点) |
 
 鼠标事件分两个阶段：捕获阶段按绘制顺序调用，冒泡阶段反过来。在回调里调用 `window.stop_propagation()` 可以停止传递；`occlude()` 让元素挡住下层，下层元素不算悬停，也收不到冒泡上来的鼠标事件。
+
+移动端在落指时向 `on_touch((event, window, app) => ...)` 发送 `Down(point)`，适合立即显示按压反馈。`point` 用窗口逻辑坐标。轻点会先发 `Up(point)`，再走原有 `on_click`。滚动、长按菜单、侧滑返回、失焦或目标移除会发 `Cancel`，不会再补发 `Up`。
+
+底栏可以在父容器设 `horizontal=true`，每个子项保留 `on_click`。越过系统拖动阈值后，横拖会取消子项按压，父容器至少收到一次 `Move(point)`，移出范围后仍能收到松手。只在收到过 `Move` 的 `Up` 里提交拖选。自动化可以用 `window.dispatch_touch(Down(point))` 等依次投递，首次 `Move` 的返回值表示是否已接管。该方法只分发触摸，测试普通点击可用 `tester.tap_at(point)`。
 
 ### 2. 布局与样式
 
@@ -791,7 +796,7 @@ fn member_card(
 | 尺寸 | `w`、`h`、`size`、`w_full`、`h_full`、`size_full`、`w_relative` / `h_relative`（父元素的比例），`min_w`、`min_h`、`max_w`、`max_h` |
 | 间距 | `p`、`px`、`py`、`pt`、`pr`、`pb`、`pl`，`m`、`mx`、`my`、`mt`、`mb`、`ml_auto`、`mx_auto`，`gap`、`gap_x`、`gap_y` |
 | 定位 | `absolute()` 加上 `top`、`right`、`bottom`、`left`、`left_relative` / `right_relative`、`top_full` / `bottom_full`，相对父元素定位 |
-| 外观 | `bg`，`backdrop_blur`，`border`、`border_t` / `border_r` / `border_b` / `border_l`，`border_color`，`rounded`、`corner_radii`（超过短边一半时按一半画，给很大的值得到胶囊或正圆），`shadow_sm` / `shadow_md` / `shadow_lg`、`shadow`，`opacity`、`group_opacity` |
+| 外观 | `bg`，`backdrop_blur`，`liquid_glass`，`border`、`border_t` / `border_r` / `border_b` / `border_l`，`border_color`，`rounded`、`corner_radii`（超过短边一半时按一半画，给很大的值得到胶囊或正圆），`shadow_sm` / `shadow_md` / `shadow_lg`、`shadow`，`opacity`、`group_opacity` |
 | 文字（子元素继承） | `text_size`、`text_color`、`font_weight`、`font_family`、`line_height`、`letter_spacing`、`italic`、`underline`、`line_through`、`truncate` |
 | 溢出 | `overflow_hidden`、`overflow_y_scroll(scroll)` |
 | 交互状态 | `hover`、`active`、`focus`、`drag_over`：可以改 `bg`、`border_color` 和 `text_color`（文字颜色传给里面没自己设颜色的文字和图标）；`group(名字)` 加 `group_hover` / `group_active`，鼠标在组里任何位置都算；`on_hover` 在鼠标进出时回调 |
@@ -802,6 +807,7 @@ fn member_card(
 - **边框颜色默认透明。** 只写 `border(1.0)` 什么也画不出来，要同时写 `border_color`。
 - `opacity(0.5)` 让每个图元分别变成半透明。开关、卡片等有重叠内容的控件可以用 `group_opacity(0.5)`，先画好整个子树再淡出，白色滑块仍能遮住轨道。两者都保留布局和命中。整体透明度在 0 和 1 之间时，每个嵌套深度复用一张视口大小的透明纹理，组内背景滤镜只采样本组已画出的内容。
 - **背景模糊需要透出底色。** 例如 `@ui.div().rounded(30.0).backdrop_blur(22.0).bg(@scene.rgba(0xffffffb3U))`。模糊从当前帧已画出的内容取样，结果只写入圆角和祖先裁剪的交集，之后再画填充、边框和子元素。若还要裁剪子元素，加上 `overflow_hidden()`。
+- `@ui.div().rounded(999).liquid_glass(blur=4, refraction=10, depth=16, highlight=0.65, light_x=0.32, light_y=0.1, tint=@scene.rgba(0xffffff26U))` 从同层背景取样，在边缘折射并叠加色调和高光。前三项分别控制高斯标准差、最大偏移、边缘宽度，单位为逻辑像素。`blur=0` 仍有折射。光源位置相对元素左上角归一化，可按手指位置更新。适合底栏、滑块等小区域。避免再加不透明填充。
 - `backdrop_blur(sigma)` 和 `shadow(..., blur=sigma)` 都使用逻辑像素表示的高斯标准差。前者传非正值时关闭。迁移 Flutter 的 `ImageFilter.blur` 可直接使用 sigma，`BoxShadow.blurRadius` 的正值需先换算成 `radius * 0.57735 + 0.5`。
 - `rounded(13.0, shape=Continuous)` 和 `corner_radii(radii, shape=Continuous)` 选用连续圆角。背景、阴影、边框及 `overflow_hidden()` 的子元素裁剪使用同一轮廓。省略 `shape` 时沿用圆弧。
 - `backdrop_blur(30.0, color_matrix=matrix)` 先变换背景颜色，再模糊。传 `0.0` 可只变换颜色。`@scene.ColorMatrix` 的 `r`、`g`、`b`、`a` 四行各为五元组，依次填写非预乘 RGBA 系数和偏移。与 Flutter `ColorFilter.matrix` 一样，偏移 `255.0` 表示增加一个完整通道值。
@@ -1584,6 +1590,34 @@ impl @ui.Render for Switch with fn render(self, window, cx) {
 
 **变换**：`translate`、`scale`、`rotate`、`transform` 以元素中心为原点做平移、缩放、旋转，只影响绘制和鼠标命中，不影响布局。旋转后的命中区域按实际形状判断，鼠标事件的位置会换回元素自己的坐标。`motion_transform(MotionTransform)` 一次套上平移、旋转、缩放和不透明度，配合 `transition` 或 `spring` 做组合动画。完整的演示见 `examples/motion`。
 
+#### 页面转场与交互式返回
+
+在应用状态里创建一次 `nav : @kit.Navigation[Route] = @kit.Navigation::new("main")`。路由需要实现 `Eq`。`stack` 从根页排到当前页，每项用稳定的路由标识，表单草稿等可变数据单独保存。渲染时传入当前栈。
+
+```moonbit
+nav.render(
+  window, stack,
+  route => page(route).into_any(),
+  (w, app) => try_pop(w, app),
+  interactive=!has_modal && !has_unsaved_edits,
+  handle_back=has_modal || has_unsaved_edits || stack.length() > 1,
+  sheet=route => route is Compose,
+  sheet_handle_height=88,
+  on_released=route => release_resources(route),
+)
+```
+
+- `try_pop` 沿用应用自己的返回逻辑。允许时同步出栈并返回 `true`，拒绝、仅关闭弹层或等待确认时返回 `false`。两种结果都消费系统返回。根页需要系统接手时令 `handle_back=false`。返回按钮也能调用 `window.dispatch_back(Invoked)`。
+- 桌面单按 Escape 时先匹配按键绑定，再沿焦点路径分发。两者都未处理时，哪怕没有焦点，也会触发最上层的返回处理器。控件已消费 Escape 时用 `window.stop_propagation()`，只想阻止默认返回时用 `window.prevent_default()`。带修饰键和按住重复的 Escape 不触发默认返回。
+- 默认只在栈深大于一时接管返回。`interactive=false` 禁用手势预览，普通返回仍走守卫。取消不会调用守卫。iOS 从起始边缘 20 点内向屏内拖动，RTL 镜像。松手速度达到每秒一屏时按方向决定，否则以半屏为界。Android 14 起采用系统返回进度及最终决定。编辑器有焦点时不开始拖拽预览。
+- `Navigation::render` 和 `Sheet::new` 在拖动时直接使用手势位移，松手后沿用速度。默认弹簧周期 `duration=480` 毫秒，阻尼比 `0.9`，实际结束时间随速度和距离变化。传 `spring=@ui.Spring::new(480).with_damping(0.92).config()` 可自定义物理参数。`duration=0` 或系统减少动态效果时直接结束动画。
+- 栈尾增加时新页推入，出栈时旧页滑出。只对业务栈顶调用 `page`，被覆盖的页面保留上次绘制的图元。转场期间回放不登记输入。直接恢复多层栈时，若上一级没有画过，返回时跳过转场，普通返回仍然可用。
+- 加载数据等业务操作放在路由变更处。切页时清理上一帧已登记的焦点，可以提前为新页设置独立的 `FocusHandle`，首个可交互帧再启用输入法。`on_released` 在离场完成后执行，同层替换时当帧释放。
+- `sheet` 选中的全屏页面从底部进入，默认从顶部 56 个逻辑像素内下拉关闭。`sheet_handle_height` 可以覆盖留白和标题栏。普通底部面板先调用 `let panel = @kit.Sheet::new(window, "menu", open)`，在 `panel.visible` 时调用 `panel.render(card, dismiss, draggable=true, handle_height=48)`。拖动区外照常滚动。遮罩、系统返回和下拉关闭共用 `dismiss`，若业务保持 `open` 则回弹。减少动态效果时跳过位移动画。
+- 自定义弹层可以保存 `@kit.PageSnapshot::new()`，使用 `snapshot.capture(child)` 录制，离场时用 `snapshot.replay(x=0, y=0.1)` 在同一窗口的等大容器里重画。位移按宽高比例计，回放没有输入监听。需要遮挡底层点击时给父容器加 `occlude()`。窗口级 `deferred` 弹层要单独处理。
+
+升级已有宿主时，iOS 重新编译即可。Android 工程使用 compileSdk 34 或更高，在 `<application>` 上启用 `android:enableOnBackInvokedCallback="true"`。继承 `GPUIActivity` 时移除重复注册的返回回调和返回键拦截。鸿蒙 `Index.ets` 页面添加 `onBackPress(): boolean { return this.controller.back() }`。三端都要重新构建原生宿主和 MoonBit 库。
+
 **定时器**：
 
 - `cx.after(毫秒, 回调)` 到点后在本实体的更新里调用回调，实体已经释放的话就不调用。
@@ -2228,7 +2262,8 @@ fn file_actions() -> @ui.Div {
 | `NumberInput` | 给已有的 `TextInput` 加上减号、加号和上下方向键步进。组件只发出步长，上下界由调用方处理 |
 | `DatePicker` | 受控月历：选中日、今天、相邻月份、每周起始日，可自定义星期标题和单元格装饰 |
 | `Resizable` | 可拖动的双栏，支持左右和上下排列、最小尺寸 |
-| `Sheet` | 底部弹出面板，带遮罩和可中途反转的进出场动画 |
+| `Navigation`、`PageSnapshot` | [页面转场、交互式返回和绘制回放](#页面转场与交互式返回) |
+| `Sheet` | 底部弹出面板，支持拖动、甩动关闭、回弹和可中断的进出场动画 |
 | `kit/editor` 的 `Editor` | 多行文本编辑：行号、软换行、语法高亮、输入法、撤销重做、查找替换。文本模型来自 `xlz-star/editing` |
 
 和 gpui-kit 的差别：

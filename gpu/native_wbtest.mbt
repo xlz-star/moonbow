@@ -368,3 +368,45 @@ test "同透明度图层嵌套重放，组内背景变换和模糊只读取当�
     }
   }
 }
+
+///|
+test "玻璃移动光源使缓存失效，原生和 wgpu 高光及颜色一致" {
+  guard @host.MACOS || @host.WINDOWS else { return }
+  let renderer = @native_gpu.Renderer::offscreen(128U, 64U)
+  defer renderer.release()
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new()
+  let bg = @scene.rgb(0U)
+  for left in [true, false] {
+    scene.clear()
+    let glass : @scene.LiquidGlass = {
+      refraction: 8,
+      depth: 14,
+      highlight: 1,
+      light_x: if left {
+        0.2
+      } else {
+        0.8
+      },
+      light_y: 0,
+      tint: @scene.rgba(0xff000040U),
+    }
+    scene.insert_backdrop_blur(
+      @scene.Bounds::new(8, 8, 112, 48),
+      6,
+      glass~,
+      corner_radii=@scene.Corners::all(16),
+    )
+    renderer.draw(scene, atlas, bg)
+    let pixels = renderer.read_pixels()
+    let expected = render_offscreen(scene, atlas, bg, 128U, 64U)
+    let l = pixels[(128 * 8 + 30) * 4 + 1].to_int()
+    let r = pixels[(128 * 8 + 97) * 4 + 1].to_int()
+    assert_true(if left { l > r + 70 } else { r > l + 70 })
+    let mid = (128 * 32 + 64) * 4
+    assert_true(pixels[mid].to_int() - pixels[mid + 1].to_int() > 50)
+    for i in 0..<pixels.length() {
+      assert_true((pixels[i].to_int() - expected[i].to_int()).abs() <= 3)
+    }
+  }
+}

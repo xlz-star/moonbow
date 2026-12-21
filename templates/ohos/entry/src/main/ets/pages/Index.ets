@@ -9,6 +9,7 @@ struct Index {
   aboutToAppear(): void { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE) }
   onPageShow(): void { this.controller.setVisible(true) }
   onPageHide(): void { this.controller.setVisible(false) }
+  onBackPress(): boolean { return this.controller.back() }
   aboutToDisappear(): void { this.controller.close() }
 
   build() {

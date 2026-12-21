@@ -68,6 +68,11 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             SCROLL_MOVE = 5, SCROLL_END = 6, MEMORY_WARNING = 7;
     private static final int DRAG_START = 9, DRAG_MOVE = 10, DRAG_END = 11,
             MOMENTUM_MOVE = 12, MOMENTUM_END = 13;
+    private static final int BACK_START = 14, BACK_MOVE = 15, BACK_CANCEL = 16, BACK_INVOKE = 17,
+            PAN_START = 18, PAN_MOVE = 19, PAN_END = 20, PAN_CANCEL = 21, CAN_BACK = 22;
+    private static final int TOUCH_DOWN = 24, TOUCH_MOVE = 25, TOUCH_UP = 26, TOUCH_CANCEL = 27;
+    private Object backCallback;
+    private boolean previewing;
     private static GPUIActivity current;
     private final Choreographer choreographer = Choreographer.getInstance();
     private long scheduled = -1;
@@ -283,9 +288,86 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         setFocused(hasWindowFocus());
     }
 
+    // API 33、34 的类型只放在对应的内部类里，旧系统不加载这些类。
+    private static class Back33 implements android.window.OnBackInvokedCallback {
+        final GPUIActivity host;
+        Back33(GPUIActivity host) { this.host = host; }
+
+        static void register(GPUIActivity host, boolean enabled) {
+            if (enabled) {
+                Back33 callback = Build.VERSION.SDK_INT >= 34 ? new Back34(host) : new Back33(host);
+                host.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                host.backCallback = callback;
+            } else {
+                host.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((Back33)host.backCallback);
+                host.backCallback = null;
+            }
+        }
+
+        @Override public void onBackInvoked() {
+            if (host.backCallback == this) host.onBackPressed();
+        }
+    }
+
+    private static final class Back34 extends Back33 implements android.window.OnBackAnimationCallback {
+        Back34(GPUIActivity host) { super(host); }
+
+        @Override public void onBackStarted(android.window.BackEvent event) {
+            if (host.backCallback != this) return;
+            host.cancelGesture();
+            host.flushEdits();
+            host.previewing = nativeEvent(BACK_START, event.getSwipeEdge(), 0, event.getProgress(), 0);
+            host.wake();
+        }
+
+        @Override public void onBackProgressed(android.window.BackEvent event) {
+            if (host.backCallback != this || !host.previewing) return;
+            nativeEvent(BACK_MOVE, 0, 0, event.getProgress(), 0);
+            host.wake();
+        }
+
+        @Override public void onBackCancelled() {
+            if (host.backCallback == this) host.cancelBack();
+        }
+    }
+
+    private void cancelBack() {
+        if (!previewing) return;
+        previewing = false;
+        nativeEvent(BACK_CANCEL, 0, 0, 0, 0);
+        wake();
+    }
+
+    private void syncBack() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        // 根页面交还系统。默认优先级让输入法先处理返回。
+        boolean enabled = focused && (previewing || nativeEvent(CAN_BACK, 0, 0, 0, 0));
+        if (enabled != (backCallback != null)) Back33.register(this, enabled);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        if (active && current == this) {
+            previewing = false;
+            cancelGesture();
+            flushEdits();
+            if (nativeEvent(BACK_INVOKE, 0, 0, 0, 0)) {
+                wake();
+                return;
+            }
+        }
+        super.onBackPressed();
+    }
+
     private void setFocused(boolean value) {
         if (focused == value) return;
         focused = value;
+        if (!value) {
+            cancelBack();
+            cancelGesture();
+            syncBack();
+        }
         nativeEvent(value ? ACTIVE : INACTIVE, 0, 0, 0, 0);
         wake();
     }
@@ -348,6 +430,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             showRenderError();
             return;
         }
+        syncBack();
         if (delay == 0 || (cupertino != null ? cupertino.coasting() : !fling.isFinished())) wake();
         else if (delay > 0) schedule((long)Math.ceil(delay));
     }
@@ -374,7 +457,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private CupertinoScroll cupertino;
     private long cupertinoSampleNanos;
     private boolean touching;
-    private boolean scrolling, suppressTap;
+    private boolean scrolling, panning, suppressTap;
+    private boolean pressed, selecting;
     private float anchorX, anchorY, lastX, lastY;
 
     private void configureGestures() {
@@ -384,9 +468,35 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         fling = new OverScroller(this);
     }
 
+    private void beginPress() {
+        pressed = !suppressTap && nativeEvent(TOUCH_DOWN, anchorX, anchorY, 0, 0);
+        if (pressed) wake();
+    }
+
+    // 两种滚动策略各自判断起拖阈值。首次偏移直接交给横拖目标，即使只在 UP 越过阈值。
+    private boolean dragPress(float x, float y, boolean end) {
+        if (!pressed) return false;
+        if (!selecting) {
+            selecting = nativeEvent(TOUCH_MOVE, x, y, 0, 0);
+            if (!selecting) {
+                pressed = false;
+                return false;
+            }
+        } else if (!end) {
+            nativeEvent(TOUCH_MOVE, x, y, 0, 0);
+        }
+        if (end) {
+            nativeEvent(TOUCH_UP, x, y, 0, 0);
+            selecting = pressed = false;
+            cancelGesture();
+        }
+        wake();
+        return true;
+    }
+
     // 手势锚点固定在按下处，惯性阶段沿用同一组 Started / Moved / Ended。
     private boolean touch(MotionEvent event) {
-        if (!active) return false;
+        if (!active || previewing) return false;
         if (cupertino != null) return touchCupertino(event);
         int action = event.getActionMasked();
         float x = event.getX(), y = event.getY();
@@ -398,6 +508,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             anchorY = y / scale;
             lastX = x;
             lastY = y;
+            beginPress();
         } else if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
             cancelGesture();
             return true;
@@ -405,20 +516,37 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (tracker == null) return true;
         tracker.addMovement(event);
         if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
-            if (!scrolling) {
+            if (!scrolling && !panning) {
                 float dx = x - lastX, dy = y - lastY;
                 double distance = Math.hypot(dx, dy);
                 int slop = gestures.getScaledTouchSlop();
-                if (distance > slop) {
+                if (selecting || distance > slop) {
+                    if (dragPress(x / scale, y / scale, action == MotionEvent.ACTION_UP)) return true;
                     // 沿拖动方向扣掉一次触摸阈值。保留越界余量，避免起拖时内容跳动。
                     float fraction = (float) (slop / distance);
                     lastX += dx * fraction;
                     lastY += dy * fraction;
-                    scrolling = true;
-                    nativeEvent(SCROLL_START, anchorX, anchorY, 0, 0);
+                    panning = Math.abs(dy) > Math.abs(dx) && nativeEvent(PAN_START, anchorX, anchorY, dx / scale, dy / scale);
+                    if (!panning) {
+                        scrolling = true;
+                        nativeEvent(SCROLL_START, anchorX, anchorY, 0, 0);
+                    }
                 }
             }
             if (scrolling) moveScroll(x, y);
+            if (panning) {
+                boolean end = action == MotionEvent.ACTION_UP;
+                if (end) tracker.computeCurrentVelocity(1000, gestures.getScaledMaximumFlingVelocity());
+                nativeEvent(end ? PAN_END : PAN_MOVE, x / scale - anchorX, y / scale - anchorY, 0,
+                        end ? tracker.getYVelocity() / scale : 0);
+                if (end) {
+                    panning = false;
+                    tracker.recycle();
+                    tracker = null;
+                }
+                wake();
+                return true;
+            }
         }
         if (action == MotionEvent.ACTION_UP) {
             if (!scrolling && !suppressTap) {
@@ -442,6 +570,10 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private void tap(float x, float y) {
         flushEdits();
+        if (pressed) {
+            pressed = false;
+            if (!nativeEvent(TOUCH_UP, x, y, 0, 0)) return;
+        }
         // 已聚焦的输入框可能被系统收起键盘。忙帧不更新编辑器，请求保留到下次同步。
         showOnTap = session != null;
         nativeEvent(TAP, x, y, 0, 0);
@@ -471,14 +603,28 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             anchorX = x;
             anchorY = y;
             cupertino.down(time, x, y);
+            beginPress();
         } else if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
             cancelGesture();
         } else if (touching && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
             // UP 可以带上最后一段位置，不能用它重复采样估速。
             float delta = cupertino.move(time, x, y, action == MotionEvent.ACTION_MOVE);
-            if (!scrolling && cupertino.dragging()) {
-                scrolling = true;
-                nativeEvent(DRAG_START, anchorX, anchorY, 0, 0);
+            if (!scrolling && !panning && cupertino.dragging()) {
+                if (dragPress(x, y, action == MotionEvent.ACTION_UP)) return true;
+                panning = !cupertino.horizontal() && nativeEvent(PAN_START, anchorX, anchorY, x - anchorX, y - anchorY);
+                if (!panning) {
+                    scrolling = true;
+                    nativeEvent(DRAG_START, anchorX, anchorY, 0, 0);
+                }
+            }
+            if (panning) {
+                boolean end = action == MotionEvent.ACTION_UP;
+                long elapsed = (delivered - cupertinoSampleNanos) / 1_000_000L;
+                nativeEvent(end ? PAN_END : PAN_MOVE, x - anchorX, y - anchorY, 0,
+                        end ? cupertino.releaseVelocity(elapsed) : 0);
+                if (end) touching = panning = false;
+                wake();
+                return true;
             }
             if (delta != 0) moveCupertino(DRAG_MOVE, delta);
             if (action == MotionEvent.ACTION_UP) {
@@ -508,6 +654,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     private void cancelGesture() {
+        if (pressed) {
+            pressed = selecting = false;
+            nativeEvent(TOUCH_CANCEL, 0, 0, 0, 0);
+            wake();
+        }
+        if (panning) {
+            panning = false;
+            nativeEvent(PAN_CANCEL, 0, 0, 0, 0);
+            wake();
+        }
         if (cupertino != null) {
             touching = false;
             if (scrolling || cupertino.coasting()) {

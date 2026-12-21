@@ -119,6 +119,7 @@ let shaders_wgsl : String =
   #|  // x 是缩小后的 sigma，y 是合成不透明度（负值表示中间步骤或呈现）
   #|  // z 为正时逐像素合成同尺寸图层，值为整层不透明度，呈现帧时为 1
   #|  // w 为 1 时逐像素变换，为 2 时先变换再对 2×2 像素取均值
+  #|  // w 为 -1 时合成玻璃，color_r/g/b 分别存折射参数、光源坐标和表面色
   #|  params: vec4<f32>,
   #|  bounds: vec4<f32>,
   #|  corner_radii: vec4<f32>,
@@ -850,6 +851,32 @@ let shaders_wgsl : String =
   #|  return vec4<f32>(result.rgb * result.a, result.a);
   #|}
   #|
+  #|// 在圆角等距线上沿内法线取景。采样位移在边缘最大，平滑衰减到平坦的中心。
+  #|fn liquid_glass(b: Backdrop, input: BackdropVarying, distance: f32, aa: f32, inv: vec2<f32>) -> vec4<f32> {
+  #|  let p = input.local;
+  #|  let depth = min(b.color_r.y, 0.5 * min(b.bounds.z, b.bounds.w));
+  #|  let light = (p - b.bounds.xy) / b.bounds.zw - b.color_g.xy;
+  #|  let spot = exp(-7.0 * dot(light, light));
+  #|  var texel = input.texel;
+  #|  var shine = 0.08 * spot;
+  #|  if (depth > 0.0 && distance > -depth) {
+  #|    // 使用与裁剪相同的 SDF，连续圆角和不等半径也能得到一致的法线。
+  #|    let gradient = vec2<f32>(
+  #|      rounded_rect_sdf(p + vec2<f32>(0.25, 0.0), b.bounds, b.corner_radii),
+  #|      rounded_rect_sdf(p + vec2<f32>(0.0, 0.25), b.bounds, b.corner_radii)) - vec2<f32>(distance);
+  #|    let normal = gradient / max(length(gradient), 1.0e-5);
+  #|    let bevel = smoothstep(-depth, 0.0, distance);
+  #|    let offset = normal * (b.color_r.x * bevel);
+  #|    texel -= transform_point(offset, b.transform, vec4<f32>(0.0)) * b.region.zw;
+  #|    let rim = exp(1.1 * min(distance, 0.0) * aa);
+  #|    let facing = saturate(dot(normal, b.color_g.xy * 2.0 - vec2<f32>(1.0)));
+  #|    shine += bevel * (0.10 + 0.55 * spot + 0.35 * facing) * (0.30 + 1.35 * rim);
+  #|  }
+  #|  let sample = backdrop_sample(texel, b.limits.xy, inv);
+  #|  let base = vec4<f32>(sample.rgb / max(sample.a, 1.0e-7), sample.a);
+  #|  return over(over(base, b.color_b), vec4<f32>(vec3<f32>(1.0), saturate(shine * b.color_r.z)));
+  #|}
+  #|
   #|@fragment
   #|fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
   #|  let b = b_backdrops[input.id];
@@ -872,12 +899,17 @@ let shaders_wgsl : String =
   #|    return vec4<f32>(c.rgb / max(c.a, 1.0e-7), c.a);
   #|  }
   #|  var alpha = 1.0;
+  #|  let inv = vec2<f32>(1.0) / vec2<f32>(textureDimensions(t_atlas, 0));
   #|  if (b.params.y >= 0.0) {
   #|    let mask = coverage(input.local, b.content_mask, b.mask_radii, aa, input.position.xy, b.clip, b.clip_radii);
-  #|    alpha = b.params.y * mask * mask_coverage(input.local, b.bounds, b.corner_radii, aa);
+  #|    let distance = rounded_rect_sdf(input.local, b.bounds, b.corner_radii);
+  #|    alpha = b.params.y * mask * saturate(0.5 - distance * aa);
   #|    if (alpha <= 0.0) { return vec4<f32>(0.0); }
+  #|    if (b.params.w < 0.0) {
+  #|      let glass = liquid_glass(b, input, distance, aa, inv);
+  #|      return vec4<f32>(glass.rgb, glass.a * alpha);
+  #|    }
   #|  }
-  #|  let inv = vec2<f32>(1.0) / vec2<f32>(textureDimensions(t_atlas, 0));
   #|  let limit = b.limits.xy;
   #|  var color = backdrop_sample(input.texel, limit, inv);
   #|  let sigma = b.params.x;

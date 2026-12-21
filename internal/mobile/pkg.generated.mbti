@@ -13,7 +13,7 @@ pub fn defer_reply(() -> Unit) -> Unit
 
 pub fn edit(String, Int32, Int32, Int32, Int32) -> Unit
 
-pub fn event(Int32, Float, Float, Float, Float) -> Unit
+pub fn event(Int32, Float, Float, Float, Float) -> Bool
 
 pub fn flush_input() -> Unit
 

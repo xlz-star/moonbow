@@ -1210,6 +1210,12 @@ pub(all) struct MotionTokens {
 }
 pub fn MotionTokens::new() -> Self
 
+pub struct Navigation[T] {
+  // private fields
+}
+pub fn[T] Navigation::new(String) -> Self[T]
+pub fn[T : Eq] Navigation::render(Self[T], @ui.Window, Array[T], (T) -> @ui.AnyElement, (@ui.Window, @ui.App) -> Bool, interactive? : Bool, handle_back? : Bool, sheet? : (T) -> Bool, sheet_handle_height? : Float, on_released? : (T) -> Unit, duration? : Double, spring? : @ui.SpringConfig) -> @ui.Div
+
 pub struct NumberInput {
   // private fields
 }
@@ -1227,6 +1233,13 @@ pub(all) enum OwnedMenuItem {
   Submenu(OwnedMenu)
 }
 pub fn OwnedMenuItem::action(String, @ui.Action, checked? : Bool, disabled? : Bool) -> Self
+
+pub struct PageSnapshot {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] PageSnapshot::capture(Self, E) -> @ui.AnyElement
+pub fn PageSnapshot::new() -> Self
+pub fn PageSnapshot::replay(Self, x? : Float, y? : Float) -> @ui.AnyElement
 
 pub struct Popover {
   // private fields
@@ -1694,8 +1707,8 @@ pub struct Sheet {
   visible : Bool
   // private fields
 }
-pub fn Sheet::new(@ui.Window, String, Bool, duration? : Double) -> Self
-pub fn Sheet::render(Self, @ui.Div, (@ui.Window, @ui.App) -> Unit, backdrop? : @ui.Div, inset? : Float, distance? : Float) -> @ui.Div
+pub fn Sheet::new(@ui.Window, String, Bool, duration? : Double, spring? : @ui.SpringConfig) -> Self
+pub fn Sheet::render(Self, @ui.Div, (@ui.Window, @ui.App) -> Unit, backdrop? : @ui.Div, inset? : Float, distance? : Float, draggable? : Bool, handle_height? : Float) -> @ui.Div
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Size {

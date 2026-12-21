@@ -296,6 +296,40 @@ test "背景模糊使用设备像素，交互与普通元素都先画阴影再�
 }
 
 ///|
+test "清晰玻璃的边缘参数随设备缩放，归一化光源和颜色不缩放" {
+  let tint = @scene.rgba(0xAABBCC33U)
+  let scene = draw(
+    @ui.div()
+    .size(64)
+    .rounded(999)
+    .liquid_glass(
+      blur=0,
+      depth=9,
+      refraction=6,
+      highlight=0.4,
+      light_x=0.25,
+      light_y=0.75,
+      tint~,
+    ),
+    scale=2,
+  ).scene()
+  let filter = scene.backdrops()[0]
+  assert_eq(filter.sigma, 0.0F)
+  assert_eq(filter.corner_radii, @scene.Corners::all(64))
+  assert_eq(
+    filter.glass,
+    Some({
+      refraction: 12,
+      depth: 18,
+      highlight: 0.4,
+      light_x: 0.25,
+      light_y: 0.75,
+      tint,
+    }),
+  )
+}
+
+///|
 test "连续圆角弹窗的前景裁剪按边框收缩，颜色矩阵不随屏幕倍率缩放" {
   let matrix : @scene.ColorMatrix = {
     r: (1.39, -0.56, -0.11, 0.0, 0.30),

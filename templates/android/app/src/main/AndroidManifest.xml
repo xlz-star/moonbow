@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
     <application android:allowBackup="false" android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true"
         android:label="__DISPLAY_NAME__" android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <!-- 可以换成 dev.gpui.GPUIActivity 的子类，保留 singleTask 和启动过滤器。 -->

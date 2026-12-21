@@ -61,6 +61,8 @@ typedef struct {
   Pipeline pipelines[sizeof(shaders) / sizeof(shaders[0])];
 #ifdef __ANDROID__
   struct FrameQueue *queue, *recording;
+  // 帧录制和回放互斥。仅根纹理使用此矩形，工作纹理和窗口始终独立绘制。
+  GLint damage[4];
 #endif
 } Renderer;
 
@@ -404,6 +406,25 @@ static int prepare_attachment(Renderer *r, int i, GLsizei w, GLsizei h) {
 
 #include "attachments.h"
 
+#ifdef __ANDROID__
+void gpui_android_damage(Renderer *r, int32_t x, int32_t y, int32_t w, int32_t h) {
+  r->damage[0] = x;
+  r->damage[1] = r->height - y - h;
+  r->damage[2] = w;
+  r->damage[3] = h;
+}
+
+static void root_scissor(Renderer *r, int root) {
+  if (!r->damage[2]) return;
+  if (root) {
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(r->damage[0], r->damage[1], r->damage[2], r->damage[3]);
+  } else {
+    glDisable(GL_SCISSOR_TEST);
+  }
+}
+#endif
+
 int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float alpha,
                           int32_t bw, int32_t bh, int32_t layers) {
 #ifdef __ANDROID__
@@ -427,6 +448,9 @@ int32_t gpui_native_begin(Renderer *r, float red, float green, float blue, float
   }
   r->opaque = alpha == 1.0f;
   glBindFramebuffer(GL_FRAMEBUFFER, bw ? r->attachments[0].fbo : 0);
+#ifdef __ANDROID__
+  root_scissor(r, 1);
+#endif
   glClearColor(red, green, blue, alpha);
   glClear(GL_COLOR_BUFFER_BIT);
   if (!gl_error("clear")) return 1;
@@ -466,6 +490,28 @@ void gpui_native_draw(Renderer *r, int32_t binding, Texture *texture, int32_t st
   }
 }
 
+#ifdef __ANDROID__
+// 从 RGBA8 根附件复制到同格式的工作纹理左上角。两者均为单采样。
+// 纯色区域只复制一个纹素，可供多个相互独立的实例共用。
+void gpui_android_glass(Renderer *r, int32_t x, int32_t y, int32_t w, int32_t h,
+                        int32_t start, int32_t count) {
+  if (r->recording) {
+    record_command(r->recording, (Command){.binding = -1, .glass = {x, y, w, h, start, count}});
+    return;
+  }
+  Attachment *root = &r->attachments[0], *scratch = &r->attachments[1];
+  int top = root->height - y;
+  root_scissor(r, 0);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scratch->fbo);
+  glBlitFramebuffer(x, top - h, x + w, top, 0, scratch->height - h, w, scratch->height,
+                    GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, root->fbo);
+  root_scissor(r, 1);
+  glBindTexture(GL_TEXTURE_2D, scratch->name);
+  gpui_native_draw(r, 7, NULL, start, count);
+}
+#endif
+
 void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_t h,
                         int32_t index, int32_t load) {
 #ifdef __ANDROID__
@@ -478,6 +524,8 @@ void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_
   // 工作纹理的有效区域从左上角开始，GL 视口从左下角计量。
   glViewport(0, dst < 0 ? 0 : r->attachments[dst].height - h, w, h);
 #ifdef __ANDROID__
+  root_scissor(r, dst == 0);
+  if (dst < 0) r->damage[2] = 0;
   // 根纹理和窗口同尺寸、同原点。不透明单采样窗口可逐像素复制，
   // 不必在全屏片元着色器中解预乘再混合。透明组仍按原透明度合成。
   if (src == 0 && dst < 0 && r->opaque && !r->sample_buffers) {
@@ -511,7 +559,7 @@ uint32_t gpui_native_end(Renderer *r) {
 static void draw_shadow_batch(Renderer *r, const Command *c) {
   ShadowCover box = c->draw.cover;
   int start = c->draw.start, count = c->draw.count;
-  if (!box.right) {
+  if (!box.right || r->damage[2]) {
     gpui_native_draw(r, 2, NULL, start, count);
     return;
   }
@@ -552,7 +600,10 @@ static uint32_t replay_frame(Renderer *r, FrameQueue *q) {
                                     q->bw, q->bh, q->layers)) return UINT32_MAX - 1;
   for (size_t i = 0; i < q->count; ++i) {
     Command *c = &q->commands[i];
-    if (c->binding == 2) {
+    if (c->binding == -1) {
+      gpui_android_glass(r, c->glass.x, c->glass.y, c->glass.width, c->glass.height,
+                         c->glass.start, c->glass.count);
+    } else if (c->binding == 2) {
       draw_shadow_batch(r, c);
     } else if (c->binding) {
       gpui_native_draw(r, c->binding, c->draw.texture, c->draw.start, c->draw.count);

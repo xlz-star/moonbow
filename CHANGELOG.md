@@ -1,5 +1,15 @@
 # 更新日志
 
+## 框架 0.9.0、CLI 0.10.0
+
+- 导航和底部面板支持 `spring`，松手后保持速度，短距离拖动也会平滑收尾。`duration` 控制默认弹簧的周期。
+- 新增 `Div::liquid_glass`，可调整背景折射、模糊、表面色和光源位置。新增 `Div::on_touch` 和 `Window::dispatch_touch`，支持移动端落指反馈和横向拖选。已有工程需同步更新移动宿主并重新编译。
+- 新增 `kit.Navigation` 和 `PageSnapshot`，支持双页转场、滑动返回、全屏面板和离场完成回调。底部 `Sheet` 可开启拖动关闭，业务拒绝关闭时回弹。
+- iOS 支持边缘返回，Android 14 起支持预测性返回，旧版 Android 和鸿蒙支持系统返回。已有 Android 和鸿蒙工程请按[宿主接入说明](README.md#页面转场与交互式返回)更新。
+- 桌面未被控件处理的 Escape 可关闭顶层面板或返回上一页。修复移动端导入 `kit` 时桌面进程依赖导致的构建失败。
+- 优化液态玻璃的局部失效、背景缓存复用、零模糊路径、透明图元合批和文字图集增量更新，减少 Android GLES 上的整帧重绘。
+- CLI 新建项目默认依赖 Moonbow 0.9.0。
+
 ## 框架 0.8.0、CLI 0.9.0
 
 - 支持 Mooncakes 包通过 `moonbow-plugin.json` 声明宿主源码、系统库、权限和 Android 依赖。`mb plugins` 列出插件并生成注册代码，`mb plugins --check` 只校验锁文件。

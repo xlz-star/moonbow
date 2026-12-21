@@ -17,7 +17,7 @@ pub using @channel {
 #borrow(frame, event, edit, key, deliver)
 extern "C" fn application_main(
   frame : FuncRef[(UInt64, UInt32, UInt32, Float, Int32) -> Double],
-  event : FuncRef[(Int32, Float, Float, Float, Float) -> Unit],
+  event : FuncRef[(Int32, Float, Float, Float, Float) -> Bool],
   edit : FuncRef[(String, Int32, Int32, Int32, Int32) -> Unit],
   key : FuncRef[(String, Int32) -> Bool],
   deliver : FuncRef[(Int32, Int64, String, String, Bytes) -> Unit],

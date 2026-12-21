@@ -110,6 +110,51 @@ test "背景模糊从裁剪外取样，变换后只写到圆角内，保留前�
 }
 
 ///|
+test "透明玻璃在圆角内折射裁剪外条纹，零模糊保留清晰前景" {
+  let scene = @scene.Scene::new()
+  scene.insert_quad(
+    @scene.Quad::new(
+      @scene.Bounds::new(25, 0, 5, 64),
+      background=Solid(@scene.rgb(0xff0000U)),
+    ),
+  )
+  let glass : @scene.LiquidGlass = {
+    refraction: 10,
+    depth: 16,
+    highlight: 0,
+    light_x: 0,
+    light_y: 0,
+    tint: @scene.transparent,
+  }
+  scene.insert_backdrop_blur(
+    @scene.Bounds::new(16, 12, 64, 40),
+    0,
+    corner_radii=@scene.Corners::all(20),
+    glass~,
+    content_mask=@scene.ContentMask::new(@scene.Bounds::new(16, 12, 4, 40)),
+  )
+  scene.insert_quad(
+    @scene.Quad::new(
+      @scene.Bounds::new(17, 32, 1, 1),
+      background=Solid(@scene.rgb(0x00ff00U)),
+    ),
+  )
+  let pixels = @gpu.render_offscreen(
+    scene,
+    @scene.Atlas::new(),
+    @scene.rgb(0U),
+    96U,
+    64U,
+  )
+  // 采样中心距圆心 sqrt(19.5² + 0.5²)，抗锯齿覆盖约 99.36%。
+  assert_true(near(pixel(pixels, 96, 16, 32), (253, 0, 0)))
+  assert_eq(pixel(pixels, 96, 18, 32), (255, 0, 0))
+  assert_eq(pixel(pixels, 96, 17, 32), (0, 255, 0))
+  assert_eq(pixel(pixels, 96, 16, 12), (0, 0, 0))
+  assert_eq(pixel(pixels, 96, 20, 32), (0, 0, 0))
+}
+
+///|
 test "背景高斯模糊在三倍屏的 18 和 22 逻辑像素处符合阶跃响应" {
   for sigma in [54, 66] {
     let scene = @scene.Scene::new()

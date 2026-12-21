@@ -53,3 +53,105 @@ test "滚动只向触点下的元素交付开始、位移和结束，结束后�
   assert_eq(window.mouse_position(), None)
   assert_eq(buttons, [])
 }
+
+///|
+test "预测返回、侧滑和面板相互排斥，取消后的旧事件不能再次提交" {
+  let w = @ui.Window::new(@ui.App::new())
+  let back = []
+  let pan = []
+  w.on_back(
+    "route",
+    (e, _, _) => {
+      back.push(e)
+      true
+    },
+    pan=(e, _, _) => {
+      pan.push(e)
+      true
+    },
+  )
+  assert_true(dispatch_gesture(w, 22, 0, 0, 0, 0))
+  assert_true(dispatch_gesture(w, 14, 0, 0, 0.1, 0))
+  assert_false(dispatch_gesture(w, 18, 24, 30, 0, 20))
+  assert_true(dispatch_gesture(w, 15, 0, 0, 0.6, 0))
+  assert_true(dispatch_gesture(w, 16, 0, 0, 0, 0))
+  assert_false(dispatch_gesture(w, 23, 0, 0, 0.8, 2))
+  assert_true(dispatch_gesture(w, 14, 1, 0, 0.2, 0))
+  assert_true(dispatch_gesture(w, 17, 0, 0, 0, 0))
+  assert_true(dispatch_gesture(w, 14, 0, 0, 0.1, 0))
+  assert_true(dispatch_gesture(w, 23, 0, 0, 0.3, -1.5))
+  assert_eq(back, [
+    Started(right=false, progress=0.1),
+    Progress(0.6),
+    Cancelled,
+    Started(right=true, progress=0.2),
+    Invoked,
+    Started(right=false, progress=0.1),
+    Released(0.3, -1.5),
+  ])
+  assert_false(dispatch_gesture(w, 18, 24, 30, 21, 20))
+  assert_true(dispatch_gesture(w, 18, 24, 30, 4, 20))
+  assert_false(dispatch_gesture(w, 14, 0, 0, 0, 0))
+  assert_true(dispatch_gesture(w, 19, 5, 60, 70, 200))
+  assert_true(dispatch_gesture(w, 20, 5, 64, 70, 250))
+  assert_eq(pan, [Begin({ x: 24, y: 30, }, 20), Move(60), End(64, 250)])
+}
+
+///|
+test "底栏跨帧接管子项横拖，越界松手，轻点只点击一次，竖滑和返回取消按压" {
+  let w = @ui.Window::new(@ui.App::new())
+  let bar : Array[@ui.TouchEvent] = []
+  let item : Array[@ui.TouchEvent] = []
+  let clicks = Ref(0)
+  fn draw() {
+    let div = @ui.div()
+      .id("bar")
+      .translate(20, 0)
+      .w(100)
+      .h(60)
+      .on_touch((e, _, _) => bar.push(e), horizontal=true)
+      .child(
+        @ui.div()
+        .id("item")
+        .occlude()
+        .size(48)
+        .on_touch((e, _, _) => item.push(e))
+        .on_click((_, _, _) => clicks.val += 1),
+      )
+    w.draw(div.into_any(), 300, 200, 2)
+  }
+  draw()
+  let p : @ui.Point = { x: 30, y: 20, }
+  let send = (kind, x, y) => dispatch_gesture(w, kind, x, y, 0, 0)
+  assert_false(send(24, 5, 20))
+  assert_true(send(24, 30, 20))
+  assert_eq(item, [Down(p)])
+  assert_eq(clicks.val, 0)
+  draw()
+  assert_true(send(25, 80, 23))
+  draw()
+  assert_true(send(26, 180, 90))
+  assert_eq(bar, [Down(p), Move({ x: 80, y: 23, }), Up({ x: 180, y: 90, })])
+  assert_eq(item, [Down(p), Cancel])
+  assert_eq(clicks.val, 0)
+  bar.clear()
+  assert_true(send(24, 30, 20))
+  assert_true(send(26, 30, 20))
+  dispatch_touch(w, 3, p, 0, 0)
+  assert_eq(bar, [Down(p), Up(p)])
+  assert_eq(clicks.val, 1)
+  bar.clear()
+  assert_true(send(24, 30, 20))
+  assert_false(send(25, 31, 60))
+  assert_false(send(26, 31, 60))
+  w.on_back("route", (_, _, _) => true)
+  assert_true(send(24, 30, 20))
+  assert_true(send(14, 0, 0))
+  assert_false(send(26, 30, 20))
+  assert_true(send(16, 0, 0))
+  assert_true(send(24, 30, 20))
+  assert_true(send(27, 0, 0))
+  assert_false(send(26, 30, 20))
+  assert_eq(bar, [Down(p), Cancel, Down(p), Cancel, Down(p), Cancel])
+  assert_eq(clicks.val, 1)
+}

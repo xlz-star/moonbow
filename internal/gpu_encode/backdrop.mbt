@@ -6,7 +6,8 @@ pub struct BlurPass {
   target : Int32
   width : Int32
   height : Int32
-  priv region : @scene.Bounds
+  // 首个 pass 为根纹理上的实际读取范围，后续 pass 在工作纹理中取样。
+  region : @scene.Bounds
   priv limit_x : Float
   priv limit_y : Float
   priv dx : Float
@@ -20,6 +21,24 @@ pub struct BlurPass {
 /// 返回父层或写回滤镜结果时保留已有内容。
 pub fn BlurPass::load(self : BlurPass) -> Bool {
   self.source >= 0 && (self.target == 0 || self.target >= 3)
+}
+
+///|
+/// 原尺寸的纯复制可以由 GLES 局部 blit 代替。颜色矩阵仍须逐个纹素处理。
+pub fn BlurPass::is_copy(self : BlurPass) -> Bool {
+  self.source == 0 &&
+  self.target == 1 &&
+  self.sigma == 0.0 &&
+  self.region.width == Float::from_int(self.width) &&
+  self.region.height == Float::from_int(self.height) &&
+  self.shape is Some({ color_matrix: None, .. })
+}
+
+///|
+/// 背景恒定时双线性取样和高斯卷积均为恒等操作。只限制取样范围，
+/// 保留原合成 pass 的轮廓、遮罩、玻璃高光及透明度。
+pub fn BlurPass::uniform_sample(self : BlurPass) -> BlurPass {
+  { ..self, source: 1, limit_x: 1.0, limit_y: 1.0, }
 }
 
 ///|
@@ -54,12 +73,20 @@ fn BlurPlan::add(
   let sigma = (blur.sigma * (t.a * t.d - t.b * t.c).abs().sqrt()).min(
     screen.width.max(screen.height) * 4.0,
   )
-  guard sigma > 0.0 || blur.color_matrix is Some(_) else { return }
+  guard sigma > 0.0 || blur.color_matrix is Some(_) || blur.glass is Some(_) else {
+    return
+  }
   let mut factor : Float = 1.0
   while sigma > factor * 4.0 {
     factor *= 2.0
   }
-  let padded = visible.dilate(3.0 * sigma + factor)
+  // 裁剪只限写入，折射仍可读到裁剪外。按变换两行的长度取屏幕轴上的最大偏移。
+  let reach = match blur.glass {
+    Some(g) =>
+      g.refraction * (t.a * t.a + t.c * t.c).max(t.b * t.b + t.d * t.d).sqrt()
+    None => 0.0
+  }
+  let padded = visible.dilate(3.0 * sigma + factor + reach)
   let x = (padded.x / factor).floor().max(0.0) * factor
   let y = (padded.y / factor).floor().max(0.0) * factor
   let mut w = ((padded.right().min(screen.width) - x) / factor).ceil() * factor
@@ -74,8 +101,9 @@ fn BlurPlan::add(
     factor
   let mut axis = 0
   // 大模糊把变换合入第一次 2×2 缩小；小模糊的线性采样前先逐像素变换。
-  let mut color_only = factor == 1.0 && blur.color_matrix is Some(_)
-  while color_only || (sigma > 0.0 && axis < 2) {
+  // 即使关闭模糊也要先复制局部背景，禁止同时读写同一附件。
+  let mut copy = factor == 1.0 && (blur.color_matrix is Some(_) || sigma == 0.0)
+  while copy || (sigma > 0.0 && axis < 2) {
     let region = @scene.Bounds::new(
       if src == layer {
         x
@@ -117,7 +145,7 @@ fn BlurPlan::add(
       } else {
         0.0
       },
-      sigma: if shrink || color_only {
+      sigma: if shrink || copy {
         0.0
       } else {
         reduced
@@ -128,8 +156,8 @@ fn BlurPlan::add(
     src = target
     limit_x = w
     limit_y = h
-    if color_only {
-      color_only = false
+    if copy {
+      copy = false
     } else if !shrink {
       axis += 1
     }
@@ -278,6 +306,7 @@ pub fn encode_backdrops(
     } else {
       None
     }
+    let glass = if pass.load() { blur.glass } else { None }
     write_bounds(out, pass.region)
     write_vec4(out, pass.limit_x, pass.limit_y, pass.dx, pass.dy)
     write_vec4(
@@ -289,7 +318,9 @@ pub fn encode_backdrops(
         -1.0
       },
       0.0,
-      if matrix is None {
+      if glass is Some(_) {
+        -1.0
+      } else if matrix is None {
         0.0
       } else if pass.region.width > Float::from_int(pass.width) {
         2.0
@@ -313,6 +344,12 @@ pub fn encode_backdrops(
         m.b.4 / 255.0,
         m.a.4 / 255.0,
       )
+    } else if glass is Some(g) {
+      // 合成和源颜色变换分属不同 pass。复用三个矩阵槽，GLES 每块仍为 16 KiB。
+      write_vec4(out, g.refraction, g.depth, g.highlight, 0.0)
+      write_vec4(out, g.light_x, g.light_y, 0.0, 0.0)
+      write_color(out, g.tint)
+      out.pos += 8
     } else {
       // params.w 为 0 时不读取矩阵槽位。
       out.pos += 20

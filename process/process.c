@@ -53,6 +53,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 #endif
 
 #include "moonbit.h"
@@ -725,8 +728,14 @@ static int32_t gpui_proc_launch(gpui_proc *p, char **argv, int32_t argc, const c
   posix_spawn_file_actions_adddup2(&actions, in[0], 0);
   posix_spawn_file_actions_adddup2(&actions, out[1], 1);
   posix_spawn_file_actions_adddup2(&actions, err[1], 2);
+  int rc = 0;
   if (cwd != NULL) {
-    posix_spawn_file_actions_addchdir_np(&actions, cwd);
+#if defined(__ANDROID__) || defined(__OHOS__) || TARGET_OS_IPHONE
+    // kit 的桌面菜单依赖进程包。移动 SDK 不提供切换子进程工作目录的扩展。
+    rc = ENOTSUP;
+#else
+    rc = posix_spawn_file_actions_addchdir_np(&actions, cwd);
+#endif
   }
   posix_spawnattr_t attr;
   posix_spawnattr_init(&attr);
@@ -745,7 +754,7 @@ static int32_t gpui_proc_launch(gpui_proc *p, char **argv, int32_t argc, const c
   posix_spawnattr_setsigdefault(&attr, &defaults);
 
   pid_t pid = -1;
-  int rc = posix_spawnp(&pid, argv[0], &actions, &attr, argv, environ);
+  if (rc == 0) rc = posix_spawnp(&pid, argv[0], &actions, &attr, argv, environ);
   posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attr);
   close(in[0]);

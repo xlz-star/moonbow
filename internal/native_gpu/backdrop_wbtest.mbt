@@ -149,3 +149,235 @@ test "阴影遮挡必须同时位于不透明填充、局部遮罩、窗口剪�
     None,
   )
 }
+
+///|
+test "分段滑块重画覆盖新旧位置，独立底栏保留，增删图表线段不遗留像素" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  fn frame(x : Float, points : Int32) {
+    scene.clear()
+    scene.insert_backdrop_blur(@scene.Bounds::new(5, 10, 290, 44), 3)
+    for j in 0..<points {
+      scene.set_transform(
+        @scene.Transform::rotate(0.5).then(
+          @scene.Transform::translate(20 + Float::from_int(j) * 8, 110),
+        ),
+        @scene.unmasked,
+      )
+      scene.insert_quad(
+        @scene.Quad::new(
+          @scene.Bounds::new(0, 0, 8, 2),
+          background=Solid(@scene.rgb(0U)),
+        ),
+      )
+    }
+    scene.set_transform(@scene.Transform::identity(), @scene.unmasked)
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(x, 14, 60, 36),
+        background=Solid(@scene.rgb(0x123456U)),
+      ),
+    )
+    scene.insert_backdrop_blur(@scene.Bounds::new(5, 400, 290, 56), 8)
+    cache.update(scene, bg) |> ignore
+    plan.prepare(scene, 300U, 500U)
+    cache.prepare(plan, false) |> ignore
+  }
+  frame(8, 6)
+  frame(112, 6)
+  assert_true(cache.damage.contains(9, 20) && cache.damage.contains(171, 20))
+  assert_false(cache.damage.contains(20, 110))
+  assert_false(cache.damage.contains(100, 420))
+  frame(112, 29)
+  assert_true(cache.damage.contains(250, 112))
+  frame(112, 6)
+  assert_true(cache.damage.contains(250, 112))
+  assert_false(cache.damage.contains(100, 420))
+}
+
+///|
+test "相邻清屏色玻璃可共用一像素，叠在其上的透明玻璃和颜色矩阵仍读取真实背景" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffeeeeU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  let glass : @scene.LiquidGlass = {
+    refraction: 10,
+    depth: 14,
+    highlight: 0.7,
+    light_x: 0.35,
+    light_y: 0,
+    tint: bg.opacity(0.3),
+  }
+  for y in [5.0F, 120.0F, 235.0F] {
+    scene.insert_backdrop_blur(@scene.Bounds::new(0, y, 150, 50), 0, glass~)
+  }
+  scene.insert_backdrop_blur(@scene.Bounds::new(10, 242, 66, 34), 0, glass~)
+  scene.insert_backdrop_blur(@scene.Bounds::new(5, 375, 50, 40), 0, color_matrix={
+    r: (0, 1, 0, 0, 0),
+    g: (1, 0, 0, 0, 0),
+    b: (0, 0, 1, 0, 0),
+    a: (0, 0, 0, 1, 0),
+  })
+  cache.update(scene, bg) |> ignore
+  plan.prepare(scene, 200U, 450U)
+  cache.prepare(plan, false) |> ignore
+  assert_eq(cache.copy_batch(plan, 0, 5), 3)
+  assert_true(
+    cache.samples[3].copy is Some(rect) && rect.width > 66 && rect.height > 34,
+  )
+  assert_eq(cache.samples[4].copy, None)
+}
+
+///|
+test "外侧条纹变化经连续重叠滤镜传递，不能读取上一帧留在根附件上的前景" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  for color in [@scene.rgb(0xff0000U), @scene.rgb(0x00ff00U)] {
+    scene.clear()
+    scene.insert_quad(
+      @scene.Quad::new(@scene.Bounds::new(6, 20, 5, 8), background=Solid(color)),
+    )
+    for x in [16.0F, 55.0F, 94.0F, 260.0F] {
+      scene.insert_backdrop_blur(@scene.Bounds::new(x, 15, 36, 30), 4, glass={
+        refraction: 4,
+        depth: 6,
+        highlight: 0.5,
+        light_x: 1,
+        light_y: 0,
+        tint: bg.opacity(0.2),
+      })
+    }
+    cache.update(scene, bg) |> ignore
+    plan.prepare(scene, 300U, 100U)
+    cache.prepare(plan, false) |> ignore
+  }
+  assert_true(cache.damage.contains(142, 32))
+  assert_false(cache.damage.contains(280, 32))
+  assert_true(plan.offsets[3] > plan.offsets[2])
+  assert_eq(plan.offsets[4], plan.offsets[3])
+}
+
+///|
+test "条纹移出玻璃后重画扩散的模糊，纯色背景上的前景再移动只清局部" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  fn frame(x : Float, thumb : Float) {
+    scene.clear()
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(x, 20, 4, 30),
+        background=Solid(@scene.rgb(0U)),
+      ),
+    )
+    scene.insert_backdrop_blur(@scene.Bounds::new(30, 10, 180, 50), 6)
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(thumb, 20, 10, 20),
+        background=Solid(@scene.rgb(0xff0000U)),
+      ),
+    )
+    scene.insert_backdrop_blur(@scene.Bounds::new(0, 160, 300, 40), 3)
+    cache.update(scene, bg) |> ignore
+    plan.prepare(scene, 300U, 200U)
+    cache.prepare(plan, false) |> ignore
+  }
+  frame(80, 150)
+  frame(260, 150)
+  assert_true(cache.damage.contains(72, 32))
+  assert_false(cache.damage.contains(50, 180))
+  frame(260, 164)
+  assert_false(cache.damage.contains(72, 32))
+  assert_true(
+    cache.samples[0].copy is Some(r) && cache.damage.contains(r.x, r.y),
+  )
+}
+
+///|
+test "统计数字进位和图集换页只重画变化字形，日志文字在底栏下才触发底栏重采样" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  fn glyph(x : Float, y : Float, tile : Int32, page : Int32) {
+    scene.insert_sprite(
+      @scene.MonochromeSprite::new(
+        @scene.Bounds::new(x, y, 10, 16),
+        @scene.rgb(0U),
+        { page, x: tile * 12, y: 0, width: 10, height: 16, },
+      ),
+    )
+  }
+  fn frame(digits : Array[Int32], page : Int32, row : Int32) {
+    scene.clear()
+    scene.insert_backdrop_blur(@scene.Bounds::new(0, 10, 300, 30), 4)
+    glyph(12, 75, 1, 0)
+    for i, d in digits {
+      glyph(100 + Float::from_int(i) * 12, 75, d, page)
+    }
+    glyph(180, 75, 0, 0)
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(0, 120, 300, 160),
+        background=Solid(bg),
+      ),
+    )
+    glyph(12, 360, 7, 0)
+    glyph(20, 426, row, 0)
+    scene.insert_backdrop_blur(@scene.Bounds::new(0, 420, 300, 56), 5)
+    cache.update(scene, bg) |> ignore
+    plan.prepare(scene, 300U, 500U)
+    cache.prepare(plan, false) |> ignore
+  }
+  frame([2], 0, 1)
+  for
+    (digits, page, x) in [
+      ([3, 4], 0, 116.0F),
+      ([3, 5], 0, 116.0F),
+      ([2], 1, 116.0F),
+      ([2], 0, 104.0F),
+    ] {
+    frame(digits, page, 1)
+    assert_true(cache.damage.contains(x, 80))
+    assert_false(cache.damage.contains(32, 180))
+    assert_false(cache.damage.contains(12, 360))
+    assert_eq(plan.offsets[2], 0)
+  }
+  frame([2], 0, 2)
+  assert_false(cache.damage.contains(32, 180))
+  assert_true(cache.damage.contains(280, 460))
+  assert_eq(plan.offsets[1], 0)
+  assert_true(plan.offsets[2] > 0)
+}
+
+///|
+test "相同半透明图元连续增删时不漏掉重复混合，也不重画独立底栏" {
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0xffffffU)
+  let cache = BackdropCache::new(bg)
+  let plan = @encode.BlurPlan::new()
+  let quad = @scene.Quad::new(
+    @scene.Bounds::new(13, 20, 8, 10),
+    background=Solid(@scene.rgba(0xff000080U)),
+  )
+  for count in [1, 2, 1] {
+    scene.clear()
+    for _ in 0..<count {
+      scene.insert_quad(quad)
+    }
+    scene.insert_backdrop_blur(@scene.Bounds::new(5, 100, 240, 40), 3)
+    cache.update(scene, bg) |> ignore
+    plan.prepare(scene, 250U, 160U)
+    cache.prepare(plan, false) |> ignore
+    assert_true(cache.damage.contains(16, 25))
+    if count == 2 {
+      assert_false(cache.damage.contains(12, 115))
+    }
+  }
+}

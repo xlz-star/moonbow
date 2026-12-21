@@ -44,6 +44,9 @@ fn Window::register_content_scroll(
   phase : DispatchPhase,
   apply : (ScrollWheelEvent, Bool, Window, App) -> Unit,
 ) -> Unit {
+  if self.inert {
+    return
+  }
   // 重画会分配新命中编号。缓存重放则连同原监听者和命中编号一起沿用。
   if self.scroll_motion is Some(target) &&
     target.owner.same(owner) &&
