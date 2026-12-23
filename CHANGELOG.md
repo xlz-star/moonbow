@@ -2,7 +2,7 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.10.0、CLI 0.11.0（2026-12-23）
 
 **升级前先看**
 
@@ -17,8 +17,9 @@
 **新增**
 
 - Web 后端：同一套界面编译成 WebAssembly 在浏览器里运行，用 `mb create --platforms web .` 加入已有应用，见 [Web 宿主](docs/host-web.md)。
-- 读屏：接入各平台的读屏接口，`kit` 组件都带角色、名字和状态，自绘控件用 `a11y_` 开头的方法声明，见[无障碍](docs/accessibility.md)。Linux 和鸿蒙还没有在真实系统上运行过。
+- 读屏：接入各平台的读屏接口，`kit` 组件都带角色、名字和状态，自绘控件用 `a11y_` 开头的方法声明，见[无障碍](docs/accessibility.md)。Linux 只在 WSL 2 上验过，鸿蒙只在模拟器上验过。
 - 多语言：新增 `i18n` 包和 `mb gen-l10n`，由 ARB 文件生成文案代码，见[国际化](docs/i18n.md)。
+- CLI 新建项目默认依赖 Moonbow 0.10.0。
 - 桌面：系统菜单栏、托盘、带点击回调的通知和自绘标题栏，见 [macOS](docs/host-macos.md)、[Windows 和 Linux](docs/host-windows-linux.md)。
 - 移动端：双指捏合、旋转、平移和轻点，长按选择文字。各平台可以用 `platform_view` 嵌入 WebView 等原生视图（Linux 和 Web 除外），见[触摸和原生视图](docs/touch-and-platform-views.md)。
 - `kit` 新增二十多个组件：树、表单、命令面板、侧边栏、标题栏、工具栏、状态栏、面包屑、分页、头像、时间选择、取色器、评分、步骤条、描述列表、悬停卡片、轮播、图表、设置页、通知和停靠面板。

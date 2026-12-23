@@ -45,7 +45,7 @@ mb run -d web --debug     # 调试构建；见“moonc 的 wasm-gc 调试构建�
 
 Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 的 wasm-gc 调试构建遇到常见写法会崩溃（见下文），moonc 修好后可以改回。
 
-新应用用 `mb create --platforms desktop,web <目录>`（交互时勾选 web 也可以），已有应用在根目录运行 `mb create --platforms web .`。生成 `cmd/web` 入口，并把 `app/moon.pkg` 的 `supported_targets = "native"` 改成 `"native+wasm-gc"`；Web 没有原生工程。已发布的 0.9.0 不含 Web 后端，用本仓库的框架时在应用根目录放 `moon.work`：`members = [".", "/path/to/moonbow"]`。
+新应用用 `mb create --platforms desktop,web <目录>`（交互时勾选 web 也可以），已有应用在根目录运行 `mb create --platforms web .`。生成 `cmd/web` 入口，并把 `app/moon.pkg` 的 `supported_targets = "native"` 改成 `"native+wasm-gc"`；Web 没有原生工程。需要框架 0.10.0、CLI 0.11.0 或更新的版本。
 
 端口用环境变量 `MOONBOW_WEB_PORT`（0 为随机端口），字体用 `MOONBOW_WEB_CJK_FONT` 等。`moonbow.json` 的版本号和 `--define` 常量照常写进 `appinfo`。`--watch`、`--device-id` 和打包类选项（`--split-per-abi` 等）不适用于 Web，给了会报错。实际执行的脚本是框架里的 `scripts/app/web.sh`。
 

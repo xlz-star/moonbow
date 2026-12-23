@@ -2,7 +2,7 @@
   "version": 1,
   "plugins": {
     "xlz-star/moonbow/examples/android_embed": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:abe5427255ff5c12869707938eae3972c880d0752c02eae4e0c2cc28c5469744",
       "sources": {
         "android": "sha256:67d49a603a13d865a25ee82fd23ba8037075fcedb26cd2abda2a944bfff3105a"
@@ -17,7 +17,7 @@
       }
     },
     "xlz-star/moonbow/http/cupertino": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:6fd4e7c8f4703704eb782801c776ed2061e1668722f5ea4d96748413fc2d47dc",
       "sources": {},
       "requires": {
@@ -34,7 +34,7 @@
       }
     },
     "xlz-star/moonbow/http/curl": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:5c339f38f069650418324af591511bc4627902523327ae6615c246d608559dcf",
       "sources": {},
       "requires": {
@@ -47,7 +47,7 @@
       }
     },
     "xlz-star/moonbow/http/okhttp": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:dfbd572f8535bd1c3ac4e22c65139af8a8ab2799b72cd731f9eebaac9143ec46",
       "sources": {
         "android": "sha256:44a304caaded5a5a42de44d719da6e55b8f63dc6066990fd1bf828b9745fe444"
@@ -83,7 +83,7 @@
       }
     },
     "xlz-star/moonbow/http/rcp": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:e31b518870acd9a3be070ae430638de2b12e343a5c0a4aeb89c9536e751eead1",
       "sources": {},
       "requires": {
@@ -101,7 +101,7 @@
       }
     },
     "xlz-star/moonbow/http/winhttp": {
-      "module_version": "0.9.0",
+      "module_version": "0.10.0",
       "manifest": "sha256:d581e6e673202e8f54b99844bf623327b46cb5b7a4c91aeaa39aecbdcace73b9",
       "sources": {},
       "requires": {

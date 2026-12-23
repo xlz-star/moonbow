@@ -1,6 +1,6 @@
 # Moonbow 插件
 
-适用于框架 0.9.x、CLI 0.10.x。接入应用时运行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。在 CI 中用 `mb plugins --check` 校验，用 `mb build` 打包。`--locked` 也可用于调试构建。
+适用于框架 0.10.x、CLI 0.11.x。接入应用时运行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。在 CI 中用 `mb plugins --check` 校验，用 `mb build` 打包。`--locked` 也可用于调试构建。
 
 ## 1. 应用接入
 
@@ -86,7 +86,7 @@ store.read("token", result => {
 
 ```json
 {
-  "moonbow": ">=0.9.0 <0.10.0",
+  "moonbow": ">=0.10.0 <0.11.0",
   "android": {
     "plugin": "dev.moonbow.securestorage.SecureStoragePlugin",
     "sources": ["android"],
@@ -346,7 +346,7 @@ secure_storage/android/…     宿主源码（只有需要时才有）
 ## 9. 版本兼容
 
 - 清单的 `moonbow` 字段必填。mb 用应用实际解析到的框架版本去比对，不满足时报错，并列出插件名、要求的范围和实际版本。
-- 1.0 之前，minor 版本变化就算破坏性变更：宿主插件接口改动时同步提升框架的 minor 版本。第三方插件一般写 `>=0.9.0 <0.10.0`，框架升到下一个 minor 时由插件作者确认兼容后再放宽。
+- 1.0 之前，minor 版本变化就算破坏性变更：宿主插件接口改动时同步提升框架的 minor 版本。第三方插件一般写 `>=0.10.0 <0.11.0`，框架升到下一个 minor 时由插件作者确认兼容后再放宽。
 - 框架自带的插件（本仓库 `http/*`，插件包属于 `xlz-star/moonbow` 模块本身）和框架同包发布，装进应用的版本必然就是应用解析到的框架版本，所以 mb 不比较它们的范围，升版时也不会因此报错；`mb plugins` 对它们显示“框架自带”。它们的清单仍要写一个合法范围，约定写成 `>=<首次随框架发布的 minor> <1.0.0`（当前是 `>=0.9.0 <1.0.0`），只是说明起始版本，不参与判断。
 - 宿主模板升级不影响插件：插件只依赖 `dev.gpui.*`、`GPUIPluginRegistrar` 和 `GPUIPluginBinding` 这几个接口，生成的部分每次都重新生成。需要应用工程配合的地方（Gradle 模块、同步组路径、EntryAbility 转发、open_url 转发）由 mb 检测，缺了就报错并给出要加的代码。
 - 不提供跳过版本检查的开关。本地开发插件时可以用 `moon.work` 指向框架源码。

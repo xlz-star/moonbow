@@ -1,6 +1,6 @@
 name = "xlz-star/moonbow-cli"
 
-version = "0.10.0"
+version = "0.11.0"
 
 readme = "README.md"
 

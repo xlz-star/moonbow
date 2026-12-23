@@ -15,7 +15,7 @@ moonbow run --watch
 
 从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。
 
-安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。目前的 0.1.0 只兼容框架 0.8.x，更新的框架要等它发新版本。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
@@ -532,7 +532,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.9.0",
+  "xlz-star/moonbow@0.10.0",
 }
 ```
 
@@ -2584,7 +2584,7 @@ fn invoices() -> @ui.AnyElement {
 | 托盘、通知点击回调 | ✓ | ✓ | ✓ | 无 | 无 | 无 | 无 |
 | 嵌入原生视图 | ✓ | ✓ | 无 | ✓ | ✓ | ✓ | 无 |
 
-表里 Linux 和鸿蒙两列还没有在真实系统上运行过：Linux 只通过了交叉编译和模拟系统服务的测试，鸿蒙只通过了编译和宿主机测试。各平台的验收记录见 [macOS](docs/host-macos.md)、[Windows 和 Linux](docs/host-windows-linux.md)、[iOS](docs/host-ios.md)、[Android](docs/host-android.md)、[鸿蒙](docs/host-ohos.md)、[Web](docs/host-web.md)。
+Linux 一列在 WSL 2 的 Arch 上验过（X11 和嵌套的 Weston），GNOME、KDE 没有测；鸿蒙一列只在模拟器上验过。各平台的验收记录见 [macOS](docs/host-macos.md)、[Windows 和 Linux](docs/host-windows-linux.md)、[iOS](docs/host-ios.md)、[Android](docs/host-android.md)、[鸿蒙](docs/host-ohos.md)、[Web](docs/host-web.md)。
 
 **读屏和手势。** 按钮、文字、输入框和 `kit` 组件不用另外声明。自己画的控件用 `a11y_` 开头的方法说明它是什么、叫什么、能做什么：
 

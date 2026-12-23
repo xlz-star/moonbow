@@ -1,6 +1,6 @@
 name = "xlz-star/moonbow"
 
-version = "0.9.0"
+version = "0.10.0"
 
 readme = "README.md"
 
@@ -23,7 +23,7 @@ keywords = [
   "harmonyos",
 ]
 
-description = "Moonbow is a GPUI-style, GPU-accelerated UI framework written in MoonBit for macOS, Windows, Linux, iOS, Android and HarmonyOS NEXT."
+description = "Moonbow is a GPUI-style, GPU-accelerated UI framework written in MoonBit for macOS, Windows, Linux, iOS, Android, HarmonyOS NEXT and the web."
 
 preferred_target = "native"
 
