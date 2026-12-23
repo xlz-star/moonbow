@@ -1,0 +1,16 @@
+== 点击前
+NODE             android.widget.TextView text=0 desc=null hint=null state=null [42,374][103,522] click=false f
+NODE             android.widget.Button text=加一 + desc=null hint=null state=null [133,390][342,506] click=t
+NODE             android.widget.Button text=清零 desc=null hint=null state=null [372,390][546,506] click=tru
+NODE             android.widget.Button text=弹层 desc=null hint=null state=null [42,1230][216,1346] click=tr
+click target android.widget.Button 加一 +
+ACTION_CLICK -> true
+click target android.widget.Button 加一 +
+ACTION_CLICK -> true
+click target android.widget.Button 加一 +
+ACTION_CLICK -> true
+== 点击后
+NODE             android.widget.TextView text=3 desc=null hint=null state=null [42,374][103,522] click=false f
+click target android.widget.Button 清零
+ACTION_CLICK -> true
+NODE             android.widget.TextView text=0 desc=null hint=null state=null [42,374][103,522] click=false f

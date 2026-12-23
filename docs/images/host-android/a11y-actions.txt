@@ -1,0 +1,46 @@
+== SET_TEXT
+NODE             android.widget.EditText text= desc=null hint=粘贴到这里 state=null [42,2157][1037,2247] click=false focus=fa
+== scroll forward
+scroll forward on android.widget.ScrollView -> true
+NODE             android.widget.TextView text=触控与原生视图 desc=null hint=null state=null [0,128][0,128] click=
+== hover events
+EVENT type=0x20 class=dev.gpui.GPUIActivity text=[Moonbow]
+EVENT type=0x8 class=android.view.SurfaceView text=[]
+EVENT type=0x800 class=android.view.View text=[Moonbow 触控与原生视图]
+== SET_TEXT
+ACTION_SET_TEXT -> true
+NODE             android.widget.EditText text=hello你好 desc=null hint=null state=null [42,2157][1037,2247] click=false focus=fa
+== hover (mouse source) over 加一
+EVENT type=0x20 class=dev.gpui.GPUIActivity text=[Moonbow]
+EVENT type=0x8 class=android.view.SurfaceView text=[]
+EVENT type=0x800 class=android.view.View text=[Moonbow 触控与原生视图]
+EVENT type=0x80 class=dev.gpui.GPUIActivity text=[Moonbow]
+EVENT type=0x80 class=android.widget.Button text=[加一 +]
+EVENT type=0x100 class=dev.gpui.GPUIActivity text=[Moonbow]
+EVENT type=0x100 class=android.widget.Button text=[加一 +]
+== sliders
+action dismiss -> false
+0
+== slider SET_PROGRESS 70
+ACTION_SET_PROGRESS 70.0 -> true
+NODE             android.widget.SeekBar text=音量 desc=null hint=null state=null [42,558][1037,674] click=false focus=false checked=false vis=true sel=-1--1 range=70.0 actions=[64 4096 8192 16908342
+== SCROLL_FORWARD on slider (加一档)
+action forward -> true
+text=音量 desc=null range=80.0 
+== dialog: open popup, ACTION_DISMISS on dialog node
+click target android.widget.Button 弹层
+ACTION_CLICK -> true
+NODE             android.app.Dialog text=Moonbow 弹层 desc=null hint=null state=null [105,891][735,1184] click=false focus=false checked=false vis=true sel=-1--1 actions=[64 1048576 16908342 ]
+dialog nodes after dismiss: 1
+== dialog: open again, window-level ACTION_DISMISS on host view
+click target android.app.Dialog Moonbow 弹层
+ACTION_CLICK -> false
+dialog nodes before: 1
+host dismiss target android.view.SurfaceView -> true
+dialog nodes after: 0
+== node-level ACTION_DISMISS
+click target android.widget.Button 弹层
+ACTION_CLICK -> true
+dialog before: 1
+action dismiss -> true
+dialog after: 0

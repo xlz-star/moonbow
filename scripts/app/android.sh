@@ -10,7 +10,7 @@ case "$action" in run|apk|appbundle|plugins) ;; *) die "用法：$0 [run|apk|app
 check_entry "$entry"
 project=$app/android
 [ -f "$project/app/build.gradle.kts" ] || [ -f "$project/app/build.gradle" ] \
-  || die "缺少 Android 工程 $project，请运行 mb create --platforms android ."
+  || die "缺少 Android 工程 ${project}，请运行 mb create --platforms android ."
 node "$root/scripts/lib/plugins-android.cjs" check-project "$project" || exit 1
 . "$root/scripts/lib/plugins.sh"
 plugins_prepare android "$entry"
@@ -55,7 +55,7 @@ old_ifs=$IFS
 IFS=,
 for abi in $abis; do
   IFS=$old_ifs
-  case "$abi" in arm64-v8a|x86_64) ;; *) die "不支持的 ABI $abi，可选 arm64-v8a 或 x86_64" ;; esac
+  case "$abi" in arm64-v8a|x86_64) ;; *) die "不支持的 ABI ${abi}，可选 arm64-v8a 或 x86_64" ;; esac
   ANDROID_ABI=$abi sh "$root/scripts/android.sh" lib "$entry"
   IFS=,
 done

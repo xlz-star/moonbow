@@ -17,11 +17,23 @@ typedef int32_t (*Event)(int32_t, float, float, float, float);
 typedef void (*Edit)(moonbit_string_t, int32_t, int32_t, int32_t, int32_t);
 typedef int32_t (*Key)(moonbit_string_t, int32_t);
 typedef void (*Deliver)(int32_t, int64_t, moonbit_string_t, moonbit_string_t, moonbit_bytes_t);
+typedef int32_t (*Pointer)(int32_t, int32_t, float, float, double, int32_t);
+typedef int32_t (*Menu)(int32_t, int32_t, int32_t);
+typedef void (*Views)(int32_t, moonbit_string_t, moonbit_string_t);
+typedef moonbit_string_t (*Hit)(float, float);
+typedef int32_t (*Access)(int32_t, int64_t, int32_t, double, double, moonbit_string_t);
+typedef void (*Locale)(moonbit_string_t);
 static Frame frame;
 static Event event;
 static Edit edit;
 static Key key;
 static Deliver deliver;
+static Pointer host_pointer;
+static Menu host_menu;
+static Views host_views;
+static Hit host_hit;
+static Access host_access;
+static Locale host_locale;
 static jint background;
 static jboolean cupertino_scroll;
 
@@ -31,7 +43,9 @@ static jobject activity;
 static jobject messenger;
 static jmethodID receive;
 static ANativeWindow *window;
-static jmethodID wake, sync_editor, clipboard_text, set_clipboard_text;
+static jmethodID wake, sync_editor, clipboard_text, clipboard_has_text, set_clipboard_text;
+static jmethodID sync_platform_views, show_edit_menu, hide_edit_menu, show_magnifier;
+static jmethodID accessibility_update, accessibility_announce, apply_background;
 static int wake_fd;
 void gpui_android_set_frame_waker(void (*wake)(void));
 
@@ -56,12 +70,20 @@ static uint32_t channel(float value) {
 }
 
 void gpui_android_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
+                      Pointer touch, Menu edit_menu, Views native_views, Hit view_at,
+                      Access accessibility, Locale languages,
                       int32_t cupertino, float r, float g, float b, float a) {
   frame = draw;
   event = input;
   edit = text;
   key = press;
   deliver = reply;
+  host_pointer = touch;
+  host_menu = edit_menu;
+  host_views = native_views;
+  host_hit = view_at;
+  host_access = accessibility;
+  host_locale = languages;
   cupertino_scroll = cupertino != 0;
   background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
   gpui_bg_set_waker(wake_main);
@@ -81,7 +103,15 @@ JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeStart(JNIEnv *env, jclas
   wake = (*env)->GetMethodID(env, cls, "wake", "()V");
   sync_editor = (*env)->GetMethodID(env, cls, "syncEditor", "(ILjava/lang/String;IIZIFFF)V");
   clipboard_text = (*env)->GetMethodID(env, cls, "clipboardText", "()Ljava/lang/String;");
+  clipboard_has_text = (*env)->GetMethodID(env, cls, "clipboardHasText", "()Z");
   set_clipboard_text = (*env)->GetMethodID(env, cls, "setClipboardText", "(Ljava/lang/String;)V");
+  sync_platform_views = (*env)->GetMethodID(env, cls, "syncPlatformViews", "(Ljava/lang/String;)V");
+  show_edit_menu = (*env)->GetMethodID(env, cls, "showEditMenu", "(IFFFFI)V");
+  hide_edit_menu = (*env)->GetMethodID(env, cls, "hideEditMenu", "()V");
+  show_magnifier = (*env)->GetMethodID(env, cls, "showMagnifier", "(ZFFFFFFF)V");
+  accessibility_update = (*env)->GetMethodID(env, cls, "accessibilityUpdate", "(Ljava/lang/String;)V");
+  accessibility_announce = (*env)->GetMethodID(env, cls, "accessibilityAnnounce", "(Ljava/lang/String;Z)V");
+  apply_background = (*env)->GetMethodID(env, cls, "setBackground", "(I)V");
   ALooper *looper = ALooper_forThread();
   wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   if (!looper || wake_fd < 0 || ALooper_addFd(looper, wake_fd, ALOOPER_POLL_CALLBACK,
@@ -97,6 +127,15 @@ JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeStart(JNIEnv *env, jclas
     return 0;
   }
   return background;
+}
+
+// 窗口底色变了（`Window::set_background`）：在 `frame` 里、提交画面之前同步调用。更新静态的
+// background，Activity 重建时 nativeStart 返回的就是最新颜色；再让 Activity 换掉画布外条带的底色
+// 和系统栏图标的明暗。Java 侧只改界面，不回调框架。
+void gpui_mobile_set_background(float r, float g, float b, float a) {
+  background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
+  if (!activity) return;
+  (*main_env)->CallVoidMethod(main_env, activity, apply_background, background);
 }
 
 JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeAttach(JNIEnv *env, jobject self,
@@ -205,6 +244,54 @@ JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeKey(JNIEnv *env, jcl
   return key(to_moon(name), flags) != 0;
 }
 
+// 原始触点。返回 true 表示框架已接管这个触摸序列，宿主要取消自己的单指识别。
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativePointer(JNIEnv *env, jclass cls,
+    jint phase, jint id, jfloat x, jfloat y, jdouble time, jboolean more) {
+  (void)env;
+  (void)cls;
+  return host_pointer(phase, id, x, y, time, more) != 0;
+}
+
+// 系统编辑菜单：op 0 选了动作，1 被系统关闭。
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeEditMenu(JNIEnv *env, jclass cls,
+    jint op, jint token, jint action) {
+  (void)env;
+  (void)cls;
+  return host_menu(op, token, action) != 0;
+}
+
+// 原生视图事件：op 0 已创建，1 创建失败，2 全部丢失。
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativePlatformView(JNIEnv *env, jclass cls,
+    jint op, jstring id, jstring message) {
+  (void)env;
+  (void)cls;
+  host_views(op, to_moon(id), to_moon(message));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_gpui_GPUIActivity_nativePlatformViewHitTest(JNIEnv *env,
+    jclass cls, jfloat x, jfloat y) {
+  (void)env;
+  (void)cls;
+  moonbit_string_t id = host_hit(x, y);
+  jstring result = Moonbit_array_length(id) ? from_moon(id) : NULL;
+  moonbit_decref(id);
+  return result;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeAccessibility(JNIEnv *env, jclass cls,
+    jint op, jlong node, jint action, jdouble a, jdouble b, jstring text) {
+  (void)env;
+  (void)cls;
+  return host_access(op, node, action, a, b, to_moon(text)) != 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeLocale(JNIEnv *env, jclass cls,
+    jstring tags) {
+  (void)env;
+  (void)cls;
+  host_locale(to_moon(tags));
+}
+
 void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t changed,
                              int32_t start, int32_t end, int32_t reset, int32_t options,
                              float x, float y, float height) {
@@ -223,11 +310,60 @@ moonbit_string_t gpui_mobile_clipboard_text(void) {
   return result;
 }
 
+int32_t gpui_mobile_clipboard_has_text(void) {
+  if (!activity) return 0;
+  return (*main_env)->CallBooleanMethod(main_env, activity, clipboard_has_text);
+}
+
 void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
   if (!activity) return;
   JNIEnv *env = main_env;
   jstring value = from_moon(text);
   (*env)->CallVoidMethod(env, activity, set_clipboard_text, value);
+  (*env)->DeleteLocalRef(env, value);
+}
+
+// 以下出口都在 `frame` 里同步触发，调用 GPUIActivity 的主线程方法。
+void gpui_mobile_sync_platform_views(moonbit_string_t json) {
+  if (!activity) return;
+  JNIEnv *env = main_env;
+  jstring value = from_moon(json);
+  (*env)->CallVoidMethod(env, activity, sync_platform_views, value);
+  (*env)->DeleteLocalRef(env, value);
+}
+
+void gpui_mobile_show_edit_menu(int32_t token, float x, float y, float width, float height,
+                                int32_t available) {
+  if (!activity) return;
+  (*main_env)->CallVoidMethod(main_env, activity, show_edit_menu, token, x, y, width, height,
+                              available);
+}
+
+void gpui_mobile_hide_edit_menu(void) {
+  if (!activity) return;
+  (*main_env)->CallVoidMethod(main_env, activity, hide_edit_menu);
+}
+
+void gpui_mobile_magnifier(int32_t visible, float focus_x, float focus_y, float finger_x,
+                           float finger_y, float center_x, float center_y, float scale) {
+  if (!activity) return;
+  (*main_env)->CallVoidMethod(main_env, activity, show_magnifier, (jboolean)(visible != 0),
+                              focus_x, focus_y, finger_x, finger_y, center_x, center_y, scale);
+}
+
+void gpui_android_accessibility_update(moonbit_string_t json) {
+  if (!activity) return;
+  JNIEnv *env = main_env;
+  jstring value = from_moon(json);
+  (*env)->CallVoidMethod(env, activity, accessibility_update, value);
+  (*env)->DeleteLocalRef(env, value);
+}
+
+void gpui_android_accessibility_announce(moonbit_string_t text, int32_t assertive) {
+  if (!activity) return;
+  JNIEnv *env = main_env;
+  jstring value = from_moon(text);
+  (*env)->CallVoidMethod(env, activity, accessibility_announce, value, (jboolean)(assertive != 0));
   (*env)->DeleteLocalRef(env, value);
 }
 #endif

@@ -1,0 +1,7 @@
+NODE           android.widget.TextView text=0 desc=null hint=null state=null [480,1038][602,1333] cl
+NODE           android.widget.Button text=− desc=null hint=null state=null [147,1395][389,1543] cl
+NODE           android.widget.Button text=重置 desc=null hint=null state=null [420,1395][662,1543]
+NODE           android.widget.Button text=+ desc=null hint=null state=null [693,1395][935,1543] clic
+click target android.widget.Button +
+ACTION_CLICK -> true
+NODE           android.widget.TextView text=1 desc=null hint=null state=null [480,1038][602,1333] cl

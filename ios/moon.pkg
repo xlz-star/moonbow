@@ -1,4 +1,5 @@
 import {
+  "Milky2018/moon_accesskit" @accesskit,
   "xlz-star/moonbow/channel",
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/mobile",
@@ -12,6 +13,11 @@ supported_targets = "native"
 pkgtype(kind: "library")
 
 options(
-  "native-stub": [ "uikit.c" ],
+  "native-stub": [
+    "uikit.c",
+    "accessibility.c",
+    "edit_menu.c",
+    "platform_views.c",
+  ],
   link: { "native": { "stub-cc-flags": "${build.UIKIT_FLAGS}" } },
 )

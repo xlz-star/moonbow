@@ -12,7 +12,7 @@ case "$action" in run|hap|app|plugins) ;; *) die "用法：$0 [run|hap|app] [入
 check_entry "$entry"
 project=$app/ohos
 [ -f "$project/build-profile.json5" ] && [ -f "$project/AppScope/app.json5" ] \
-  || die "缺少鸿蒙工程 $project，请运行 mb create --platforms ohos ."
+  || die "缺少鸿蒙工程 ${project}，请运行 mb create --platforms ohos ."
 abis=${MOONBOW_OHOS_ABIS:-arm64-v8a}
 # 插件：先检查工程满足插件的要求（权限、EntryAbility 接入），再编译。
 . "$root/scripts/lib/plugins.sh"
@@ -39,7 +39,7 @@ tools=$(dirname "$DEVECO_SDK_HOME")
 PATH="$tools/bin:$tools/tools/ohpm/bin:$tools/tools/hvigor/bin:$tools/tools/node/bin:$PATH"
 export PATH DEVECO_SDK_HOME
 for tool in node ohpm hvigorw; do
-  command -v "$tool" >/dev/null 2>&1 || die "找不到 $tool，请检查 HarmonyOS 命令行工具"
+  command -v "$tool" >/dev/null 2>&1 || die "找不到 ${tool}，请检查 HarmonyOS 命令行工具"
 done
 
 # 每个 ABI 编译一份 libgpui.so，和框架的宿主一起放进工程（这些文件不提交，见 ohos/.gitignore）。
@@ -49,7 +49,7 @@ old_ifs=$IFS
 IFS=,
 for abi in $abis; do
   IFS=$old_ifs
-  case "$abi" in arm64-v8a|x86_64) ;; *) die "不支持的 ABI $abi，可选 arm64-v8a 或 x86_64" ;; esac
+  case "$abi" in arm64-v8a|x86_64) ;; *) die "不支持的 ABI ${abi}，可选 arm64-v8a 或 x86_64" ;; esac
   OHOS_ABI=$abi sh "$root/scripts/ohos.sh" lib "$entry"
   mkdir -p "$project/entry/libs/$abi"
   cp -f "$app/_build/ohos/$abi/$lib_name/libgpui.so" "$project/entry/libs/$abi/"
@@ -118,13 +118,19 @@ mkdir -p "$dest"
 out=$dest/$name-$mode$suffix.${built##*.}
 cp -f "$built" "$out"
 report "$out"
-[ -z "$suffix" ] || warn '没有签名配置，产物未签名，不能安装到设备。签名见 README 的“鸿蒙签名”。'
+[ -z "$suffix" ] || warn '没有签名配置，产物未签名，只能安装到模拟器。签名见 README 的“鸿蒙签名”。'
 
 if [ "$action" = run ]; then
-  [ -z "$suffix" ] || die '安装到设备需要签名'
   set -- "$DEVECO_SDK_HOME/default/openharmony/toolchains/hdc"
   target=${MOONBOW_DEVICE_ID:-${HDC_TARGET:-}}
   if [ -n "$target" ]; then set -- "$@" -t "$target"; fi
+  if [ -n "$suffix" ]; then
+    # 模拟器接受未签名的包，真机不接受
+    case "$("$@" shell param get const.product.software.version)" in
+      emulator*) ;;
+      *) die '安装到真机需要签名' ;;
+    esac
+  fi
   bundle=$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");console.log(/"bundleName"\s*:\s*"([^"]+)"/.exec(t)[1])' "$project/AppScope/app.json5")
   result=$("$@" install -r "$out")
   printf '%s\n' "$result"

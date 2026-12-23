@@ -70,6 +70,8 @@ export class GPUIEditor {
   private unsubscribe?: () => void
   private queued: boolean = false
   private visible: boolean = true
+  // 软键盘此刻显示在屏幕上
+  private keyboardShown: boolean = false
   private showRequested: boolean = false
   private selectionDirty: boolean = false
   private cursorDirty: boolean = false
@@ -139,6 +141,18 @@ export class GPUIEditor {
     this.schedule()
   }
 
+  // 软键盘开着时收起它，返回 true。系统返回键要先收键盘：这里是应用自己接的输入法会话，
+  // 系统不会替它处理返回。
+  hideKeyboard(): boolean {
+    if (!this.keyboardShown) return false
+    this.keyboardShown = false
+    this.visible = false
+    this.ime.hideTextInput().catch((error: BusinessError) => {
+      console.warn(`GPUI 收起键盘失败，错误码 ${error.code}`)
+    })
+    return true
+  }
+
   private cursor(props?: window.WindowProperties): inputMethod.CursorInfo {
     const left = this.originX + (props?.windowRect.left ?? 0)
     const top = this.originY + (props?.windowRect.top ?? 0)
@@ -203,6 +217,7 @@ export class GPUIEditor {
   private async detach(): Promise<void> {
     this.unsubscribe?.()
     this.unsubscribe = undefined
+    this.keyboardShown = false
     if (this.attached < 0) return
     this.attached = -1
     try {
@@ -250,7 +265,7 @@ export class GPUIEditor {
     const enter = (): void => { if (current()) this.enter() }
     const status = (value: inputMethod.KeyboardStatus): void => {
       if (!current()) return
-      this.visible = value === inputMethod.KeyboardStatus.SHOW
+      this.visible = this.keyboardShown = value === inputMethod.KeyboardStatus.SHOW
       if (value === inputMethod.KeyboardStatus.HIDE) this.finish()
     }
     const index = (): number => current() ? this.end : 0
@@ -441,7 +456,16 @@ export class GPUIEditor {
     }
   }
 
+  // 本应用最后一次写进剪贴板的文字和写完时的变化计数。计数没变，剪贴板里就还是这段文字，
+  // 不用读剪贴板的权限（普通应用拿不到 READ_PASTEBOARD）就能在应用里复制粘贴。
+  private static written: string = ''
+  private static writtenCount: number = -1
+
   clipboardText(): string {
+    if (GPUIEditor.written.length > 0 &&
+      pasteboard.getSystemPasteboard().getChangeCount() === GPUIEditor.writtenCount) {
+      return GPUIEditor.written
+    }
     const value = readPlainText()
     if (typeof value === 'string') return value
     // 系统快捷键可能已临时允许粘贴，实际缺少权限时才请求用户授权。
@@ -477,7 +501,10 @@ export class GPUIEditor {
   setClipboardText(value: string): void {
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value)
-      pasteboard.getSystemPasteboard().setDataSync(data)
+      const board = pasteboard.getSystemPasteboard()
+      board.setDataSync(data)
+      GPUIEditor.written = value
+      GPUIEditor.writtenCount = board.getChangeCount()
     } catch (error) {
       console.warn(`GPUI 剪贴板写入失败，错误码 ${(error as BusinessError).code}`)
     }

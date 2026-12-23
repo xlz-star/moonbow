@@ -130,3 +130,28 @@ test "拒绝粘贴保留中文预编辑区，成功时按输入框规则替换" 
   assert_eq(input.read(window.app()).marked_range(), None)
   assert_eq(input.read(window.app()).text(), "甲你丙")
 }
+
+///|
+test "菜单的粘贴收起选择后，授权回来的文字仍然替换原来的选区" {
+  let (window, input) = paste_input()
+  let app = window.app()
+  let reply : Ref[((Result[Value, ChannelError]) -> Unit)?] = Ref(None)
+  app.set_clipboard(() => None, _ => (), has_text=() => true)
+  app.set_paste_request((window, input) => {
+    reply.val = Some(paste_reply(window, input, None))
+  })
+  window.render_root(320.0, 100.0, 2.0) |> ignore
+  window.dispatch_long_press({ x: 20.0, y: 12.0, })
+  window.render_root(320.0, 100.0, 2.0) |> ignore
+  let range = input.read(app).selected_range()
+  assert_true(window.perform_edit_action(Paste))
+  window.render_root(320.0, 100.0, 2.0) |> ignore
+  assert_false(window.touch_selection_active())
+  assert_eq(input.read(app).selected_range(), range)
+  guard reply.val is Some(deliver) else { fail("没有请求授权") }
+  deliver(Ok(String("别处复制的")))
+  let kept = "甲乙丙"[:range.0].to_owned() +
+    "别处复制的" +
+    "甲乙丙"[range.1:].to_owned()
+  assert_eq(input.read(app).text(), kept)
+}

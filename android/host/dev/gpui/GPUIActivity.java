@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -12,7 +13,9 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.view.HapticFeedbackConstants;
 import android.os.Build;
+import android.os.LocaleList;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Editable;
@@ -46,6 +49,8 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.SurroundingText;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.FrameLayout;
 import android.widget.OverScroller;
 
@@ -62,10 +67,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private static native boolean nativeEvent(int kind, float x, float y, float dx, float dy);
     private static native void nativeEdit(String text, int start, int end, int markStart, int markEnd);
     private static native boolean nativeKey(String name, int flags);
+    // 原始多指触点、系统编辑菜单、原生视图、读屏、系统语言：和 internal/mobile 的入口一一对应。
+    private static native boolean nativePointer(int phase, int id, float x, float y, double time, boolean more);
+    private static native boolean nativeEditMenu(int op, int token, int action);
+    private static native void nativePlatformView(int op, String id, String message);
+    private static native String nativePlatformViewHitTest(float x, float y);
+    private static native boolean nativeAccessibility(int op, long node, int action, double a, double b, String text);
+    private static native void nativeLocale(String tags);
 
     // 与移动端 event 对应。Disconnect (2) 由 nativeDetach 在释放窗口前发出。
     private static final int ACTIVE = 0, INACTIVE = 1, TAP = 3, SCROLL_START = 4,
-            SCROLL_MOVE = 5, SCROLL_END = 6, MEMORY_WARNING = 7;
+            SCROLL_MOVE = 5, SCROLL_END = 6, MEMORY_WARNING = 7, LONG_PRESS = 8;
     private static final int DRAG_START = 9, DRAG_MOVE = 10, DRAG_END = 11,
             MOMENTUM_MOVE = 12, MOMENTUM_END = 13;
     private static final int BACK_START = 14, BACK_MOVE = 15, BACK_CANCEL = 16, BACK_INVOKE = 17,
@@ -84,6 +96,18 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // internal/mobile.frame 返回 -1 表示正常休眠，只有 -2 需要断开窗口。
     private static final double RENDER_FAILED = -2.0;
     private AlertDialog errorDialog;
+    private GPUIPlatformViews platformViews;
+    private GPUIEditMenu editMenu;
+    private GPUIAccessibility accessibility;
+    private AccessibilityManager accessibilityManager;
+    private boolean accessibilityActive;
+    private String sentLocale;
+    // 框架已接管当前触摸序列（多指手势、单指平移）：宿主自己的轻点、长按、滚动识别器停用
+    private boolean claimed;
+    // 正在 nativeFrame 里：这时不能再同步画帧（读屏的查询可能在事件派发中到达）
+    private boolean framing;
+    private final AccessibilityManager.AccessibilityStateChangeListener accessibilityListener =
+            enabled -> syncAccessibility(false);
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -95,7 +119,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         ime = getSystemService(InputMethodManager.class);
         configureGestures();
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(background);
+        rootView = root;
         view = new SurfaceView(this) {
             @Override public boolean onCheckIsTextEditor() { return session != null; }
 
@@ -141,6 +165,15 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 wake();
             }
 
+            // 读屏：把 Moonbow 的语义树呈现成虚拟视图，触摸探索产生的悬停事件交给它命中测试
+            @Override public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+                return accessibility == null ? null : accessibility.provider();
+            }
+
+            @Override public boolean dispatchHoverEvent(MotionEvent event) {
+                return accessibility != null && accessibility.dispatchHover(event) || super.dispatchHoverEvent(event);
+            }
+
             @Override public boolean onTouchEvent(MotionEvent event) {
                 return touch(event);
             }
@@ -148,9 +181,30 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         view.getHolder().addCallback(this);
         view.setFocusableInTouchMode(true);
         root.addView(view);
+        // 原生视图放在画布上方的透明容器里；触摸先问框架该交给谁
+        platformViews = new GPUIPlatformViews(this, platformListener);
+        platformViews.setScale(scale);
+        root.addView(platformViews.layer(), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        editMenu = new GPUIEditMenu(view, menuHost);
+        accessibility = new GPUIAccessibility(view, accessHost);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        accessibilityManager = getSystemService(AccessibilityManager.class);
+        accessibilityManager.addAccessibilityStateChangeListener(accessibilityListener);
+        syncLocale();
         setContentView(root);
         view.requestFocus();
-        configureInsets(root, background);
+        setBackground(background);
+    }
+
+    // 画布外的条带（状态栏、导航栏、键盘后面）的底色和系统栏图标的明暗，跟着窗口底色走。启动时是
+    // `run` 给的 `background`，之后由 `Window::set_background` 换（jni.c 在 frame 里同步调用）。
+    // 只改界面，不回调框架。
+    private FrameLayout rootView;
+
+    private void setBackground(int color) {
+        rootView.setBackgroundColor(color);
+        configureInsets(rootView, color);
     }
 
     @SuppressWarnings("deprecation")
@@ -184,6 +238,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         super.onConfigurationChanged(config);
         cancelGesture();
         configureGestures();
+        if (platformViews != null) platformViews.setScale(scale);
+        syncLocale();
         view.requestApplyInsets();
         wake();
     }
@@ -220,6 +276,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        syncLocale();
         GPUIPlugins.resumed(this);
         updateActive();
     }
@@ -238,6 +295,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override protected void onDestroy() {
         disconnect();
+        platformViews.destroyAll();
+        editMenu.release();
+        accessibilityManager.removeAccessibilityStateChangeListener(accessibilityListener);
         if (errorDialog != null) errorDialog.dismiss();
         GPUIPlugins.detach(this, isChangingConfigurations());
         super.onDestroy();
@@ -270,6 +330,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (current != null) current.disconnect();
         nativeAttach(view.getHolder().getSurface());
         current = this;
+        syncAccessibility(true);
     }
 
     // 窗口焦点只决定前台状态。vivo 的安全键盘等系统窗口会暂时拿走焦点，期间仍要绘制，
@@ -387,10 +448,13 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (current != this) return;
         deactivate();
         finishComposition();
+        platformViews.suspend();
+        editMenu.release();
         flushEdits();
         if (session != null) closeEditor();
         nativeDetach();
         current = null;
+        syncAccessibility(false);
     }
 
     // 延迟以毫秒计，零表示下一帧。输入和后台结果能抢先唤醒定时帧。
@@ -422,9 +486,14 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         Configuration config = getResources().getConfiguration();
         int traits = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? 1 : 0;
         if (!ValueAnimator.areAnimatorsEnabled()) traits |= 2;
-        if (config.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) traits |= 4;
         if (synchronous) traits |= 8;
-        double delay = nativeFrame(width, height, scale, traits);
+        framing = true;
+        double delay;
+        try {
+            delay = nativeFrame(width, height, scale, traits);
+        } finally {
+            framing = false;
+        }
         if (delay == RENDER_FAILED) {
             disconnect();
             showRenderError();
@@ -437,14 +506,14 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     private void showRenderError() {
         String version = getSystemService(ActivityManager.class).getDeviceConfigurationInfo().getGlEsVersion();
-        Log.e("Moonbow GLES", "Rendering stopped. OpenGL ES 3.1 required, device reports " + version);
+        Log.e("Moonbow GLES", "Rendering stopped. OpenGL ES 3.0 required, device reports " + version);
         boolean zh = getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
         errorDialog = new AlertDialog.Builder(this)
                 .setTitle(zh ? "无法显示应用界面" : "Graphics unavailable")
                 .setMessage(zh
-                        ? "此应用需要 OpenGL ES 3.1 或更高版本。系统报告的版本为 " + version
+                        ? "此应用需要 OpenGL ES 3.0 或更高版本。系统报告的版本为 " + version
                             + "。\n\n请检查图形驱动或换用兼容设备。使用 Android 模拟器时，可切换到 SwiftShader 后重启模拟器。"
-                        : "This app requires OpenGL ES 3.1 or later. The system reports " + version
+                        : "This app requires OpenGL ES 3.0 or later. The system reports " + version
                             + ".\n\nCheck the graphics driver or use a compatible device. On Android Emulator, switch to SwiftShader and restart the emulator.")
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> finish())
                 .setOnCancelListener(dialog -> finish())
@@ -459,6 +528,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private boolean touching;
     private boolean scrolling, panning, suppressTap;
     private boolean pressed, selecting;
+    // 长按：按住不动超过系统的长按时间就交给框架（选词、弹出菜单）。触发之后这次触摸不再滚动或轻点。
+    private boolean longPressed;
+    private final Runnable longPress = this::fireLongPress;
     private float anchorX, anchorY, lastX, lastY;
 
     private void configureGestures() {
@@ -466,6 +538,27 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (cupertino != null) return;
         gestures = ViewConfiguration.get(this);
         fling = new OverScroller(this);
+    }
+
+    private void armLongPress() {
+        view.removeCallbacks(longPress);
+        longPressed = false;
+        view.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+    }
+
+    private void fireLongPress() {
+        // 手指还按着，没有开始滚动或平移，框架也没有接管，也不是按停惯性滚动的那一下
+        boolean down = cupertino != null ? touching : tracker != null;
+        if (!down || scrolling || panning || selecting || claimed || suppressTap || !active) return;
+        flushEdits();
+        if (pressed) {
+            pressed = false;
+            nativeEvent(TOUCH_CANCEL, 0, 0, 0, 0);
+        }
+        longPressed = true;
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        nativeEvent(LONG_PRESS, anchorX, anchorY, 0, 0);
+        wake();
     }
 
     private void beginPress() {
@@ -497,6 +590,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // 手势锚点固定在按下处，惯性阶段沿用同一组 Started / Moved / Ended。
     private boolean touch(MotionEvent event) {
         if (!active || previewing) return false;
+        // 每个触点先交给框架：多指手势、单指平移由框架识别，接管后宿主自己的识别器全部停用
+        if (claim(event)) return true;
+        if (longPressed && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
+            int phase = event.getActionMasked();
+            if (phase == MotionEvent.ACTION_UP || phase == MotionEvent.ACTION_CANCEL) {
+                longPressed = false;
+                cancelGesture();
+            }
+            return true;
+        }
         if (cupertino != null) return touchCupertino(event);
         int action = event.getActionMasked();
         float x = event.getX(), y = event.getY();
@@ -509,6 +612,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             lastX = x;
             lastY = y;
             beginPress();
+            armLongPress();
         } else if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
             cancelGesture();
             return true;
@@ -604,6 +708,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
             anchorY = y;
             cupertino.down(time, x, y);
             beginPress();
+            armLongPress();
         } else if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
             cancelGesture();
         } else if (touching && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
@@ -654,6 +759,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     }
 
     private void cancelGesture() {
+        view.removeCallbacks(longPress);
         if (pressed) {
             pressed = selecting = false;
             nativeEvent(TOUCH_CANCEL, 0, 0, 0, 0);
@@ -1073,7 +1179,179 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         return value == null ? null : value.toString();
     }
 
+    // 只看类型，不读内容：Android 12 起读别的应用复制的内容会提示用户。
+    private boolean clipboardHasText() {
+        ClipDescription description = getSystemService(ClipboardManager.class).getPrimaryClipDescription();
+        return description != null && (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)
+                || description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
+    }
+
     private void setClipboardText(String value) {
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", value));
+    }
+
+    // ---- 原始触点 ----
+
+    private boolean claim(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) claimed = false;
+        boolean result = forwardPointers(event, action);
+        if (!result) return false;
+        if (!claimed) {
+            // 框架刚接管：取消宿主已经开始的轻点、长按、滚动
+            claimed = true;
+            cancelGesture();
+        }
+        wake();
+        return true;
+    }
+
+    // 同一次回调里有几根手指同时移动时，逐个转交，除最后一个外 more = true
+    private boolean forwardPointers(MotionEvent event, int action) {
+        double time = event.getEventTime();
+        int count = event.getPointerCount();
+        boolean result = false;
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                result = pointer(0, event, event.getActionIndex(), time, false);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int i = 0; i < count; i++) result |= pointer(1, event, i, time, i < count - 1);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                result = pointer(2, event, event.getActionIndex(), time, false);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int i = 0; i < count; i++) result |= pointer(3, event, i, time, false);
+                break;
+            default:
+                return claimed;
+        }
+        return result || claimed && action != MotionEvent.ACTION_DOWN;
+    }
+
+    private boolean pointer(int phase, MotionEvent event, int index, double time, boolean more) {
+        return nativePointer(phase, event.getPointerId(index), event.getX(index) / scale, event.getY(index) / scale,
+                time, more);
+    }
+
+    // ---- 原生视图、系统编辑菜单、放大镜、读屏、系统语言 ----
+    // 出口由 jni.c 在 frame 里同步调用；回到框架的入口一律等 frame 返回后再调用（view.post）。
+
+    private final GPUIPlatformViews.Listener platformListener = new GPUIPlatformViews.Listener() {
+        @Override public void created(String id) {
+            view.post(() -> {
+                if (current != GPUIActivity.this) return;
+                nativePlatformView(0, id, "");
+                wake();
+            });
+        }
+
+        @Override public void failed(String id, String reason) {
+            view.post(() -> {
+                if (current != GPUIActivity.this) return;
+                nativePlatformView(1, id, reason);
+                wake();
+            });
+        }
+
+        @Override public String hitTest(float x, float y) {
+            return current == GPUIActivity.this ? nativePlatformViewHitTest(x, y) : null;
+        }
+    };
+
+    private final GPUIEditMenu.Host menuHost = new GPUIEditMenu.Host() {
+        @Override public boolean action(int token, int code) {
+            flushEdits();
+            boolean handled = nativeEditMenu(0, token, code);
+            wake();
+            return handled;
+        }
+
+        @Override public void dismissed(int token) {
+            nativeEditMenu(1, token, 0);
+            wake();
+        }
+    };
+
+    private final GPUIAccessibility.Host accessHost = new GPUIAccessibility.Host() {
+        @Override public boolean perform(long node, int action, double a, double b, String text) {
+            flushEdits();
+            return nativeAccessibility(2, node, action, a, b, text);
+        }
+
+        @Override public boolean dismiss() {
+            flushEdits();
+            boolean handled = nativeAccessibility(3, 0, 0, 0, 0, null);
+            wake();
+            return handled;
+        }
+
+        @Override public void invalidate() { wake(); }
+
+        @Override public void ensureTree() {
+            if (current != GPUIActivity.this || !active || framing) return;
+            if (!accessibilityActive) {
+                accessibilityActive = true;
+                nativeAccessibility(1, 0, 0, 0, 0, null);
+            }
+            if (scheduled >= 0) {
+                choreographer.removeFrameCallback(GPUIActivity.this);
+                scheduled = -1;
+            }
+            drawFrame(true);
+        }
+
+        @Override public float density() { return scale; }
+    };
+
+    private void syncPlatformViews(String json) { platformViews.sync(json); }
+
+    private void showEditMenu(int token, float x, float y, float w, float h, int available) {
+        editMenu.show(token, x, y, w, h, available, scale);
+    }
+
+    private void hideEditMenu() { editMenu.hide(); }
+
+    private void showMagnifier(boolean visible, float focusX, float focusY, float fingerX, float fingerY,
+                               float centerX, float centerY, float zoom) {
+        editMenu.magnify(visible, focusX, focusY, centerX, centerY, zoom, scale);
+    }
+
+    private void accessibilityUpdate(String json) { accessibility.update(json); }
+
+    private void accessibilityAnnounce(String text, boolean assertive) { accessibility.announce(text); }
+
+    // 系统读屏（无障碍服务）开着并且本 Activity 是当前窗口时才订阅语义树。restart：重新订阅，
+    // 让框架重发整棵树（Activity 重建、窗口重新附着之后宿主的节点拷贝是空的）。
+    private void syncAccessibility(boolean restart) {
+        boolean want = current == this && accessibilityManager.isEnabled();
+        if (accessibilityActive && (!want || restart)) {
+            nativeAccessibility(0, 0, 0, 0, 0, null);
+            accessibility.reset();
+            accessibilityActive = false;
+        }
+        if (want && !accessibilityActive) {
+            accessibilityActive = true;
+            nativeAccessibility(1, 0, 0, 0, 0, null);
+            wake();
+        }
+    }
+
+    // 系统语言偏好从高到低，标签之间用换行分隔。重复传同样的标签没有代价。
+    private void syncLocale() {
+        LocaleList list = getResources().getConfiguration().getLocales();
+        StringBuilder tags = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) tags.append('\n');
+            tags.append(list.get(i).toLanguageTag());
+        }
+        String value = tags.toString();
+        if (value.equals(sentLocale)) return;
+        sentLocale = value;
+        nativeLocale(value);
+        wake();
     }
 }

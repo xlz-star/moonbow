@@ -2,6 +2,16 @@ import { ComponentContent, UIContext } from '@kit.ArkUI'
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit'
 import { Cancellation } from './GPUIMessenger'
 
+// 只问类型，不需要读剪贴板的权限。
+export function hasPlainText(): boolean {
+  try {
+    return pasteboard.getSystemPasteboard().hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN)
+  } catch (error) {
+    console.warn(`GPUI 剪贴板查询失败，错误码 ${(error as BusinessError).code}`)
+    return false
+  }
+}
+
 // 快捷键和安全控件都只接受纯文本。是否申请权限由各自的入口决定。
 export function readPlainText(): string | BusinessError {
   try {

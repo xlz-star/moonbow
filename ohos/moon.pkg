@@ -1,16 +1,23 @@
 import {
+  "Milky2018/moon_accesskit" @accesskit,
+  "moonbit-community/unicode-segmentation" @segmentation,
   "xlz-star/moonbow/channel",
   "xlz-star/moonbow/host",
+  "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/internal/mobile",
   "xlz-star/moonbow/ios/buffer",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 
+import {
+  "xlz-star/moonbow/i18n",
+} for "wbtest"
+
 supported_targets = "native"
 
 pkgtype(kind: "library")
 
 options(
-  "native-stub": [ "napi.c" ],
+  "native-stub": [ "napi.c", "accessibility.c" ],
 )

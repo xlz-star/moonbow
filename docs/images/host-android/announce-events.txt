@@ -1,0 +1,13 @@
+EVENT type=0x20 class=dev.gpui.GPUIActivity text=[Moonbow] change=0
+EVENT type=0x8 class=android.view.SurfaceView text=[] change=0
+EVENT type=0x800 class=android.view.View text=[Moonbow 触控与原生视图] change=1
+EVENT type=0x800 class=android.webkit.WebView text=[] change=0
+click 公告 -> true
+EVENT type=0x800 class=android.webkit.WebView text=[] change=0
+EVENT type=0x800 class=android.webkit.WebView text=[] change=0
+EVENT type=0x4000 class=android.view.SurfaceView text=[计数器公告：当前不变] change=0
+EVENT type=0x20 class=dev.gpui.GPUIActivity text=[Moonbow] change=0
+EVENT type=0x8 class=android.view.SurfaceView text=[] change=0
+EVENT type=0x800 class=android.view.View text=[Moonbow 触控与原生视图] change=1
+click 加一 -> true
+EVENT type=0x800 class=android.widget.TextView text=[] change=2

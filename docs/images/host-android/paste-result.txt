@@ -1,0 +1,1 @@
+NODE             android.widget.EditText text= 出现选择手柄和系统编辑 desc=null hint=null state=null [42,1378][1037,1468] click=false focus=true checked=false 

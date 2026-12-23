@@ -49,7 +49,13 @@ rsync -a --delete --exclude='types/' --exclude='/plugins/' "$root/ohos/host/" "$
 node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
 cp "$root/ohos/host/types/"* "$main/cpp/types/libgpui/"
 cp "$lib" "$project/entry/libs/$abi/"
-if [ -f "$app/ohos/Services.ets" ]; then cp "$app/ohos/Services.ets" "$main/ets/"; fi
+# 应用自己的 ArkTS：包目录下的 ohos/ 整个复制到 ets/（Services.ets 在根，工厂、组件按相对路径），
+# 没有时用模块根目录的 ohos/Services.ets
+if [ -d "$app/$package/ohos" ]; then
+  rsync -a "$app/$package/ohos/" "$main/ets/"
+elif [ -f "$app/ohos/Services.ets" ]; then
+  cp "$app/ohos/Services.ets" "$main/ets/"
+fi
 mode=unsigned
 if [ -n "${OHOS_SIGNING_CONFIG:-}" ]; then
   mode=signed

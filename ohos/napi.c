@@ -5,6 +5,8 @@
 #include <string.h>
 #include "moonbit.h"
 #include "../background/background.h"
+#include <ace/xcomponent/native_interface_xcomponent.h>
+#include "accessibility.h"
 
 int gpui_moon_main(int argc, char **argv);
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
@@ -17,10 +19,23 @@ static Event event;
 static Edit edit;
 static Key key;
 static Deliver deliver;
+typedef int32_t (*Pointer)(int32_t, int32_t, float, float, double, int32_t);
+typedef moonbit_string_t (*HitTest)(float, float);
+typedef void (*EmbedEvent)(moonbit_string_t, int32_t, moonbit_string_t);
+typedef void (*EmbedReset)(void);
+typedef void (*AccessActive)(int32_t);
+typedef void (*Locale)(moonbit_string_t);
+static Pointer pointer_hook;
+static HitTest hit_test_hook;
+static EmbedEvent embed_event_hook;
+static EmbedReset embed_reset_hook;
+static AccessActive access_active_hook;
+static Locale locale_hook;
 static uint32_t background;
 static OHNativeWindow *window;
 static napi_env ui;
-static napi_ref wake, receive, sync_editor, clipboard_read, clipboard_write;
+static napi_ref wake, receive, sync_editor, clipboard_read, clipboard_write, clipboard_has;
+static napi_ref sync_views, before_access_action, surface_events, background_changed;
 
 // 只有这里会从工作线程进入。队列容量 1，帧调度时一次取走所有完成的工作。
 static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -35,6 +50,10 @@ static uint32_t channel(float v) {
   return v <= 0 ? 0 : v >= 1 ? 255 : (uint32_t)(v * 255 + 0.5f);
 }
 
+static uint32_t pack(float r, float g, float b, float a) {
+  return (channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b);
+}
+
 void gpui_ohos_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
                    float r, float g, float b, float a) {
   frame = draw;
@@ -42,7 +61,22 @@ void gpui_ohos_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
   edit = text;
   key = press;
   deliver = reply;
-  background = (channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b);
+  background = pack(r, g, b, a);
+}
+
+static void wake_main(void);
+static void run_before_access_action(void);
+
+// 原生视图、触点、读屏、系统语言的入口，和 `gpui_ohos_run` 分开登记。
+void gpui_ohos_hooks(Pointer point, HitTest hit, EmbedEvent embed, EmbedReset reset,
+                     AccessActive active, GpuiAccessAction act, Locale locale) {
+  pointer_hook = point;
+  hit_test_hook = hit;
+  embed_event_hook = embed;
+  embed_reset_hook = reset;
+  access_active_hook = active;
+  locale_hook = locale;
+  gpui_ohos_a11y_setup(wake_main, run_before_access_action, act);
 }
 
 static napi_value fail(napi_env env, const char *reason) {
@@ -104,6 +138,8 @@ static void disconnect(void) {
   napi_delete_reference(ui, sync_editor);
   napi_delete_reference(ui, clipboard_read);
   napi_delete_reference(ui, clipboard_write);
+  napi_delete_reference(ui, clipboard_has);
+  gpui_ohos_a11y_release();
 }
 
 static void cleanup(void *data) {
@@ -117,6 +153,10 @@ static void cleanup(void *data) {
   disconnect();
   napi_delete_reference(ui, receive);
   napi_delete_reference(ui, wake);
+  if (sync_views) napi_delete_reference(ui, sync_views);
+  if (before_access_action) napi_delete_reference(ui, before_access_action);
+  if (surface_events) napi_delete_reference(ui, surface_events);
+  if (background_changed) napi_delete_reference(ui, background_changed);
   ui = NULL;
 }
 
@@ -149,8 +189,8 @@ static napi_value start(napi_env env, napi_callback_info info) {
 }
 
 static napi_value attach(napi_env env, napi_callback_info info) {
-  napi_value a[4];
-  if (!args(env, info, 4, a)) return NULL;
+  napi_value a[5];
+  if (!args(env, info, 5, a)) return NULL;
   uint64_t id;
   bool exact;
   if (window || napi_get_value_bigint_uint64(env, a[0], &id, &exact) != napi_ok || !exact ||
@@ -159,6 +199,7 @@ static napi_value attach(napi_env env, napi_callback_info info) {
   napi_create_reference(env, a[1], 1, &sync_editor);
   napi_create_reference(env, a[2], 1, &clipboard_read);
   napi_create_reference(env, a[3], 1, &clipboard_write);
+  napi_create_reference(env, a[4], 1, &clipboard_has);
   return NULL;
 }
 
@@ -172,6 +213,7 @@ static napi_value draw(napi_env env, napi_callback_info info) {
   napi_value a[4];
   if (!args(env, info, 4, a)) return NULL;
   if (!window) return fail(env, "Missing GPUI surface");
+  gpui_ohos_a11y_drain();
   return number(frame((uintptr_t)window, numeric(a[0]), numeric(a[1]), numeric(a[2]), numeric(a[3])));
 }
 
@@ -219,6 +261,12 @@ moonbit_string_t gpui_mobile_clipboard_text(void) {
   return window ? to_moon(call(clipboard_read, 0, NULL)) : moonbit_empty_int16_array;
 }
 
+int32_t gpui_mobile_clipboard_has_text(void) {
+  bool has = false;
+  napi_value value = window ? call(clipboard_has, 0, NULL) : NULL;
+  return value && napi_get_value_bool(ui, value, &has) == napi_ok && has;
+}
+
 void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
   if (!window) return;
   napi_value value = string(text);
@@ -259,14 +307,168 @@ static napi_value delivery(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+static void run_before_access_action(void) {
+  if (before_access_action) call(before_access_action, 0, NULL);
+}
+
+// 登记宿主在整个进程内保持的回调：原生视图同步、读屏动作到达前的通知、XComponent 的表面事件、
+// 窗口底色变化。
+static napi_value bind_host(napi_env env, napi_callback_info info) {
+  napi_value a[4];
+  if (!args(env, info, 4, a)) return NULL;
+  if (sync_views) napi_delete_reference(env, sync_views);
+  if (before_access_action) napi_delete_reference(env, before_access_action);
+  if (surface_events) napi_delete_reference(env, surface_events);
+  if (background_changed) napi_delete_reference(env, background_changed);
+  napi_create_reference(env, a[0], 1, &sync_views);
+  napi_create_reference(env, a[1], 1, &before_access_action);
+  napi_create_reference(env, a[2], 1, &surface_events);
+  napi_create_reference(env, a[3], 1, &background_changed);
+  return NULL;
+}
+
+// XComponent 带 libraryname 时，ArkUI 不再触发 XComponentController 的表面回调，改调这里登记的
+// 原生回调。它们在 UI 线程、不在 JS 调用栈里执行：开句柄作用域，把事件转给宿主的控制器。
+static void surface_event(int32_t kind, OH_NativeXComponent *component, void *native_window) {
+  if (!ui || !surface_events) return;
+  uint64_t width = 0, height = 0;
+  if (kind != 2) OH_NativeXComponent_GetXComponentSize(component, native_window, &width, &height);
+  napi_handle_scope scope;
+  if (napi_open_handle_scope(ui, &scope) != napi_ok) return;
+  napi_value values[] = {number(kind), number((double)width), number((double)height)};
+  call(surface_events, 3, values);
+  napi_close_handle_scope(ui, scope);
+}
+
+static void surface_created(OH_NativeXComponent *component, void *native_window) { surface_event(0, component, native_window); }
+static void surface_changed(OH_NativeXComponent *component, void *native_window) { surface_event(1, component, native_window); }
+static void surface_destroyed(OH_NativeXComponent *component, void *native_window) { surface_event(2, component, native_window); }
+static OH_NativeXComponent_Callback surface_callbacks = {
+  .OnSurfaceCreated = surface_created, .OnSurfaceChanged = surface_changed,
+  .OnSurfaceDestroyed = surface_destroyed, .DispatchTouchEvent = NULL};
+
+// 框架在 `frame` 里同步通知宿主增删改原生视图，随同一帧生效。
+void gpui_mobile_sync_platform_views(moonbit_string_t json) {
+  if (!ui || !sync_views) return;
+  napi_value value = string(json);
+  call(sync_views, 1, &value);
+}
+
+// 框架在 `frame` 里（第一帧和 `Window::set_background` 换色之后、提交画面之前）同步通知窗口底色。
+// 记下最新值，页面重建时 `start` 返回它；颜色没变不打扰 ArkTS。
+void gpui_mobile_set_background(float r, float g, float b, float a) {
+  uint32_t color = pack(r, g, b, a);
+  if (color == background) return;
+  background = color;
+  if (!ui || !background_changed) return;
+  napi_value value = number(color);
+  call(background_changed, 1, &value);
+}
+
+static napi_value boolean(napi_env env, bool value) {
+  napi_value result;
+  napi_get_boolean(env, value, &result);
+  return result;
+}
+
+// 原始触点：返回 true 表示框架已接管这个触摸序列，宿主要取消自己的单指识别。
+static napi_value touch_point(napi_env env, napi_callback_info info) {
+  napi_value a[6];
+  if (!args(env, info, 6, a)) return NULL;
+  bool more = false;
+  napi_get_value_bool(env, a[5], &more);
+  return boolean(env, window && pointer_hook &&
+                 pointer_hook(numeric(a[0]), numeric(a[1]), numeric(a[2]), numeric(a[3]), numeric(a[4]), more));
+}
+
+static napi_value hit_test(napi_env env, napi_callback_info info) {
+  napi_value a[2];
+  if (!args(env, info, 2, a)) return NULL;
+  if (!window || !hit_test_hook) return string(moonbit_empty_int16_array);
+  moonbit_string_t id = hit_test_hook(numeric(a[0]), numeric(a[1]));
+  napi_value result = string(id);
+  moonbit_decref(id);
+  return result;
+}
+
+static napi_value embed_event(napi_env env, napi_callback_info info) {
+  napi_value a[3];
+  if (!args(env, info, 3, a)) return NULL;
+  if (window && embed_event_hook) {
+    embed_event_hook(to_moon(a[0]), numeric(a[1]), to_moon(a[2]));
+    call(wake, 0, NULL);
+  }
+  return NULL;
+}
+
+static napi_value embed_reset(napi_env env, napi_callback_info info) {
+  size_t n = 0;
+  if (ui != env || napi_get_cb_info(env, info, &n, NULL, NULL, NULL) != napi_ok)
+    return fail(env, "Invalid GPUI host call or thread");
+  if (window && embed_reset_hook) {
+    embed_reset_hook();
+    call(wake, 0, NULL);
+  }
+  return NULL;
+}
+
+// 系统读屏（无障碍服务）开关。返回 provider 是否已注册，没有注册时读屏看不到画布。
+static napi_value set_accessibility(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  bool active = false;
+  napi_get_value_bool(env, a[0], &active);
+  bool available = gpui_ohos_a11y_available();
+  if (access_active_hook) {
+    access_active_hook(active && available);
+    call(wake, 0, NULL);
+  }
+  return boolean(env, available);
+}
+
+static napi_value accessibility_geometry(napi_env env, napi_callback_info info) {
+  napi_value a[3];
+  if (!args(env, info, 3, a)) return NULL;
+  gpui_ohos_a11y_geometry(numeric(a[0]), numeric(a[1]), numeric(a[2]));
+  return NULL;
+}
+
+// 系统语言偏好，标签以逗号连接。
+static napi_value system_locale(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  if (locale_hook) {
+    locale_hook(to_moon(a[0]));
+    call(wake, 0, NULL);
+  }
+  return NULL;
+}
+
 static napi_value init(napi_env env, napi_value exports) {
   const napi_property_descriptor methods[] = {
     {.utf8name = "start", .method = start}, {.utf8name = "attach", .method = attach},
     {.utf8name = "detach", .method = detach}, {.utf8name = "frame", .method = draw},
     {.utf8name = "event", .method = input}, {.utf8name = "edit", .method = text_edit},
-    {.utf8name = "key", .method = key_press}, {.utf8name = "deliver", .method = delivery}
+    {.utf8name = "key", .method = key_press}, {.utf8name = "deliver", .method = delivery},
+    {.utf8name = "bind", .method = bind_host}, {.utf8name = "pointer", .method = touch_point},
+    {.utf8name = "hitTest", .method = hit_test}, {.utf8name = "embedEvent", .method = embed_event},
+    {.utf8name = "embedReset", .method = embed_reset}, {.utf8name = "accessibility", .method = set_accessibility},
+    {.utf8name = "accessibilityGeometry", .method = accessibility_geometry},
+    {.utf8name = "locale", .method = system_locale}
   };
   napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
+  // ArkUI 以 libraryname 加载本模块时，exports 带着这个 XComponent 的原生对象：登记表面的原生
+  // 回调（此时 XComponentController 收不到表面事件），取出无障碍 provider 并注册读屏回调。
+  // 以普通 import 加载时没有这个对象，什么也不做。
+  napi_value object = NULL;
+  OH_NativeXComponent *component = NULL;
+  ArkUI_AccessibilityProvider *provider = NULL;
+  if (napi_get_named_property(env, exports, OH_NATIVE_XCOMPONENT_OBJ, &object) == napi_ok && object &&
+      napi_unwrap(env, object, (void **)&component) == napi_ok && component &&
+      OH_NativeXComponent_RegisterCallback(component, &surface_callbacks) == 0) {
+    if (OH_NativeXComponent_GetNativeAccessibilityProvider(component, &provider) == 0 && provider)
+      gpui_ohos_a11y_provide(provider);
+  }
   return exports;
 }
 NAPI_MODULE(gpui, init)

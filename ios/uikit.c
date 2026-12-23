@@ -1,7 +1,8 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
-#import "GPUI.h"
+#import "GPUIInternal.h"
+#import <UIKit/UIGestureRecognizerSubclass.h>
 #import <QuartzCore/QuartzCore.h>
 #include "moonbit.h"
 #include "../background/background.h"
@@ -24,20 +25,55 @@ static Edit edit;
 static Key key;
 static UIColor *background;
 
-static moonbit_string_t to_moon(NSString *text) {
-  if (!text.length) return moonbit_empty_int16_array;
-  moonbit_string_t result = moonbit_make_string_raw((int32_t)text.length);
-  [text getCharacters:result range:NSMakeRange(0, text.length)];
-  return result;
+// MoonBit 入口，由 ios/run.mbt 在启动时登记（gpui_ios_bind_host）。
+typedef int32_t (*HostPointer)(int32_t, int32_t, float, float, double, int32_t);
+typedef int32_t (*HostMenuAction)(int32_t, int32_t);
+typedef void (*HostMenuDismissed)(int32_t);
+typedef void (*HostViewEvent)(moonbit_string_t, int32_t, moonbit_string_t);
+typedef moonbit_string_t (*HostViewHitTest)(float, float);
+typedef void (*HostViewsReset)(void);
+typedef void (*HostAccessibilityActive)(int32_t);
+typedef int32_t (*HostAccessibilityAction)(moonbit_string_t, int32_t, int32_t, moonbit_string_t);
+typedef int32_t (*HostAccessibilityDismiss)(void);
+typedef void (*HostLocales)(moonbit_string_t);
+int32_t (*gpui_host_pointer)(int32_t, int32_t, float, float, double, int32_t);
+int32_t (*gpui_host_edit_menu_action)(int32_t, int32_t);
+void (*gpui_host_edit_menu_dismissed)(int32_t);
+void (*gpui_host_view_event)(moonbit_string_t, int32_t, moonbit_string_t);
+moonbit_string_t (*gpui_host_view_hit_test)(float, float);
+void (*gpui_host_views_reset)(void);
+void (*gpui_host_accessibility_active)(int32_t);
+int32_t (*gpui_host_accessibility_action)(moonbit_string_t, int32_t, int32_t, moonbit_string_t);
+int32_t (*gpui_host_accessibility_dismiss)(void);
+void (*gpui_host_locales)(moonbit_string_t);
+
+void gpui_ios_bind_host(HostPointer pointer, HostMenuAction menuAction, HostMenuDismissed menuDismissed,
+                        HostViewEvent viewEvent, HostViewHitTest viewHitTest, HostViewsReset viewsReset,
+                        HostAccessibilityActive accessibilityActive, HostAccessibilityAction accessibilityAction,
+                        HostAccessibilityDismiss accessibilityDismiss, HostLocales locales) {
+  gpui_host_pointer = pointer;
+  gpui_host_edit_menu_action = menuAction;
+  gpui_host_edit_menu_dismissed = menuDismissed;
+  gpui_host_view_event = viewEvent;
+  gpui_host_view_hit_test = viewHitTest;
+  gpui_host_views_reset = viewsReset;
+  gpui_host_accessibility_active = accessibilityActive;
+  gpui_host_accessibility_action = accessibilityAction;
+  gpui_host_accessibility_dismiss = accessibilityDismiss;
+  gpui_host_locales = locales;
 }
 
-static NSString *from_moon(moonbit_string_t text) {
-  if (!Moonbit_array_length(text)) return @"";
-  return [NSString stringWithCharacters:text length:Moonbit_array_length(text)];
-}
+static moonbit_string_t to_moon(NSString *text) { return gpui_to_moon(text); }
+
+static NSString *from_moon(moonbit_string_t text) { return gpui_from_moon(text); }
 
 moonbit_string_t gpui_mobile_clipboard_text(void) {
   return to_moon(UIPasteboard.generalPasteboard.string ?: @"");
+}
+
+// 只问类型，不会触发“允许粘贴”的提示。
+int32_t gpui_mobile_clipboard_has_text(void) {
+  return UIPasteboard.generalPasteboard.hasStrings;
 }
 
 void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
@@ -55,10 +91,23 @@ void gpui_mobile_set_clipboard_text(moonbit_string_t text) {
 @interface GPUIViewController () <UITextViewDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic, strong) GPUIEditor *editor;
 @property(nonatomic, readonly) UIView *surface;
+@property(nonatomic, readonly) GPUIPlatformViewContainer *platformViews;
+@property(nonatomic, readonly) GPUIEditMenu *editMenu;
+@property(nonatomic, readonly) GPUIAccessibility *a11y;
+- (void)applyBackground;
 - (void)wake;
 - (void)activate;
 - (void)deactivate;
 - (void)disconnect;
+- (void)updateAccessibility;
+- (void)pushLocales;
+- (void)relayDown:(UITouch *)touch;
+- (void)relayPhase:(int32_t)phase touches:(NSSet<UITouch *> *)touches;
+- (void)endClaim;
+@end
+
+@interface GPUITouchRelay : UIGestureRecognizer
+@property(nonatomic, copy) void (^phase)(int32_t phase, NSSet<UITouch *> *touches);
 @end
 
 static __weak GPUIViewController *current;
@@ -129,6 +178,12 @@ void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString
   [self flushEdits];
   key(to_moon(@"enter"), 0);
   [current wake];
+}
+
+// 选区和手柄都由画布画。这个编辑器藏在画布下面，但系统的选区手柄放在窗口层的容器里，会盖到
+// 画布上（插入点处的两个黑色圆点）；不给选区矩形，系统就不画。
+- (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range {
+  return @[];
 }
 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
@@ -220,7 +275,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 }
 
 @implementation GPUIViewController {
-  UIView *_surface;
+  GPUISurfaceView *_surface;
   CADisplayLink *_link;
   NSTimer *_timer;
   BOOL _active;
@@ -232,6 +287,20 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   int _panKind;
   CGFloat _backDirection;
   CFTimeInterval _lastTick;
+  // 触点最后一次真的挪了位置、最后一次抬起的时刻（`UITouch.timestamp`），定松手速度用。
+  NSTimeInterval _movedAt, _liftedAt;
+  // 键盘动画在这个时刻之前结束，期间画布高度按呈现层逐帧跟随
+  CFTimeInterval _keyboardUntil;
+  // 原始触点：UITouch 到触点编号的对应，以及框架接管序列后被临时关掉的单指识别器。
+  NSMutableArray *_touchSlots;
+  BOOL _claimed;
+  UITapGestureRecognizer *_tap;
+  UIPanGestureRecognizer *_pan;
+  UILongPressGestureRecognizer *_press;
+  // 读屏：读屏或其它无障碍服务开着，或有客户端查询过元素时订阅语义树。
+  BOOL _a11yOn;
+  BOOL _a11yQueried;
+  NSString *_locales;
 }
 
 - (UIView *)surface { return _surface; }
@@ -248,10 +317,14 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitLayoutDirection.class,
                                     UITraitDisplayScale.class] withAction:@selector(wake)];
   }
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardWillChange:)
+                                             name:UIKeyboardWillChangeFrameNotification object:nil];
   self.view.backgroundColor = background;
-  _surface = [[UIView alloc] init];
+  _surface = [[GPUISurfaceView alloc] init];
   _surface.backgroundColor = background;
   _surface.translatesAutoresizingMaskIntoConstraints = NO;
+  // 多指手势需要一次收到所有触点
+  _surface.multipleTouchEnabled = YES;
   [self.view addSubview:_surface];
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
   NSLayoutConstraint *bottom = [_surface.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
@@ -262,6 +335,29 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     [_surface.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
     [_surface.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
     bottom,
+  ]];
+  __weak GPUIViewController *weak = self;
+  void (^wake)(void) = ^{ [weak wake]; };
+  _editMenu = [[GPUIEditMenu alloc] initWithView:_surface wake:wake];
+  _a11y = [[GPUIAccessibility alloc] initWithSurface:_surface];
+  _a11y.wake = wake;
+  _surface.accessibility = _a11y;
+  _surface.onAccessibilityQuery = ^{
+    // 读屏、切换控制、Accessibility Inspector 和 UI 测试都从这里查询元素。订阅推迟到这次
+    // 查询之外，MoonBit 的更新不在系统的无障碍回调里执行。
+    GPUIViewController *strong = weak;
+    if (!strong || strong->_a11yQueried) return;
+    strong->_a11yQueried = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weak updateAccessibility]; });
+  };
+  // 原生视图的容器盖在画布上面，大小和画布一致；命中测试只在原生视图上返回非空。
+  _platformViews = [[GPUIPlatformViewContainer alloc] init];
+  [self.view addSubview:_platformViews];
+  [NSLayoutConstraint activateConstraints:@[
+    [_platformViews.topAnchor constraintEqualToAnchor:_surface.topAnchor],
+    [_platformViews.leadingAnchor constraintEqualToAnchor:_surface.leadingAnchor],
+    [_platformViews.trailingAnchor constraintEqualToAnchor:_surface.trailingAnchor],
+    [_platformViews.bottomAnchor constraintEqualToAnchor:_surface.bottomAnchor],
   ]];
   self.editor = [[GPUIEditor alloc] init];
   self.editor.delegate = self;
@@ -274,31 +370,44 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   self.editor.autocorrectionType = UITextAutocorrectionTypeNo;
   self.editor.isAccessibilityElement = NO;
   [self.view insertSubview:self.editor belowSubview:_surface];
-  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap:)];
-  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)];
-  pan.maximumNumberOfTouches = 1;
-  UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPress:)];
-  press.minimumPressDuration = 0.5;
-  press.allowableMovement = 8;
-  press.allowedTouchTypes = @[@(UITouchTypeDirect)];
+  _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap:)];
+  _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)];
+  _pan.maximumNumberOfTouches = 1;
+  _press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPress:)];
+  _press.minimumPressDuration = 0.5;
+  _press.allowableMovement = 8;
+  _press.allowedTouchTypes = @[@(UITouchTypeDirect)];
   // 轻点、长按和拖动共享首个触点的位置，滚动与长按由 UIKit 互斥识别。
-  tap.delegate = self;
+  _tap.delegate = self;
   // 手势胜负由下面的仲裁处理。保留 responder 的系统取消通知。
-  tap.cancelsTouchesInView = pan.cancelsTouchesInView = press.cancelsTouchesInView = NO;
-  [tap requireGestureRecognizerToFail:press];
-  [_surface addGestureRecognizer:tap];
-  [_surface addGestureRecognizer:pan];
-  [_surface addGestureRecognizer:press];
+  _tap.cancelsTouchesInView = _pan.cancelsTouchesInView = _press.cancelsTouchesInView = NO;
+  [_tap requireGestureRecognizerToFail:_press];
+  // 原始触点中继永不识别，只把每个触点转给框架（多指手势和单指平移由框架识别）。
+  GPUITouchRelay *relay = [[GPUITouchRelay alloc] initWithTarget:nil action:nil];
+  relay.phase = ^(int32_t phase, NSSet<UITouch *> *touches) { [weak relayPhase:phase touches:touches]; };
+  [_surface addGestureRecognizer:relay];
+  [_surface addGestureRecognizer:_tap];
+  [_surface addGestureRecognizer:_pan];
+  [_surface addGestureRecognizer:_press];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
   [super viewWillAppear:animated];
+  [self applyBackground];
+}
+
+// 窗口底色（`Window::set_background`，没设过时是 `run` 的 `background`）：画布外的条带——状态栏区域、
+// 横屏的安全区、键盘后面——和系统栏图标的明暗都跟着它。
+- (void)applyBackground {
+  if (!self.isViewLoaded) return;
   // 导航栈的状态栏和透明导航栏由 UIKit 着色。只适配它们背后的安全区，保留页面底色。
   if (self.navigationController && !self.navigationController.navigationBarHidden) {
     self.view.backgroundColor = UIColor.systemBackgroundColor;
   } else {
     self.view.backgroundColor = background;
   }
+  _surface.backgroundColor = background;
+  [self setNeedsStatusBarAppearanceUpdate];
 }
 
 // 和 Swift 导航栈共存。只在可见时持有显示链接，离开页面后允许控制器释放。
@@ -318,6 +427,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   [center addObserver:self selector:@selector(sceneChanged:) name:UISceneWillDeactivateNotification object:scene];
   [center addObserver:self selector:@selector(sceneChanged:) name:UISceneDidDisconnectNotification object:scene];
   [center addObserver:self selector:@selector(motionChanged:) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+  [center addObserver:self selector:@selector(accessibilityChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+  [center addObserver:self selector:@selector(accessibilityChanged:) name:UIAccessibilitySwitchControlStatusDidChangeNotification object:nil];
+  [center addObserver:self selector:@selector(localeChanged:) name:NSCurrentLocaleDidChangeNotification object:nil];
   if (scene.activationState == UISceneActivationStateForegroundActive) [self activate];
 }
 
@@ -359,6 +471,107 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 
 - (void)motionChanged:(NSNotification *)notification { [self wake]; }
 
+- (void)accessibilityChanged:(NSNotification *)notification { [self updateAccessibility]; }
+
+- (void)localeChanged:(NSNotification *)notification {
+  [self pushLocales];
+  [self wake];
+}
+
+// 系统语言偏好交给框架（启动、回到前台和系统通知时）。布局方向也由它推出，不再单独传。
+- (void)pushLocales {
+  if (!gpui_host_locales) return;
+  NSString *joined = [NSLocale.preferredLanguages componentsJoinedByString:@"\n"];
+  if ([joined isEqualToString:_locales]) return;
+  _locales = joined;
+  gpui_host_locales(to_moon(joined));
+}
+
+- (void)updateAccessibility {
+  BOOL want = _active && (UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning() || _a11yQueried);
+  if (want == _a11yOn) return;
+  _a11yOn = want;
+  if (gpui_host_accessibility_active) gpui_host_accessibility_active(want);
+  if (!want) [_a11y reset];
+  [self wake];
+}
+
+// ── 原始触点 ──
+
+- (NSInteger)slotForTouch:(UITouch *)touch create:(BOOL)create {
+  if (!_touchSlots) _touchSlots = [NSMutableArray array];
+  NSInteger free = -1;
+  for (NSUInteger i = 0; i < _touchSlots.count; i++) {
+    id entry = _touchSlots[i];
+    if (entry == touch) return (NSInteger)i;
+    if (entry == NSNull.null && free < 0) free = (NSInteger)i;
+  }
+  if (!create) return -1;
+  if (free >= 0) {
+    _touchSlots[free] = touch;
+    return free;
+  }
+  [_touchSlots addObject:touch];
+  return (NSInteger)_touchSlots.count - 1;
+}
+
+- (NSUInteger)activeTouchCount {
+  NSUInteger count = 0;
+  for (id entry in _touchSlots) if (entry != NSNull.null) count++;
+  return count;
+}
+
+// 框架接管了这个触摸序列：取消自己的单指识别，序列结束后再恢复。
+- (void)claimSequence {
+  if (_claimed) return;
+  _claimed = YES;
+  _suppressPress = YES;
+  [self cancelPan];
+  _tap.enabled = _pan.enabled = _press.enabled = NO;
+}
+
+- (void)endClaim {
+  if (!_claimed) return;
+  _claimed = NO;
+  _tap.enabled = _pan.enabled = _press.enabled = YES;
+}
+
+- (void)forwardPhase:(int32_t)phase slot:(NSInteger)slot touch:(UITouch *)touch more:(BOOL)more {
+  CGPoint point = [touch locationInView:_surface];
+  if (gpui_host_pointer((int32_t)phase, (int32_t)slot, point.x, point.y, touch.timestamp * 1000, more)) [self claimSequence];
+}
+
+// 按下只转发一次：轻点识别器的代理和中继识别器谁先收到谁转发，必须先于单指的 TouchDown。
+- (void)relayDown:(UITouch *)touch {
+  if (!gpui_host_pointer || !_active || [self slotForTouch:touch create:NO] >= 0) return;
+  [self forwardPhase:0 slot:[self slotForTouch:touch create:YES] touch:touch more:NO];
+}
+
+- (void)relayPhase:(int32_t)phase touches:(NSSet<UITouch *> *)touches {
+  // 手指停住后 UIKit 可能一个事件都不发，或只发位置没变的移动，`velocityInView` 停在停住之前的值上。
+  for (UITouch *touch in touches) {
+    if (phase == 2) _liftedAt = touch.timestamp;
+    else if (phase == 1 && !CGPointEqualToPoint([touch locationInView:_surface], [touch previousLocationInView:_surface]))
+      _movedAt = touch.timestamp;
+  }
+  if (!gpui_host_pointer || !_active) return;
+  NSArray<UITouch *> *list = touches.allObjects;
+  for (NSUInteger i = 0; i < list.count; i++) {
+    UITouch *touch = list[i];
+    if (phase == 0) {
+      [self relayDown:touch];
+      continue;
+    }
+    NSInteger slot = [self slotForTouch:touch create:NO];
+    if (slot < 0) continue;
+    // 同一次回调里有几个触点同时移动时，最后一个到达才让框架统一识别。
+    [self forwardPhase:phase slot:slot touch:touch more:phase == 1 && i + 1 < list.count];
+    if (phase >= 2) _touchSlots[slot] = NSNull.null;
+  }
+  if (phase >= 2 && [self activeTouchCount] == 0) [self endClaim];
+  [self wake];
+}
+
 - (void)wake {
   if (!_active) return;
   [_timer invalidate];
@@ -369,8 +582,11 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 - (void)activate {
   if (_active) return;
   _active = YES;
+  // 系统语言先于第一帧交给应用，kit 文案和布局方向一开始就是对的。
+  [self pushLocales];
   event(Active, 0, 0, 0, 0);
   if (activeChanged) activeChanged(YES);
+  [self updateAccessibility];
   [self wake];
 }
 
@@ -384,6 +600,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   _timer = nil;
   [self cancelPan];
   [self stopMomentum];
+  [_editMenu hide];
+  [_editMenu hideMagnifier];
+  [self updateAccessibility];
   if (activeChanged) activeChanged(NO);
   event(Inactive, 0, 0, 0, 0);
 }
@@ -399,6 +618,14 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   self.editor.text = @"";
   [self.editor configureKeyboard:0];
   self.editor.syncing = NO;
+  // 原生视图随页面一起销毁；框架重新显示时会重新创建。
+  [_platformViews destroyAll];
+  if (gpui_host_views_reset) gpui_host_views_reset();
+  _a11yQueried = NO;
+  [self updateAccessibility];
+  [_a11y reset];
+  [self endClaim];
+  [_touchSlots removeAllObjects];
   [_link invalidate];
   _link = nil;
   event(Disconnect, 0, 0, 0, 0);
@@ -409,6 +636,11 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   if (!_lastTick) return;
   _lastTick = 0;
   event(ScrollEnd, _anchor.x, _anchor.y, 0, 0);
+}
+
+- (void)keyboardWillChange:(NSNotification *)note {
+  _keyboardUntil = CACurrentMediaTime() + [note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue] + 0.1;
+  [self wake];
 }
 
 - (void)tick:(CADisplayLink *)link {
@@ -422,20 +654,32 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     double rate = log(UIScrollViewDecelerationRateNormal) * 1000;
     double decay = exp(rate * dt);
     double step = (decay - 1) / rate;
-    event(ScrollMove, _anchor.x, _anchor.y, _velocity.x * step, _velocity.y * step);
+    int32_t moved = event(ScrollMove, _anchor.x, _anchor.y, _velocity.x * step, _velocity.y * step);
     _velocity.x *= decay;
     _velocity.y *= decay;
-    if (hypot(_velocity.x, _velocity.y) < 10) [self stopMomentum];
+    // 画面没有因这次位移变化（到头、手指下没有能滚的东西）就停掉惯性，否则静止后的下一次按下仍会
+    // 被当作“按停惯性”吞掉。step 为 0 的帧没有位移，不能算停住。
+    if ((step > 0 && !moved) || hypot(_velocity.x, _velocity.y) < 10) [self stopMomentum];
   }
   CGFloat scale = _surface.traitCollection.displayScale;
-  uint32_t width = (uint32_t)lrint(_surface.bounds.size.width * scale);
-  uint32_t height = (uint32_t)lrint(_surface.bounds.size.height * scale);
+  CGSize size = _surface.bounds.size;
+  // 键盘弹出、收起、换高度时，系统在动画里移动画布下沿。按呈现层当时的高度排版，正在输入的框
+  // 才跟着键盘走而不是一步跳过去。动画结束或被移除、宽度也在变（旋转）、拿不到呈现层时用最终
+  // 尺寸；跟随过一帧就再走一帧，保证停在最终尺寸上。
+  BOOL following = NO;
+  if (CACurrentMediaTime() < _keyboardUntil && _surface.layer.animationKeys.count) {
+    CALayer *shown = _surface.layer.presentationLayer;
+    following = shown && fabs(shown.bounds.size.width - size.width) < 0.5 &&
+                fabs(shown.bounds.size.height - size.height) > 0.5;
+    if (following) size.height = shown.bounds.size.height;
+  }
+  uint32_t width = (uint32_t)lrint(size.width * scale);
+  uint32_t height = (uint32_t)lrint(size.height * scale);
   if (!width || !height) return;
   int traits = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0)
-    | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0)
-    | (self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ? 4 : 0);
+    | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0);
   double delay = frame((uintptr_t)(__bridge void *)_surface, width, height, scale, traits);
-  if (_lastTick || delay == 0) {
+  if (_lastTick || delay == 0 || following) {
     link.paused = NO;
   } else if (delay > 0 && link.paused) {
     _timer = [NSTimer scheduledTimerWithTimeInterval:delay / 1000 repeats:NO block:^(NSTimer *timer) {
@@ -446,6 +690,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 
 // 仅轻点识别器使用这个代理。在触点落下时停住惯性，不等到松手或长按超时。
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+  [self relayDown:touch];
   _suppressPress = !_active || _lastTick != 0 || gesture.numberOfTouches > 0;
   if (gesture.numberOfTouches == 0) _pressOrigin = [touch locationInView:_surface];
   [self cancelPress];
@@ -529,6 +774,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     CGPoint p = [pan locationInView:_surface];
     delta = CGPointMake(p.x - _anchor.x, p.y - _anchor.y);
   }
+  // 停住超过 0.1 秒再抬手按速度零算，和其他宿主一致。比的是触点时间戳：主线程卡顿时动作晚到，拿当前时间比
+  // 会把正常的甩动判成停住。中继识别器收到抬起早于这里的 `Ended`。
+  CGPoint velocity = ended && _liftedAt - _movedAt > 0.1 ? CGPointZero : [pan velocityInView:_surface];
   if (began) {
     BOOL right = _anchor.x > width / 2;
     _backDirection = right ? -1 : 1;
@@ -554,15 +802,14 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     if (ended) _pressed = NO;
   } else if (_panKind == BackStart) {
     if (!began) event(ended ? BackRelease : BackMove, 0, 0, _backDirection * delta.x / width,
-                      _backDirection * [pan velocityInView:_surface].x / width);
+                      _backDirection * velocity.x / width);
   } else if (_panKind == PanStart) {
-    CGPoint v = [pan velocityInView:_surface];
-    if (!began) event(ended ? PanEnd : PanMove, delta.x, delta.y, v.x, v.y);
+    if (!began) event(ended ? PanEnd : PanMove, delta.x, delta.y, velocity.x, velocity.y);
   } else {
     [pan setTranslation:CGPointZero inView:_surface];
     if (delta.x || delta.y) event(ScrollMove, _anchor.x, _anchor.y, delta.x, delta.y);
     if (ended) {
-      _velocity = [pan velocityInView:_surface];
+      _velocity = velocity;
       if (hypot(_velocity.x, _velocity.y) > 50) _lastTick = CACurrentMediaTime();
       else event(ScrollEnd, _anchor.x, _anchor.y, 0, 0);
     }
@@ -617,6 +864,57 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   }
   [super pressesBegan:presses withEvent:input];
 }
+@end
+
+// ── 框架 → 宿主的出口 ──
+
+void gpui_mobile_sync_platform_views(moonbit_string_t json) {
+  [current.platformViews applySync:from_moon(json)];
+}
+
+void gpui_mobile_show_edit_menu(int32_t token, float x, float y, float width, float height, int32_t available) {
+  [current.editMenu showToken:token rect:CGRectMake(x, y, width, height) available:available];
+}
+
+void gpui_mobile_hide_edit_menu(void) { [current.editMenu hide]; }
+
+void gpui_mobile_magnifier(int32_t visible, float focusX, float focusY, float fingerX, float fingerY,
+                           float centerX, float centerY, float scale) {
+  if (visible) [current.editMenu showMagnifierFocus:CGPointMake(focusX, focusY) finger:CGPointMake(fingerX, fingerY)];
+  else [current.editMenu hideMagnifier];
+}
+
+void gpui_mobile_accessibility_tree(moonbit_string_t json) {
+  [current.a11y applyUpdate:from_moon(json)];
+}
+
+// 框架的窗口底色变了（第一帧和之后每次变化，在提交画面之前）。记在静态变量里：页面被重新创建时
+// （Swift 导航栈里 `GPUIViewController` 会创建多次）沿用最新的颜色。
+void gpui_mobile_set_background(float r, float g, float b, float a) {
+  background = [UIColor colorWithRed:r green:g blue:b alpha:a];
+  [current applyBackground];
+}
+
+void gpui_mobile_accessibility_announce(moonbit_string_t text, int32_t assertive) {
+  gpui_accessibility_announce(from_moon(text), assertive != 0);
+}
+
+// 触点中继：只观察，永远不识别，也不取消或延迟视图收到的触摸。
+@implementation GPUITouchRelay
+- (instancetype)initWithTarget:(id)target action:(SEL)action {
+  if ((self = [super initWithTarget:target action:action])) {
+    self.cancelsTouchesInView = NO;
+    self.delaysTouchesBegan = NO;
+    self.delaysTouchesEnded = NO;
+  }
+  return self;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.phase(0, touches); }
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.phase(1, touches); }
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.phase(2, touches); }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.phase(3, touches); }
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
 @end
 
 // 后台线程不接触 UIKit 或 MoonBit 对象。

@@ -1,5 +1,7 @@
 import {
   "xlz-star/moonbow/host",
+  "xlz-star/moonbow/i18n",
+  "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/internal/native_gpu",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",

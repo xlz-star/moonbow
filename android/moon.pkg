@@ -1,12 +1,19 @@
 import {
+  "Milky2018/moon_accesskit" @accesskit,
   "xlz-star/moonbow/channel",
   "xlz-star/moonbow/host",
+  "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/internal/jni",
   "xlz-star/moonbow/internal/mobile",
   "xlz-star/moonbow/ios/buffer",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "xlz-star/moonbow/i18n",
+} for "wbtest"
 
 supported_targets = "native"
 

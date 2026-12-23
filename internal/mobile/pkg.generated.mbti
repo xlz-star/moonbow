@@ -2,16 +2,32 @@
 package "xlz-star/moonbow/internal/mobile"
 
 import {
+  "Milky2018/moon_accesskit",
+  "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 
 // Values
+pub fn accessibility_dismiss() -> Bool
+
+pub fn accessibility_node(@moon_accesskit.NodeId) -> @moon_accesskit.Node?
+
+pub fn accessibility_perform(@moon_accesskit.ActionRequest) -> Bool
+
+pub fn accessibility_set_active(Bool, announce_live_regions? : Bool) -> Unit
+
+pub fn accessibility_words() -> @a11y.Words
+
 pub fn android_event(Int32, Float, Float, Float, Float) -> Bool
 
 pub fn defer_reply(() -> Unit) -> Unit
 
 pub fn edit(String, Int32, Int32, Int32, Int32) -> Unit
+
+pub fn edit_menu_action(Int32, Int32) -> Bool
+
+pub fn edit_menu_dismissed(Int32) -> Unit
 
 pub fn event(Int32, Float, Float, Float, Float) -> Bool
 
@@ -19,7 +35,29 @@ pub fn flush_input() -> Unit
 
 pub fn frame(UInt64, UInt32, UInt32, Float, Int32) -> Double
 
+pub fn ios_accessibility_json(@moon_accesskit.TreeUpdate) -> String
+
 pub fn key(String, Int32) -> Bool
+
+pub fn platform_view_event(String, Int32, String) -> Unit
+
+pub fn platform_view_hit_test(Float, Float) -> String
+
+pub fn platform_views_reset() -> Unit
+
+pub fn pointer(Int32, Int32, Float, Float, Double, Bool) -> Bool
+
+pub fn set_accessibility_sink((@ui.AccessibilityEvent) -> Unit) -> Unit
+
+pub fn set_background_sink((@scene.Rgba) -> Unit) -> Unit
+
+pub fn set_edit_menu_sink((Int32, Float, Float, Float, Float, Int32) -> Unit, () -> Unit) -> Unit
+
+pub fn set_magnifier_sink((Bool, Float, Float, Float, Float, Float, Float, Float) -> Unit) -> Unit
+
+pub fn set_platform_view_sink((String) -> Unit) -> Unit
+
+pub fn set_system_locale_tags(Array[String]) -> Unit
 
 pub fn start(@ui.App, (@ui.Window, @ui.App) -> Unit, @scene.Rgba, on_render_error? : (String) -> Unit) -> Unit
 

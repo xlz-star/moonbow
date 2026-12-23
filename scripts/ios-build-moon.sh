@@ -47,7 +47,7 @@ case "$profile" in
 esac
 case "${minimum%%.*}" in ''|*[!0-9]*) die "最低系统版本无效：$minimum" ;; esac
 [ "${minimum%%.*}" -ge 16 ] || die "最低系统版本不能低于 16：$minimum"
-case " ${ARCHS:-arm64} " in *" arm64 "*) ;; *) die "只支持 arm64（ARCHS=$ARCHS）" ;; esac
+case " ${ARCHS:-arm64} " in *" arm64 "*) ;; *) die "只支持 arm64（ARCHS=${ARCHS}）" ;; esac
 case "$platform" in
   iphonesimulator) target=arm64-apple-ios$minimum-simulator ;;
   iphoneos) target=arm64-apple-ios$minimum ;;

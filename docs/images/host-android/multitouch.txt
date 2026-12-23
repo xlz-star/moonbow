@@ -1,0 +1,6 @@
+pinch 150.0 -> 450.0
+NODE             android.widget.TextView text=缩放 2.5 · 旋转 0° · 捏合结束 2.5 desc=null hint=null state=null [301,1737][780,178
+pinch 450.0 -> 200.0
+NODE             android.widget.TextView text=缩放 1.1111112 · 旋转 0° · 捏合结束 1.1111112 desc=null hint=null state=null [186,1
+rotate 45.0
+NODE             android.widget.TextView text=缩放 1.1111112 · 旋转 45° · 捏合结束 1.1111112 desc=null hint=null state=null [175,

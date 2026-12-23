@@ -1,13 +1,18 @@
-import { FrameCallback, UIContext } from '@kit.ArkUI'
+import { FrameCallback, UIContext, window } from '@kit.ArkUI'
 import { common, ConfigurationConstant } from '@kit.AbilityKit'
+import { accessibility } from '@kit.AccessibilityKit'
 import { KeyCode } from '@kit.InputKit'
 import { i18n } from '@kit.LocalizationKit'
 import native from 'libgpui.so'
 import { GPUIEditor } from './GPUIEditor'
+import { hasPlainText } from './GPUIPaste'
 import { Cancellation, GPUIMessenger } from './GPUIMessenger'
 import { ChannelValue } from './GPUICodec'
+import { GPUIPlatformViews } from './GPUIPlatformViews'
 import { GPUITouch, Input } from './GPUITouch'
 
+// 页面里 XComponent 的 id：读屏取画布的屏幕位置时用
+export const GPUI_COMPONENT_ID = 'gpui'
 const PASTE_CHANNEL = 'gpui.ohos.paste'
 
 function keyName(code: number, shift: boolean): string {
@@ -54,9 +59,20 @@ function receive(kind: number, token: bigint, name: string, method: string, data
   GPUIMessenger.shared().receive(kind, token, name, method, data)
 }
 
+// 窗口底色（0xAARRGGBB）。框架用 Window::set_background 换色时更新；页面把它放进 @State，
+// XComponent 的底色就随之刷新。
+@Observed
+export class GPUIAppearance {
+  background: number
+
+  constructor(background: number) {
+    this.background = background
+  }
+}
+
 // XComponentController 和 FrameCallback 均在 UI 线程运行，EGL 上下文不跨线程。
 export class GPUIController extends XComponentController {
-  readonly background: number
+  readonly appearance: GPUIAppearance
   private ui: UIContext
   private context: common.UIAbilityContext
   private editor: GPUIEditor
@@ -74,15 +90,71 @@ export class GPUIController extends XComponentController {
     (kind: Input, x: number, y: number, dx: number, dy: number) => {
       if (kind === Input.Tap) this.showOnTap = true
       return native.event(kind, x, y, dx, dy)
-    }, () => this.request())
+    },
+    (phase: number, id: number, x: number, y: number, time: number, more: boolean) =>
+      native.pointer(phase, id, x, y, time, more),
+    () => this.request())
+  private observingAccessibility: boolean = false
+  private readonly accessibilityListener: (enabled: boolean) => void =
+    (enabled: boolean): void => this.setAccessibility(enabled)
 
   constructor(ui: UIContext) {
     super()
     this.ui = ui
     this.context = ui.getHostContext() as common.UIAbilityContext
     this.editor = new GPUIEditor(this.context)
-    this.background = native.start(wake, receive)
+    this.appearance = new GPUIAppearance(native.start(wake, receive))
+    this.applyWindowColors(this.appearance.background)
     GPUIMessenger.shared().started()
+    // 原生视图的同步随每帧到达；读屏动作到达前要让随后的聚焦弹出键盘
+    native.bind((json: string) => GPUIPlatformViews.shared().sync(json), () => { this.showOnTap = true },
+      (kind: number, width: number, height: number) => this.nativeSurface(kind, width, height),
+      (color: number) => {
+        this.appearance.background = color
+        this.applyWindowColors(color)
+      })
+  }
+
+  // 窗口底色铺在状态栏和导航条后面（页面内容只占避让区以内），系统栏文字的明暗按底色的亮度换：
+  // 深底色用浅色文字，浅底色用深色文字。
+  private applyWindowColors(argb: number): void {
+    const name = this.ui.getWindowName()
+    if (name === undefined) return
+    const alpha = (argb >>> 24) & 0xFF
+    const red = (argb >>> 16) & 0xFF
+    const green = (argb >>> 8) & 0xFF
+    const blue = argb & 0xFF
+    const hex = (value: number): string => (value < 16 ? '0' : '') + value.toString(16)
+    // 和底色合成到白色上再算亮度，半透明的深色底在系统栏里仍然偏亮
+    const mix = (value: number): number => Math.round((value * alpha + 255 * (255 - alpha)) / 255)
+    const luma = 0.299 * mix(red) + 0.587 * mix(green) + 0.114 * mix(blue)
+    const content = luma < 128 ? '#FFFFFF' : '#000000'
+    try {
+      const target = window.findWindow(name)
+      target.setWindowBackgroundColor(`#${hex(alpha)}${hex(red)}${hex(green)}${hex(blue)}`)
+      target.setWindowSystemBarProperties({ statusBarContentColor: content, navigationBarContentColor: content })
+    } catch (error) {
+      console.warn(`GPUI: 无法设置窗口底色和系统栏 ${String(error)}`)
+    }
+  }
+
+  // 当前的窗口底色。不是响应式的：要随 Window::set_background 刷新页面，读 `appearance`。
+  get background(): number { return this.appearance.background }
+
+  // XComponent 带 libraryname 时表面事件来自原生回调（见 native.bind），转成控制器的表面回调。
+  // 首次布局只触发创建，所以创建之后立刻带着尺寸走一遍尺寸变化。
+  private nativeSurface(kind: number, width: number, height: number): void {
+    const rect: SurfaceRect = { surfaceWidth: width, surfaceHeight: height }
+    if (kind === 0) {
+      const id = this.getXComponentSurfaceId()
+      this.onSurfaceCreated(id)
+      this.onSurfaceChanged(id, rect)
+    } else if (kind === 1) {
+      this.onSurfaceChanged(this.getXComponentSurfaceId(), rect)
+    } else {
+      // 销毁时用创建时记下的编号，ArkUI 此时可能已经取不到表面
+      this.onSurfaceDestroyed(this.surface)
+    }
   }
 
   static foreground(value: boolean): void {
@@ -102,8 +174,47 @@ export class GPUIController extends XComponentController {
 
   private configure(): void {
     const dark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-    this.traits = (dark ? 1 : 0) | (i18n.isRTL(i18n.System.getSystemLanguage()) ? 4 : 0)
+    this.traits = dark ? 1 : 0
+    // 系统语言偏好从高到低，界面语言、kit 文案和布局方向都由框架按它决定
+    let languages: string[]
+    try {
+      languages = i18n.System.getPreferredLanguageList()
+    } catch (error) {
+      languages = [i18n.System.getSystemLanguage()]
+    }
+    native.locale(languages.join(','))
     this.request()
+  }
+
+  // 系统读屏（无障碍服务）开关：开启时框架开始生成语义树，经 XComponent 的无障碍 provider 交给系统
+  private setAccessibility(enabled: boolean): void {
+    const available = native.accessibility(enabled)
+    if (enabled && !available) {
+      console.warn('GPUI: XComponent 没有交出无障碍 provider，读屏看不到画布。XComponent 要写 libraryname: \'gpui\'')
+    }
+    this.request()
+  }
+
+  private observeAccessibility(): void {
+    if (this.observingAccessibility) return
+    try {
+      accessibility.on('accessibilityStateChange', this.accessibilityListener)
+      this.observingAccessibility = true
+      this.setAccessibility(accessibility.isOpenAccessibilitySync())
+    } catch (error) {
+      console.warn(`GPUI: 无法订阅无障碍状态 ${String(error)}`)
+    }
+  }
+
+  private stopAccessibility(): void {
+    if (!this.observingAccessibility) return
+    this.observingAccessibility = false
+    try {
+      accessibility.off('accessibilityStateChange', this.accessibilityListener)
+    } catch (error) {
+      console.warn(`GPUI: 无法取消订阅无障碍状态 ${String(error)}`)
+    }
+    native.accessibility(false)
   }
 
   onSurfaceCreated(id: string): void {
@@ -112,12 +223,13 @@ export class GPUIController extends XComponentController {
       reset: boolean, x: number, y: number, height: number, options: number) => {
       this.editor.sync(focus, text, start, end, reset, x, y, height, options)
       if (focus >= 0 && this.showOnTap) this.editor.show()
-    }, () => this.editor.clipboardText(), (text: string) => this.editor.setClipboardText(text))
+    }, () => this.editor.clipboardText(), (text: string) => this.editor.setClipboardText(text), () => hasPlainText())
     current = this
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL,
       (_: ChannelValue, token: Cancellation) => this.editor.requestPaste(this.ui, token))
     this.surface = id
     this.configure()
+    this.observeAccessibility()
   }
 
   onSurfaceChanged(id: string, rect: SurfaceRect): void {
@@ -131,7 +243,19 @@ export class GPUIController extends XComponentController {
 
   geometry(area: Area): void {
     const origin = area.globalPosition
-    this.editor.geometry(this.ui.vp2px(Number(origin.x)), this.ui.vp2px(Number(origin.y)), this.ui.vp2px(1))
+    const scale = this.ui.vp2px(1)
+    this.editor.geometry(this.ui.vp2px(Number(origin.x)), this.ui.vp2px(Number(origin.y)), scale)
+    const views = GPUIPlatformViews.shared()
+    views.scale = scale
+    views.originX = Number(origin.x)
+    views.originY = Number(origin.y)
+    // 读屏要的是屏幕坐标（px）。取不到组件时退回窗口坐标，窗口不在屏幕原点时会有偏移
+    try {
+      const info = this.ui.getComponentUtils().getRectangleById(GPUI_COMPONENT_ID)
+      native.accessibilityGeometry(info.screenOffset.x, info.screenOffset.y, scale)
+    } catch (error) {
+      native.accessibilityGeometry(this.ui.vp2px(Number(origin.x)), this.ui.vp2px(Number(origin.y)), scale)
+    }
   }
 
   onSurfaceDestroyed(id: string): void {
@@ -141,6 +265,8 @@ export class GPUIController extends XComponentController {
   close(): void {
     if (current !== this) return
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL, null)
+    this.stopAccessibility()
+    GPUIPlatformViews.shared().reset()
     this.width = this.height = 0
     this.updateActive()
     this.editor.sync(-1, '', 0, 0, true, 0, 0, 0, 0)
@@ -193,6 +319,8 @@ export class GPUIController extends XComponentController {
   back(): boolean {
     if (!this.active) return false
     this.gestures.cancel()
+    // 键盘开着时，返回只收键盘
+    if (this.editor.hideKeyboard()) return true
     const handled = native.event(Input.Back, 0, 0, 0, 0)
     if (handled) this.request()
     return handled
