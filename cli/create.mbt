@@ -20,7 +20,7 @@ fn valid_project_name(name : StringView) -> Bool {
 }
 
 ///|
-let all_platforms : Array[String] = ["desktop", "ios", "android", "ohos"]
+let all_platforms : Array[String] = ["desktop", "ios", "android", "ohos", "web"]
 
 ///|
 /// `--platforms` 的值：逗号或空格分隔，也接受交互输入的编号（1 起）。
@@ -41,7 +41,7 @@ fn parse_platforms(values : Array[String]) -> Array[String] raise {
         }
         guard all_platforms.contains(platform) else {
           raise Failure(
-            "不支持的平台 \{word}，可选 desktop、ios、android、ohos",
+            "不支持的平台 \{word}，可选 desktop、ios、android、ohos、web",
           )
         }
         if !out.contains(platform) {
@@ -60,7 +60,7 @@ async fn ask_platforms() -> Array[String] {
   let tty = @process.run("sh", ["-c", "[ -t 0 ]"], stdin=@stdio.stdin) == 0
   if !tty {
     println(
-      "没有指定 --platforms，只创建桌面端。之后可以用 mb create --platforms ios,android,ohos . 添加。",
+      "没有指定 --platforms，只创建桌面端。之后可以用 mb create --platforms ios,android,ohos,web . 添加。",
     )
     return ["desktop"]
   }
@@ -195,7 +195,11 @@ async fn add_platforms(
     let host = if platform == "desktop" { "platform" } else { platform }
     @fs.write_file(
       "\{dir}/moon.pkg",
-      starter_entry_package(module_name, host),
+      if platform == "web" {
+        starter_web_package(module_name)
+      } else {
+        starter_entry_package(module_name, host)
+      },
       create_mode=CreateNew,
     )
     @fs.write_file(
@@ -208,14 +212,32 @@ async fn add_platforms(
       create_mode=CreateNew,
     )
   }
+  // 共享界面要能编译到浏览器
+  if platforms.contains("web") && @fs.exists("\{root}/app/moon.pkg") {
+    let path = "\{root}/app/moon.pkg"
+    let source = @fs.read_file(path).text()
+    let native_only = "supported_targets = \"native\""
+    if source.contains(native_only) {
+      @fs.write_file(
+        path,
+        source.replace(
+          old=native_only,
+          new="supported_targets = \"native+wasm-gc\"",
+        ),
+        create_mode=CreateOrTruncate,
+      )
+    }
+  }
+  // web 没有原生工程
+  let projects = platforms.filter(p => p is ("ios" | "android" | "ohos"))
   let native = []
-  for platform in platforms {
-    if platform != "desktop" && !@fs.exists("\{root}/\{platform}") {
+  for platform in projects {
+    if !@fs.exists("\{root}/\{platform}") {
       native.push(platform)
     }
   }
-  for platform in platforms {
-    if platform != "desktop" && !native.contains(platform) {
+  for platform in projects {
+    if !native.contains(platform) {
       println("\{root}/\{platform} 已存在，保留原有工程。")
     }
   }
@@ -278,6 +300,32 @@ fn starter_entry_package(module_name : StringView, platform : String) -> String 
     $|supported_targets = "native"
     $|
     $|pkgtype(kind: "executable")
+    $|
+  )
+}
+
+///|
+/// Web 入口是 wasm-gc 可执行包，链接选项让字符串用 JS 内置类型。
+fn starter_web_package(module_name : StringView) -> String {
+  (
+    $|import {
+    $|  "\{module_name}/app",
+    $|  "xlz-star/moonbow/ui",
+    $|  "xlz-star/moonbow/web" @host,
+    $|}
+    $|
+    $|supported_targets = "wasm-gc"
+    $|
+    $|pkgtype(kind: "executable")
+    $|
+    $|options(
+    $|  link: {
+    $|    "wasm-gc": {
+    $|      "use-js-builtin-string": true,
+    $|      "imported-string-constants": "_",
+    $|    },
+    $|  },
+    $|)
     $|
   )
 }

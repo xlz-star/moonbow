@@ -54,7 +54,7 @@ test "平台：逗号、空格和交互输入的编号都接受，重复的去�
   assert_eq(parse_platforms(["ios,android", "ios"]), ["ios", "android"])
   assert_eq(parse_platforms(["1 4"]), ["desktop", "ohos"])
   assert_eq(parse_platforms([" Android "]), ["android"])
-  for bad in [["web"], ["5"], [" , "]] {
+  for bad in [["windows"], ["6"], [" , "]] {
     try parse_platforms(bad) catch {
       Failure(_) => ()
       err => raise err
@@ -78,4 +78,23 @@ async test "只选桌面时只生成桌面入口和 moonbow.json，不生成移�
   assert_true(
     @fs.read_file("\{dest}/moonbow.json").text().contains("\"1.0.0+1\""),
   )
+}
+
+///|
+async test "web 平台：补加时生成 wasm-gc 入口，共享界面改为支持 wasm-gc，不生成原生工程" {
+  let base = @fs.tmpdir(prefix="moonbow")
+  defer @fs.rmdir(base, recursive=true)
+  let dest = "\{base}/Site"
+  create_project(dest, platforms=["desktop"])
+  add_platforms(dest, ["web"], "com.example")
+  assert_true(
+    @fs.read_file("\{dest}/app/moon.pkg")
+    .text()
+    .contains("supported_targets = \"native+wasm-gc\""),
+  )
+  let entry = @fs.read_file("\{dest}/cmd/web/moon.pkg").text()
+  assert_true(entry.contains("supported_targets = \"wasm-gc\""))
+  assert_true(entry.contains("\"local/Site/app\""))
+  assert_true(@fs.exists("\{dest}/cmd/web/main.mbt"))
+  assert_false(@fs.exists("\{dest}/web"))
 }

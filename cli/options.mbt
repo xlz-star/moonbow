@@ -24,13 +24,18 @@ priv struct PackOptions {
 
 ///|
 /// `--debug`、`--profile`、`--release` 至多一个。和 Flutter 一样，build 默认 release，
-/// run 默认 debug。
-fn build_mode(flags : Map[String, Bool], run~ : Bool) -> String raise {
+/// run 默认 debug。`web` 为真时 run 默认 profile：moonc 0.1.20261126 的 wasm-gc 调试
+/// 构建遇到常见写法会崩溃（见 docs/host-web.md），moonc 修好后改回 debug。
+fn build_mode(
+  flags : Map[String, Bool],
+  run~ : Bool,
+  web~ : Bool = false,
+) -> String raise {
   let chosen = ["debug", "profile", "release"].filter(m => {
     flags.get(m) == Some(true)
   })
   match chosen {
-    [] => if run { "debug" } else { "release" }
+    [] => if !run { "release" } else if web { "profile" } else { "debug" }
     [mode] => mode
     _ => raise Failure("--debug、--profile、--release 只能选一个")
   }

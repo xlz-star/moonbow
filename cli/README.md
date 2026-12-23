@@ -32,7 +32,7 @@ mb run -w
 
 `moonbow create hello` 创建项目，也可在名称合法的空目录中运行 `moonbow create .`。目录名以英文字母开头，后面可用字母、数字、连字符和下划线。创建命令不会覆盖非空目录。`app/` 包含共享的计数器界面和测试。
 
-`--platforms` 选择要创建的平台（`desktop`、`ios`、`android`、`ohos`，逗号分隔）；不给时在终端里列出编号让你勾选，不是终端时只创建桌面端。每个平台生成 MoonBit 入口（桌面 `main/`，移动端 `cmd/<平台>/`）和自己的原生工程：`ios/`（Xcode）、`android/`（Gradle）、`ohos/`（DevEco），和 Flutter 一样提交到仓库、可以随意修改。`--org com.acme` 设置应用标识的前缀。在已有应用里运行 `moonbow create --platforms android .` 补上缺的平台，已有的目录保留不动。
+`--platforms` 选择要创建的平台（`desktop`、`ios`、`android`、`ohos`、`web`，逗号分隔）；不给时在终端里列出编号让你勾选，不是终端时只创建桌面端。每个平台生成 MoonBit 入口（桌面 `main/`，其他 `cmd/<平台>/`），移动端还有自己的原生工程：`ios/`（Xcode）、`android/`（Gradle）、`ohos/`（DevEco），和 Flutter 一样提交到仓库、可以随意修改。`--org com.acme` 设置应用标识的前缀。在已有应用里运行 `moonbow create --platforms android .` 补上缺的平台，已有的目录保留不动。
 
 `doctor`、`devices` 和 `create` 可以在项目外使用。运行、构建、检查和维护命令需要在含 `moon.mod` 的应用根目录执行。用 `moonbow --help` 查看子命令，`moonbow run --help` 和 `moonbow build --help` 分别列出运行与打包参数。
 
@@ -44,9 +44,11 @@ mb run -w
 | `moonbow run --watch` | 启动开发会话，保存后热重载或增量构建。可简写为 `mb run -w` |
 | `moonbow run -d ios` | 在已启动的 iOS 模拟器中运行 |
 | `moonbow run -d android --device-id emulator-5554` | 选择 adb 设备，只编译设备的 ABI |
-| `moonbow run -d ohos` | 在鸿蒙设备中安装并启动已签名应用 |
+| `moonbow run -d ohos` | 在鸿蒙设备中安装并启动应用，真机需要签名，模拟器不需要 |
+| `moonbow run -d web` | 构建网页并在本机起服务，默认端口 8000，用环境变量 `MOONBOW_WEB_PORT` 修改。不支持 `--watch` |
 | `moonbow build apk` | 生成 Android APK。其他目标和输出路径见[打包](#打包) |
 | `moonbow plugins` | 列出插件、原生依赖和权限，更新锁文件和移动端注册代码。`--check` 只校验锁文件 |
+| `moonbow gen-l10n` | 由 ARB 文件生成文案代码，配置写在 `l10n.yaml` 或 `moonbow.json` 的 `l10n`。`run --watch` 时自动重新生成，见[国际化](../docs/i18n.md#生成器mb-gen-l10n) |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
 | `moonbow test` | 运行应用的 native 测试 |
 | `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥 |
@@ -157,6 +159,7 @@ let title = "计数器"
 | 命令 | 产物 |
 |---|---|
 | `moonbow build` | 当前桌面平台的可执行文件 |
+| `moonbow build web` | `_build/web/<应用名>/` 静态网页目录，见 [Web 宿主](../docs/host-web.md) |
 | `moonbow build apk` | `_build/android/apk/<应用名>-<模式>.apk`；`--split-per-abi` 时每个 ABI 一个 `<应用名>-<ABI>-<模式>.apk` |
 | `moonbow build appbundle`（`aab`） | `_build/android/bundle/<应用名>-<模式>.aab` |
 | `moonbow build ios` | `_build/ios/iphoneos/Runner.app`；`--simulator` 时在 `iphonesimulator/` |
@@ -164,7 +167,7 @@ let title = "计数器"
 | `moonbow build hap` | `_build/ohos/hap/<应用名>-<模式>.hap`，没有签名时文件名带 `-unsigned` |
 | `moonbow build app` | `_build/ohos/app/<应用名>-<模式>.app`（上架华为应用市场用） |
 
-桌面只支持构建当前系统的程序。Android 和鸿蒙构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
+桌面只支持构建当前系统的程序。Android、鸿蒙和 Web 构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
 
 ### 版本号
 
@@ -185,7 +188,7 @@ let title = "计数器"
 
 ### 构建模式
 
-`--debug`、`--profile`、`--release` 在所有 `build` 和 `run` 上通用。和 Flutter 一样，`build` 默认 release，`run` 默认 debug。profile 和 release 一样优化编译，原生工程按 Release 配置构建，区别是 `@appinfo.build_mode()` 返回 `Profile`。`--watch` 只能用 debug。
+`--debug`、`--profile`、`--release` 在所有 `build` 和 `run` 上通用。和 Flutter 一样，`build` 默认 release，`run` 默认 debug（Web 默认 profile，原因见 [Web 宿主](../docs/host-web.md#moonc-的-wasm-gc-调试构建缺陷)）。profile 和 release 一样优化编译，原生工程按 Release 配置构建，区别是 `@appinfo.build_mode()` 返回 `Profile`。`--watch` 只能用 debug。
 
 ### 编译期常量
 
@@ -226,7 +229,7 @@ keyPassword=...
 
 ### 鸿蒙签名
 
-签名配置写在 `ohos/build-profile.json5` 的 `signingConfigs`（DevEco Studio 的“自动签名”就写在这里）。不想把材料放进工程时，把 `OHOS_SIGNING_CONFIG` 指向一份签名配置的 JSON 文件，mb 只把它写进临时副本。没有签名配置时产物未签名，不能安装到设备。
+签名配置写在 `ohos/build-profile.json5` 的 `signingConfigs`（DevEco Studio 的“自动签名”就写在这里）。不想把材料放进工程时，把 `OHOS_SIGNING_CONFIG` 指向一份签名配置的 JSON 文件，mb 只把它写进临时副本。没有签名配置时产物未签名，只能安装到模拟器。
 
 ## 接入已有移动工程
 

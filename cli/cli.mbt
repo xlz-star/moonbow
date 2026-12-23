@@ -6,7 +6,7 @@ fn commands(name : String) -> @argparse.Command {
   let device = @argparse.OptionArg(
     "device",
     short='d',
-    about="desktop、macos、windows、linux、android、ios 或 ohos",
+    about="desktop、macos、windows、linux、android、ios、ohos 或 web",
   )
   // build 和 run 共用：构建模式、版本号、编译期常量、ABI。
   let locked = @argparse.FlagArg(
@@ -63,7 +63,7 @@ fn commands(name : String) -> @argparse.Command {
           OptionArg(
             "platforms",
             action=Append,
-            about="desktop、ios、android、ohos，逗号分隔；不指定时交互选择",
+            about="desktop、ios、android、ohos、web，逗号分隔；不指定时交互选择",
           ),
           OptionArg(
             "org",
@@ -97,11 +97,11 @@ fn commands(name : String) -> @argparse.Command {
       ),
       Command(
         "build",
-        about="构建桌面程序、APK、AAB、iOS 应用、IPA、HAP 或鸿蒙 APP",
+        about="构建桌面程序、Web 静态目录、APK、AAB、iOS 应用、IPA、HAP 或鸿蒙 APP",
         positionals=[
           PositionArg(
             "target",
-            about="desktop、apk、appbundle（aab）、ios、ipa、hap 或 app",
+            about="desktop、web、apk、appbundle（aab）、ios、ipa、hap 或 app",
           ),
         ],
         options=[
@@ -135,6 +135,45 @@ fn commands(name : String) -> @argparse.Command {
       ]),
       Command("test", about="运行当前应用的原生测试", flags=[locked]),
       Command("clean", about="清除当前应用的构建产物"),
+      Command(
+        "gen-l10n",
+        about="由 ARB 文件生成本地化代码（读取 l10n.yaml 或 moonbow.json 的 l10n）",
+        options=[
+          OptionArg("arb-dir", about="ARB 所在目录，默认 app/l10n"),
+          OptionArg(
+            "template-arb-file",
+            about="模板 ARB 文件名，默认 app_en.arb",
+          ),
+          OptionArg(
+            "output-dir",
+            about="输出目录，默认与 arb-dir 相同",
+          ),
+          OptionArg(
+            "output-file",
+            about="输出文件名，默认 app_localizations.mbt",
+          ),
+          OptionArg(
+            "output-class",
+            about="生成的类型名，默认 AppLocalizations",
+          ),
+          OptionArg(
+            "preferred-supported-locales",
+            action=Append,
+            about="默认语言排在最前的语言列表，逗号分隔，可重复",
+          ),
+          OptionArg(
+            "untranslated-messages-file",
+            about="缺译回退到模板文字，并把缺译清单（JSON）写到这个文件；不给时缺译报错",
+          ),
+          OptionArg("header", about="写在生成文件开头的注释文字"),
+        ],
+        flags=[
+          FlagArg(
+            "required-resource-attributes",
+            about="模板的每条消息都必须有 @键 元数据",
+          ),
+        ],
+      ),
       Command("upgrade", about="更新当前应用的 Moonbow 框架依赖"),
     ],
   )
@@ -213,6 +252,10 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
         @fs.realpath(".") + "/_build",
       ])
     "upgrade" => @process.run("moon", ["add", "--upgrade", "xlz-star/moonbow"])
+    "gen-l10n" => {
+      gen_l10n_command(args)
+      0
+    }
     "build" | "run" => {
       let run = command == "run"
       let target = if run { device } else { value(args, "target") }
@@ -247,6 +290,14 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
         }
         Mobile(platform, action) =>
           mobile(platform, action, args, config, watch~)
+        Web(action) => {
+          guard !watch else {
+            raise Failure(
+              "--watch 暂不支持 Web：改完代码重新运行 mb run -d web",
+            )
+          }
+          web(action, args, config)
+        }
       }
     }
     _ => raise Failure("未知命令 \{command}")

@@ -231,6 +231,8 @@ async fn platform_issues(target : String, host : String) -> Array[String] {
   let issues = []
   match resolve_target(target, run=true, host~) {
     Desktop => desktop_issues(host, issues)
+    // 构建只要 moon 和 node（上面已经检查），页面在用户自己的浏览器里打开
+    Web(_) => ()
     Mobile(platform, _) => {
       if probe("rsync", ["--version"]) is None {
         issues.push("请安装 rsync 并加入 PATH")

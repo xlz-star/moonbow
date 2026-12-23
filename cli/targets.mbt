@@ -4,6 +4,8 @@ priv enum Target {
   /// 平台和动作：ios 的 run、build、ipa，android 的 run、apk、appbundle，ohos 的 run、
   /// hap、app
   Mobile(String, String)
+  /// 浏览器：build 或 run，产物是静态目录（见 docs/host-web.md）
+  Web(String)
 }
 
 ///|
@@ -38,9 +40,13 @@ fn resolve_target(target : String, run~ : Bool, host~ : String) -> Target raise 
     "android" | "apk" | "appbundle" | "aab" | "ohos" | "hap" | "app" if host ==
       "windows" =>
       raise Failure("Android 和鸿蒙构建脚本需要 macOS 或 Linux")
+    "web" if host == "windows" =>
+      raise Failure("Web 构建脚本需要 macOS 或 Linux")
     _ => ()
   }
   match (run, target) {
+    (true, "web") => Web("run")
+    (false, "web") => Web("build")
     (true, "ios" | "android" | "ohos") => Mobile(target, "run")
     (false, "apk" | "android") => Mobile("android", "apk")
     (false, "appbundle" | "aab") => Mobile("android", "appbundle")
@@ -160,7 +166,7 @@ async fn prepare_build(
   platform : String,
   run~ : Bool,
 ) -> Prepared {
-  let mode = build_mode(args.flags, run~)
+  let mode = build_mode(args.flags, run~, web=platform == "web")
   let manifest = @fs.read_file("moon.mod").text()
   let (name, number) = resolve_version(
     config.version,
@@ -322,6 +328,83 @@ fn moon_artifacts(output : String) -> Array[String] {
 }
 
 ///|
+/// 命令行里和打包有关的选项。
+async fn pack_options_from(
+  args : @argparse.Matches,
+  platform : String,
+) -> PackOptions {
+  let target_platforms = args.values.get("target-platform").unwrap_or([])
+  {
+    abis: target_abis(target_platforms, platform),
+    split_per_abi: args.flags.get("split-per-abi") == Some(true),
+    simulator: args.flags.get("simulator") == Some(true),
+    codesign: args.flags.get("no-codesign") != Some(true),
+    export_method: value(args, "export-method"),
+    export_options_plist: match value(args, "export-options-plist") {
+      Some(path) => {
+        guard @fs.exists(path) else {
+          raise Failure("找不到导出选项 \{path}")
+        }
+        Some(@fs.realpath(path))
+      }
+      None => None
+    },
+    device_id: value(args, "device-id"),
+  }
+}
+
+///|
+/// 浏览器目标：构建脚本是 scripts/app/web.sh，入口包是 cmd/web。产物是静态目录
+/// `_build/web/<应用名>/`，run 再在本机起服务（端口用环境变量 MOONBOW_WEB_PORT）。
+async fn web(
+  action : String,
+  args : @argparse.Matches,
+  config : ProjectConfig,
+) -> Int32 {
+  let entry = "cmd/web"
+  guard @fs.exists(entry + "/moon.pkg") else {
+    raise Failure(
+      "缺少 Web 入口 \{entry}/moon.pkg：新建一个 wasm-gc 可执行包，在 main 里调用 @web.run，见 docs/host-web.md",
+    )
+  }
+  guard args.values.get("device-id") is None else {
+    raise Failure("Web 不接受 --device-id")
+  }
+  let options = pack_options_from(args, "web")
+  let target_platforms = args.values.get("target-platform").unwrap_or([])
+  check_options("web", action, options, !target_platforms.is_empty())
+  let (app, root) = project_paths(package_tree())
+  let script = "\{root}/scripts/app/web.sh"
+  guard @fs.exists(script) else {
+    raise Failure(
+      "找不到 \{script}，请先 mb upgrade 升级 Moonbow 框架依赖",
+    )
+  }
+  let run = action == "run"
+  let prepared = prepare_build(args, config, "web", run~)
+  let env = script_env(
+    platform="web",
+    action~,
+    entry~,
+    app~,
+    app_root=@fs.realpath("."),
+    framework=@fs.realpath(root),
+    spec=prepared.spec,
+    options~,
+    defines_file=prepared.defines_file,
+    artifacts=prepared.artifacts,
+  )
+  for key, value in plugin_env(args) {
+    env[key] = value
+  }
+  let status = @process.run("sh", [script, action, entry], extra_env=env)
+  if status == 0 && !run {
+    print_artifacts(prepared)
+  }
+  status
+}
+
+///|
 async fn mobile(
   platform : String,
   action : String,
@@ -354,23 +437,7 @@ async fn mobile(
     )
   }
   let target_platforms = args.values.get("target-platform").unwrap_or([])
-  let options : PackOptions = {
-    abis: target_abis(target_platforms, platform),
-    split_per_abi: args.flags.get("split-per-abi") == Some(true),
-    simulator: args.flags.get("simulator") == Some(true),
-    codesign: args.flags.get("no-codesign") != Some(true),
-    export_method: value(args, "export-method"),
-    export_options_plist: match value(args, "export-options-plist") {
-      Some(path) => {
-        guard @fs.exists(path) else {
-          raise Failure("找不到导出选项 \{path}")
-        }
-        Some(@fs.realpath(path))
-      }
-      None => None
-    },
-    device_id: value(args, "device-id"),
-  }
+  let options = pack_options_from(args, platform)
   check_options(platform, action, options, !target_platforms.is_empty())
   let options = if !options.abis.is_empty() || platform == "ios" {
     options

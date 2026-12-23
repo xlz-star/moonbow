@@ -3,6 +3,10 @@ test "构建模式：build 默认 release、run 默认 debug，三个选项只�
   assert_eq(build_mode({}, run=false), "release")
   assert_eq(build_mode({}, run=true), "debug")
   assert_eq(build_mode({ "profile": true }, run=true), "profile")
+  // Web 的 run 默认 profile（调试构建会触发 moonc 崩溃），显式 --debug 照旧
+  assert_eq(build_mode({}, run=true, web=true), "profile")
+  assert_eq(build_mode({}, run=false, web=true), "release")
+  assert_eq(build_mode({ "debug": true }, run=true, web=true), "debug")
   assert_eq(build_mode({ "debug": true, "release": false }, run=false), "debug")
   try build_mode({ "debug": true, "release": true }, run=false) catch {
     Failure(_) => ()
@@ -152,12 +156,19 @@ test "平台选项只在用得上的动作里接受" {
   check_options("ios", "ipa", pack_options(export_method="ad-hoc"), false)
   check_options("ios", "ipa", pack_options(codesign=false), false)
   check_options("ios", "build", pack_options(simulator=true), false)
+  check_options("web", "build", pack_options(), false)
+  check_options("web", "run", pack_options(device_id="x"), false)
   let rejected : Array[(String, String, PackOptions, Bool)] = [
     ("android", "appbundle", pack_options(split_per_abi=true), false),
     ("ios", "ipa", pack_options(), true),
     ("ios", "ipa", pack_options(simulator=true), false),
     ("ios", "run", pack_options(codesign=false), false),
     ("android", "apk", pack_options(export_method="app-store"), false),
+    ("web", "build", pack_options(split_per_abi=true), false),
+    ("web", "build", pack_options(simulator=true), false),
+    ("web", "run", pack_options(codesign=false), false),
+    ("web", "build", pack_options(export_method="ad-hoc"), false),
+    ("web", "build", pack_options(), true),
     ("ios", "ipa", pack_options(export_method="store"), false),
     (
       "ios",
@@ -240,6 +251,14 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
   let ohos = common("ohos", "app", pack_options(abis=["arm64-v8a"]))
   assert_eq(ohos["MOONBOW_OHOS_ABIS"], "arm64-v8a")
   assert_eq(ohos["MOONBOW_ACTION"], "app")
+  let web = common("web", "run", pack_options())
+  assert_eq(web["MOONBOW_PLATFORM"], "web")
+  assert_eq(web["MOONBOW_ACTION"], "run")
+  assert_eq(web["MOONBOW_ENTRY"], "cmd/web")
+  assert_eq(web["MOONBOW_BUILD_MODE"], "profile")
+  assert_eq(web.get("MOONBOW_ANDROID_ABIS"), None)
+  assert_eq(web.get("MOONBOW_IOS_CODESIGN"), None)
+  assert_eq(web.get("MOONBOW_OHOS_ABIS"), None)
   let desktop = desktop_env(spec, "/d.json")
   assert_eq(desktop["MOONBOW_BUILD_MODE"], "profile")
   assert_eq(desktop["MOONBOW_DEFINES_FILE"], "/d.json")

@@ -96,6 +96,19 @@ class Sources {
   }
 }
 
+// 项目有 l10n.yaml 或 moonbow.json 的 l10n 对象时，开发会话负责重新生成本地化代码。
+function l10nConfigured(root) {
+  if (fs.existsSync(path.join(root, 'l10n.yaml'))) return true
+  try { return !!JSON.parse(read(path.join(root, 'moonbow.json'))).l10n } catch { return false }
+}
+
+// 运行生成器的环境：去掉 Windows 上让 mb 充当编译钩子的变量，否则 mb 会把 gen-l10n 当成编译参数。
+function l10nEnv(env) {
+  const clean = { ...env }
+  for (const key of ['MOONBOW_COMPILER', 'MOONBOW_RECORD', 'MOONBOW_MODULE']) delete clean[key]
+  return clean
+}
+
 function prepare(files, entry, name, baseline) {
   const staged = new Map(), values = Object.create(null), components = [], imports = new Set()
   let attached = false
@@ -128,7 +141,8 @@ function prepare(files, entry, name, baseline) {
     if (rel.startsWith('mbwatch/')) throw Error('开发副本需要保留 mbwatch 包名')
     const extra = rel.endsWith('.watch.mbt.in')
     if (!extra && !rel.endsWith('.mbt')) {
-      shape.update(rel).update(file.hash)
+      // ARB 和 l10n.yaml 只是 mb gen-l10n 的输入，影响构建的是生成的 .mbt；改文案时界面仍可热重载。
+      if (!rel.endsWith('.arb') && rel !== 'l10n.yaml') shape.update(rel).update(file.hash)
       staged.set(rel, file.bytes)
       continue
     }
@@ -283,10 +297,10 @@ async function run(platform, entry, script) {
   fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
   process.on('exit', () => fs.rmSync(lock, { force: true }))
 
-  async function execute(command, args, cwd, capture = false) {
+  async function execute(command, args, cwd, capture = false, childEnv = env) {
     if (quitting) throw Error('会话已结束')
     building = spawn(command, args, {
-      cwd, env, detached: process.platform !== 'win32',
+      cwd, env: childEnv, detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = '', detail = '', problem
@@ -322,8 +336,16 @@ async function run(platform, entry, script) {
     return output
   }
 
+  // 有 l10n 配置时，每轮先按 ARB 重新生成本地化代码；生成的 .mbt 内容变了，才会走下面正常的增量构建。
+  async function generateL10n() {
+    if (!env.MOONBOW_CLI || !l10nConfigured(project)) return
+    const output = await execute(env.MOONBOW_CLI, ['gen-l10n'], project, true, l10nEnv(env))
+    if (!output.includes('已是最新')) process.stdout.write(output)
+  }
+
   async function update(mode) {
     const start = Date.now()
+    await generateL10n()
     let files = sources.scan(roots, platform, members.filter(m => fs.existsSync(m.source.path)))
     if (!current || failed || ['moon.work', 'moon.mod'].some(key => files.get(key)?.hash !== current.files.get(key)?.hash)) {
       const tree = JSON.parse(await execute('moon', ['tree', '--json'], project, true))
@@ -473,4 +495,4 @@ if (require.main === module) run(...process.argv.slice(2)).catch(error => {
   console.error(`[mb] ${error.message}`)
   process.exitCode = 1
 })
-module.exports = { prepare, queue, syncStage, Sources }
+module.exports = { prepare, queue, syncStage, Sources, l10nConfigured, l10nEnv }

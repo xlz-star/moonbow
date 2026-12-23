@@ -12,6 +12,8 @@ test "构建目标：和 Flutter 一样，build ios 是真机应用，ipa 归档
     ("app", false, "macos", Mobile("ohos", "app")),
     ("macos", true, "macos", Desktop),
     ("desktop", false, "linux", Desktop),
+    ("web", false, "macos", Web("build")),
+    ("web", true, "linux", Web("run")),
   ]
   for case in cases {
     let (target, run, host, expected) = case
@@ -19,6 +21,7 @@ test "构建目标：和 Flutter 一样，build ios 是真机应用，ipa 归档
     match (got, expected) {
       (Desktop, Desktop) => ()
       (Mobile(p, a), Mobile(ep, ea)) if p == ep && a == ea => ()
+      (Web(a), Web(ea)) if a == ea => ()
       _ => fail("\{target}（run=\{run}，\{host}）解析错了")
     }
   }
@@ -29,6 +32,8 @@ test "构建目标：和 Flutter 一样，build ios 是真机应用，ipa 归档
       ("windows", false, "macos"),
       ("appbundle", false, "windows"),
       ("hap", true, "macos"),
+      ("web", true, "windows"),
+      ("web", false, "windows"),
     ] {
     try resolve_target(target, run~, host~) catch {
       Failure(_) => ()
