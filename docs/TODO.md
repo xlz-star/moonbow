@@ -637,6 +637,29 @@ AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，�
 - [ ] `FakeTextInput` 记下光标位置：现在的同步记录不含光标框，测“光标留在视口里”只能读 `window.ime_cursor_bounds()`；加上取最近一次同步的接口
 - [ ] `tap_target` 按合并后的点击区域检查：祖先已经是达标的可点区域时（例如整行可点、里面是输入框），不再单独报里面的元素
 
+## 已知缺陷
+
+文字排版，前三条先修。Flutter 的做法读自 Skia 的 `modules/skparagraph`，没有实际运行对比。
+
+- [ ] Android 上斜体画成正体。系统的斜体是 Roboto 可变字体的 `ital` 轴，塑形（`vendor/moon_cosmic/shape.mbt` 的 `shape_variation_settings_for_font`）和光栅化（`swash.mbt`）都只设 `wght` 和 `opsz`。Flutter 会把 `ital` 设为 1。发布版也这样
+- [ ] 天城文、泰米尔文写在同一段其他文字后面时不合字、不重排，如 `a हिन्दी`；单独成段正常。`ShapeLine::build_with_font_system` 只按方向和样式切片段，整段套用第一个文种的规则。cosmic-text 先按断行点切词，移植版没有这一步；Flutter 按文种切。改动影响所有文字，要在各平台重新对照。发布版也这样
+- [ ] 文字符号画成什么样取决于之前显示过什么：
+  - Android 上 `⚠ ↗` 一般取中日韩字体（整宽），先显示过 `✔` 则取 Noto Sans Symbols（更窄）。发布版也这样
+  - Linux 上中文首选文泉驿时，粗体的 `⚠ ☀ ↗` 显示过汉字后会换字体。`load_linux_symbol_fonts` 只预先装了常规体；加一次 700 的查询，六套字体配置下都固定，没有量首次加载的耗时
+  - 根本原因是缺字时先看已加载的字体里有没有。汉字、假名、谚文已经改成按语言查询，符号还没有。Flutter 每个缺字都按字符、字重、语言问系统
+- [ ] iOS 上汉字字距和系统不同：17 pt 的 `直骨写今` 宽 66.27 pt，`UILabel` 是 67.40 pt。`trak` 字距表取自 SF，也套到了回退来的汉字上。大字号时系统换用 `.PingFangUIDisplay`，框架没有换，差多少没有重新量。改了会影响所有汉字的宽度和换行。Flutter 有同类问题（[flutter#150824](https://github.com/flutter/flutter/issues/150824)）
+- [ ] Windows 上 `👨‍👩‍👧` 这类组合 emoji 画成并排的三个人像。HarfBuzz 用同一字体会换字形并叠放，`vendor/moon_swash` 漏了这一步
+- [ ] Windows 上 600 字重的斜体 `monospace` 画成正体的 Consolas Bold，原因没查
+- [ ] 鸿蒙上指定的字体没有英文字母时，英文用等宽的 Noto Sans Mono，应当用 HarmonyOS Sans。Unix 的公共回退列表里，鸿蒙上只有它
+- [ ] 系统只有常规体的字体，加粗后仍是常规体：鸿蒙的中日韩合集、Android 的等宽字体。框架不合成粗体
+
+还没有验过：
+
+- 真机。iOS、Android、鸿蒙都只在模拟器上验过
+- Linux 的硬件显卡。软件渲染配 LLVM 22 时要求 Mesa 26.0.7 以上，见 [Windows 和 Linux 宿主](host-windows-linux.md)
+- 字体规则最后几处改动没有在 Windows、Linux、Android 上重跑
+- iOS 上 100–300 和 800–900 字重的汉字
+
 ## 其余待做
 
 按 agent 聊天客户端的需要排：
