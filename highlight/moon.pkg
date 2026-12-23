@@ -8,5 +8,3 @@ import {
 import {
   "xlz-star/moonbow/highlight",
 } for "test"
-
-supported_targets = "native"

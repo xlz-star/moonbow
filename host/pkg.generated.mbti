@@ -12,9 +12,13 @@ pub const MACOS : Bool = true
 
 pub const OHOS : Bool = false
 
+pub const WEB : Bool = false
+
 pub const WINDOWS : Bool = false
 
 pub fn absolute_path(String, String) -> String
+
+pub fn command_is_platform() -> Bool
 
 pub fn drive_rooted(StringView) -> Bool
 

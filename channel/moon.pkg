@@ -1,10 +1,23 @@
 import {
   "moonbitlang/core/buffer" @core_buffer,
   "moonbitlang/core/encoding/utf8",
+}
+
+// 原生宿主的请求只有移动端有（channel_native.mbt）；浏览器后端没有宿主，
+// 请求不会发出（channel_web.mbt）。
+#cfg(target="native")
+import {
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/mobile",
 }
 
-supported_targets = "native"
+supported_targets = "native+wasm-gc"
 
 pkgtype(kind: "library")
+
+options(
+  targets: {
+    "channel_native.mbt": [ "native" ],
+    "channel_web.mbt": [ "wasm-gc" ],
+  },
+)

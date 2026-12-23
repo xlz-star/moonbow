@@ -2,8 +2,18 @@
 const fs = require("fs");
 const path = require("path");
 
+// Moon 在 Windows 传入扩展长度路径（`\\?\` 前缀）。cl 和 fxc 的参数不能带这个前缀，
+// 转为正斜杠的 //?/ 也不被 cl 的 /I 识别。
+const plain = (file) => file.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "");
+
+// moon 通过环境变量把输入交给预构建脚本：`MOON_MOD` 是 moon.mod 的绝对路径，
+// `MOON_BUILD_DIR` 是本模块可写的输出目录（脚本不读 stdin 上已弃用的旧 JSON）。
+// dev_build 规则（`node build.js --target`）和编辑器的语言服务不经过预构建协议，
+// 没有这些变量，此时以脚本所在目录为模块根目录。
+const moduleRoot = process.env.MOON_MOD ? path.dirname(plain(process.env.MOON_MOD)) : __dirname;
+
 function readModuleName() {
-  const source = fs.readFileSync(path.join(__dirname, "moon.mod"), "utf8");
+  const source = fs.readFileSync(path.join(moduleRoot, "moon.mod"), "utf8");
   const match = source.match(/^name\s*=\s*"([^"]+)"/m);
   if (match === null) {
     throw new Error("moon.mod 里没有 name");
@@ -14,10 +24,10 @@ function readModuleName() {
 // 把 HLSL 编译为内嵌的 DXBC，应用启动时无需加载着色器编译器。
 function d3d11Shaders() {
   const { execFileSync } = require("child_process");
-  const source = path.join(__dirname, "gpu/d3d11.hlsl");
+  const source = path.join(moduleRoot, "gpu/d3d11.hlsl");
   const hash = require("crypto").createHash("sha256").update(fs.readFileSync(source)).digest("hex");
-  // Moon 在 Windows 传入扩展长度路径。cl 的 /I 不能识别转为正斜杠的 //?/ 前缀。
-  const root = process.env.MOON_BUILD_DIR || path.join(__dirname, "_build");
+  // MOON_BUILD_DIR 同样带扩展长度前缀，下面返回给 cl 的 /I 时去掉。
+  const root = process.env.MOON_BUILD_DIR || path.join(moduleRoot, "_build");
   const dir = path.join(root, `dxbc-${hash.slice(0, 16)}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const kind of ["quad", "shadow", "sprite", "poly_sprite", "image", "path_sprite", "backdrop"]) {
@@ -31,12 +41,12 @@ function d3d11Shaders() {
       fs.renameSync(tmp, output);
     }
   }
-  return dir.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "").replaceAll("\\", "/");
+  return plain(dir).replaceAll("\\", "/");
 }
 
 // 构建脚本在移动端工作区的框架副本里写入此文件。编辑器的语言服务也会在工作区里运行 moon，
 // 但没有构建脚本的环境变量，需要据此得到相同的平台，否则会在编译期间把常量改回桌面端。
-const marker = path.join(__dirname, ".mobile-target");
+const marker = path.join(moduleRoot, ".mobile-target");
 const platforms = ["ios", "android", "ohos"];
 const requested = platforms.filter((name) => process.env[`GPUI_MBT_${name.toUpperCase()}`] === "1");
 if (requested.length === 0 && fs.existsSync(marker)) {
@@ -67,7 +77,7 @@ function writeIfChanged(file, source) {
 const linux = !mobile && !mac && !win;
 const constant = (name, value, doc) => `///|\n/// ${doc}\npub const ${name} : Bool = ${value}\n`;
 writeIfChanged(
-  path.join(__dirname, "host/target.mbt"),
+  path.join(moduleRoot, "host/target.mbt"),
   [
     constant("MACOS", mac, "macOS 桌面。"),
     constant("WINDOWS", win, "Windows 桌面。"),
@@ -75,10 +85,11 @@ writeIfChanged(
     constant("IOS", ios, "iOS 和 iPadOS（含模拟器）。"),
     constant("ANDROID", android, "Android。"),
     constant("OHOS", ohos, "HarmonyOS NEXT。"),
+    constant("WEB", false, "浏览器（WebAssembly）。原生构建恒为 false，浏览器构建用 host/target_web.mbt。"),
   ].join("\n"),
 );
 writeIfChanged(
-  path.join(__dirname, "appinfo/generated.mbt"),
+  path.join(moduleRoot, "appinfo/generated.mbt"),
   require("./scripts/lib/appinfo.cjs").appinfoSource(process.env),
 );
 if (process.argv[2] === "--target") process.exit(0);
@@ -101,19 +112,29 @@ vars.PLATFORM_FLAGS = mac ? vars.OBJC_FLAGS : vars.NATIVE_FLAGS;
 if (ios || mac) {
   link("internal/native_gpu", "-framework Metal -framework QuartzCore -framework Foundation" + (ios ? " -framework UIKit" : " -framework AppKit"));
 }
+// NSURLSession 和 CoreFoundation 都来自 Foundation。http/cupertino 不依赖 platform，只导入
+// http/system 的包（命令行示例及其测试可执行文件）拿不到 native_gpu 等包的链接参数，要自己声明。
+if (ios || mac) {
+  link("http/cupertino", "-framework Foundation");
+}
 if (ios) {
   link("ios", "-Wl,-dead_strip -framework UIKit -framework QuartzCore -framework Foundation");
   link("text", "-framework CoreText -framework CoreGraphics -framework CoreFoundation -framework Foundation");
+  // 原生视图示例里的 WKWebView
+  link("examples/ios_embed", "-framework WebKit");
 } else if (android) {
   link("android", "-landroid -llog");
   link("internal/native_gpu", "-lEGL -lGLESv3 -landroid -llog");
   link("text", "-landroid");
 } else if (ohos) {
-  link("ohos", "-lace_napi.z -lnative_window");
+  link("ohos", "-lace_napi.z -lace_ndk.z -lnative_window");
   link("internal/native_gpu", "-lEGL -lGLESv3 -lhilog_ndk.z");
   link("text", "-lnative_drawing");
 } else if (mac) {
   link("vendor/window/macos", "-Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreGraphics -framework CoreVideo -framework ApplicationServices");
+  // 系统通知（platform/macos_notify.c）；原生视图示例里的 WKWebView（examples/macos_host）
+  link("platform", "-framework UserNotifications -framework QuartzCore");
+  link("examples/macos_host", "-framework WebKit");
 } else if (win) {
   vars.GPU_FLAGS = `${vars.NATIVE_FLAGS} /I"${d3d11Shaders()}"`;
   link("internal/native_gpu", "d3d11.lib dxgi.lib dxguid.lib");
@@ -121,10 +142,13 @@ if (ios) {
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   if (root) vars.PLATFORM_FLAGS += ` /I"${root}/include"`;
   const sdl = root ? `"${root}/lib/${arch}/SDL3.lib"` : "SDL3.lib";
-  link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib`);
+  // uiautomationcore：读屏（platform/windows_uia.h.inc），oleaut32：SAFEARRAY 和 BSTR，advapi32：读注册表里的系统设置
+  link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib uiautomationcore.lib oleaut32.lib advapi32.lib`);
 } else {
   link("platform", "-lSDL3 -ldl");
   link("text", "-lfontconfig");
   link("background", "-pthread");
+  // libcurl 由 dlopen 加载（见 http/curl/native.c），不经过 platform 的程序同样要链接 libdl。
+  link("http/curl", "-ldl");
 }
 console.log(JSON.stringify({ vars, link_configs }));

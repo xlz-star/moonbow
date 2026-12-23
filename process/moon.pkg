@@ -10,11 +10,18 @@ import {
   "moonbitlang/x/fs",
 } for "test"
 
-supported_targets = "native"
-
 pkgtype(kind: "library")
+
+// 子进程只有原生后端有（process.c）；浏览器后端只提供 `open`（open_web.mbt）。
 
 options(
   "native-stub": [ "process.c" ],
   link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: {
+    "process.mbt": [ "native" ],
+    "process_test.mbt": [ "native" ],
+    "process_wbtest.mbt": [ "native" ],
+    "open_native.mbt": [ "native" ],
+    "open_web.mbt": [ "wasm-gc" ],
+  },
 )

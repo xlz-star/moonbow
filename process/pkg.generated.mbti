@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn open(String) -> Unit
+
 pub fn program_available(String) -> Bool
 
 pub fn spawn(String, Array[String], cwd? : String) -> Child raise ProcessError

@@ -18,5 +18,3 @@ import {
   "moonbitlang/x/fs",
   "moonbitstack/moonimage",
 } for "test"
-
-supported_targets = "native"

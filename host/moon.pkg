@@ -1,5 +1,15 @@
-supported_targets = "native"
-
 rule(name: "host", command: "node $input --target")
 
 dev_build(rule: "host", input: "../build.js", output: "target.mbt")
+
+// 桌面和移动端的平台常量由 build.js 生成（target.mbt）；浏览器后端没有构建机平台
+// 的概念，用固定的 target_web.mbt。
+
+options(
+  targets: {
+    "target.mbt": [ "native" ],
+    "target_web.mbt": [ "wasm-gc" ],
+    "command_native.mbt": [ "native" ],
+    "command_web.mbt": [ "wasm-gc" ],
+  },
+)

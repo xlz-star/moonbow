@@ -4,11 +4,21 @@ import {
   "moonbitlang/core/encoding/utf8",
 } for "test"
 
-supported_targets = "native"
-
 pkgtype(kind: "library")
+
+// 原生后端用 C 线程池（background.c）；浏览器后端没有线程，任务和消息流
+// 在主线程上协作式执行（executor_web.mbt、stream_web.mbt）。
 
 options(
   "native-stub": [ "background.c" ],
   link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: {
+    "executor.mbt": [ "native" ],
+    "stream.mbt": [ "native" ],
+    "executor_test.mbt": [ "native" ],
+    "stream_test.mbt": [ "native" ],
+    "executor_web.mbt": [ "wasm-gc" ],
+    "stream_web.mbt": [ "wasm-gc" ],
+    "executor_web_test.mbt": [ "wasm-gc" ],
+  },
 )

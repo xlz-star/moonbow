@@ -1,5 +1,5 @@
 {
-  "moonbow": ">=0.8.0 <0.9.0",
+  "moonbow": ">=0.9.0 <1.0.0",
   "ios": { "frameworks": ["Foundation"] },
   "macos": { "frameworks": ["Foundation"] }
 }

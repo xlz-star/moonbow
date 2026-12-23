@@ -28,29 +28,6 @@ let pending : Map[Int64, Pending] = Map([])
 let handlers : Map[String, (Bytes) -> Result[Bytes, ChannelError]] = Map([])
 
 ///|
-// 与 GPUI.h、GPUIMessenger.java 约定的请求类型。结果延后到主线程交付。
-#borrow(name, action, data)
-extern "C" fn send_native(
-  kind : Int32,
-  id : Int64,
-  name : String,
-  action : String,
-  data : Bytes,
-) -> Bool = "gpui_mobile_send"
-
-///|
-fn send(
-  kind : Int32,
-  id : Int64,
-  name : String,
-  action : String,
-  data : Bytes,
-) -> Bool {
-  (@host.IOS || @host.ANDROID || @host.OHOS) &&
-  send_native(kind, id, name, action, data)
-}
-
-///|
 pub fn ChannelTask::cancel(self : ChannelTask) -> Unit {
   if pending.contains(self.id) {
     pending.remove(self.id)
@@ -147,14 +124,6 @@ let mock_requests : Map[Int64, (() -> Unit)?] = Map([])
 ///|
 /// 替身结果的交付方式。`testing` 设为应用的定时器，和真机一样在下一轮事件里交付。
 let mock_scheduler : Ref[((() -> Unit) -> Unit)?] = Ref(None)
-
-///|
-fn later(f : () -> Unit) -> Unit {
-  match mock_scheduler.val {
-    Some(schedule) => schedule(f)
-    None => @mobile.defer_reply(f)
-  }
-}
 
 ///|
 fn answer_mock(

@@ -1,7 +1,17 @@
 import {
   "xlz-star/moonbow/background",
   "xlz-star/moonbow/scene",
+}
+
+#cfg(target="native")
+import {
   "moonbitlang/core/encoding/utf8",
+}
+
+#cfg(target="wasm-gc")
+import {
+  "xlz-star/moonbow/internal/jsbridge",
+  "moonbitstack/moonimage/png",
 }
 
 import {
@@ -10,11 +20,21 @@ import {
   "moonbitlang/x/fs",
 } for "test"
 
-supported_targets = "native"
+supported_targets = "native+wasm-gc"
 
 pkgtype(kind: "library")
+
+// 原生后端由 Wuffs（native.c）在后台线程解码；浏览器后端把编码数据交给浏览器的
+// 解码器（decode_web.mbt），预乘和 mip 链在 MoonBit 里生成（mip_web.mbt）。
 
 options(
   "native-stub": [ "native.c" ],
   link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: {
+    "decode.mbt": [ "native" ],
+    "decode_test.mbt": [ "native" ],
+    "decode_web.mbt": [ "wasm-gc" ],
+    "mip_web.mbt": [ "wasm-gc" ],
+    "mip_web_wbtest.mbt": [ "wasm-gc" ],
+  },
 )

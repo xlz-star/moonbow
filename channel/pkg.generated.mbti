@@ -10,6 +10,8 @@ pub fn clear_mocks() -> Unit
 
 pub fn mock_binary(String, (Bytes) -> Result[Bytes, ChannelError]) -> Unit
 
+pub fn mock_events(String) -> MockEvents
+
 pub fn mock_message(String, (Value) -> Result[Value, ChannelError]) -> Unit
 
 pub fn mock_method(String, (String, Value) -> Result[Value, ChannelError]) -> Unit
@@ -44,6 +46,14 @@ pub fn MessageChannel::set_handler(Self, ((Value) -> Result[Value, ChannelError]
 
 pub(all) struct MethodChannel(String)
 pub fn MethodChannel::invoke(Self, String, arguments? : Value, (Result[Value, ChannelError]) -> Unit) -> ChannelTask
+
+pub struct MockEvents {
+  // private fields
+}
+pub fn MockEvents::finish(Self) -> Unit
+pub fn MockEvents::push(Self, Value) -> Unit
+pub fn MockEvents::push_error(Self, String, message? : String) -> Unit
+pub fn MockEvents::subscriptions(Self) -> Array[Value]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Value {
