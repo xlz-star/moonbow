@@ -1,0 +1,16 @@
+import {
+  "Milky2018/moon_accesskit" @accesskit,
+  "xlz-star/moonbow/image",
+  "xlz-star/moonbow/internal/gpu_encode" @encode,
+  "xlz-star/moonbow/internal/jsbridge",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/text",
+  "xlz-star/moonbow/ui",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "library")

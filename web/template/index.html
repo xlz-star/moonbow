@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Moonbow</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        /* 画布以外露出的地方（刘海两侧、浏览器栏下面）跟着应用的底色 */
+        background: var(--moonbow-background, #ffffff);
+      }
+      /* 画布让开刘海、圆角和底部指示条 */
+      body {
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+          env(safe-area-inset-left);
+      }
+      #moonbow {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #moonbow-error {
+        display: none;
+        position: fixed;
+        inset: 0;
+        padding: 24px;
+        font: 14px/1.5 system-ui, sans-serif;
+        color: #b91c1c;
+        background: #ffffff;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="moonbow"></canvas>
+    <div id="moonbow-error" role="alert"></div>
+    <script type="module">
+      import { start } from "./moonbow.js";
+      start({ wasm: "app.wasm", canvas: "#moonbow" })
+        .then((host) => {
+          globalThis.moonbow = host;
+        })
+        .catch((error) => {
+          console.error(error);
+          const box = document.getElementById("moonbow-error");
+          box.style.display = "block";
+          box.textContent = "Moonbow 启动失败：" + (error && error.message ? error.message : error);
+        });
+    </script>
+  </body>
+</html>

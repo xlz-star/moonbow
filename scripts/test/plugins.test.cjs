@@ -1,4 +1,4 @@
-// node --test scripts/test：插件收集（依赖闭包、清单校验、版本范围、锁文件）和 Android 生成。
+// node --test scripts/test/*.test.cjs：插件收集（依赖闭包、清单校验、版本范围、锁文件）和 Android 生成。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -97,6 +97,30 @@ test("清单校验：版本范围、未知字段、Android 只收 Java、同一�
   const a = { id: "a", version: "1", manifest: { moonbow: ">=0.8.0", platforms: { android: { maven: [{ coordinate: "g:x:1" }] } } } };
   const b = { id: "b", version: "1", manifest: { moonbow: ">=0.8.0", platforms: { android: { maven: [{ coordinate: "g:x:2" }] } } } };
   assert.throws(() => plugins.checkConflicts([a, b], "0.8.0"), /g:x 有两个版本：1（a）和 2（b）/);
+});
+
+test("框架自带的插件升版后不因旧范围报错，第三方插件照常比较范围", () => {
+  const { app, framework, tree, put } = fixture();
+  // 自带的 http/okhttp 清单写着 >=0.8.0 <0.9.0，框架升到 0.10.0 后应用的插件检查仍要通过
+  put("moon.mod", 'name = "xlz-star/moonbow"\nversion = "0.10.0"\n');
+  assert.doesNotThrow(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false }));
+  const third = { id: "acme/camera", module: "acme/camera", version: "1.0.0", manifest: { moonbow: ">=0.8.0 <0.9.0", platforms: {} } };
+  assert.throws(() => plugins.checkConflicts([third], "0.9.0"), /acme\/camera 要求 Moonbow >=0\.8\.0 <0\.9\.0，当前是 0\.9\.0/);
+  assert.doesNotThrow(() => plugins.checkConflicts([third], "0.8.4"));
+});
+
+test("仓库里自带的 http/* 清单合法，范围包含 moon.mod 的当前版本", () => {
+  const root = path.resolve(__dirname, "../..");
+  const version = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(root, "moon.mod"), "utf8"))[1];
+  const files = fs.readdirSync(path.join(root, "http"))
+    .map((name) => path.join(root, "http", name, "moonbow-plugin.json"))
+    .filter((file) => fs.existsSync(file));
+  assert.ok(files.length > 0, "没有找到自带的插件清单");
+  for (const file of files) {
+    const manifest = plugins.parseManifest(JSON.parse(fs.readFileSync(file, "utf8")), file);
+    // mb 不比较自带插件的范围，这里只防清单上写着和当前框架对不上的版本
+    assert.equal(plugins.satisfies(version, manifest.moonbow), true, `${file} 的 moonbow ${manifest.moonbow} 不包含框架版本 ${version}`);
+  }
 });
 
 test("Android：注册类逐个 try/catch，Manifest 片段只收权限和组件并合并进基础 Manifest", () => {

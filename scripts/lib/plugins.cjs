@@ -19,6 +19,10 @@ const { execFileSync } = require("child_process");
 
 const MANIFEST = "moonbow-plugin.json";
 const LOCK = "moonbow.plugins.lock";
+// 框架本身。它自带的插件（http/* 等）和框架同包发布，装进应用的版本必然就是应用解析到的框架
+// 版本，清单里的 `moonbow` 范围没有可比较的对象，也不会随升版失配，所以不做范围检查。
+const FRAMEWORK_MODULE = "xlz-star/moonbow";
+const bundled = (plugin) => plugin.module === FRAMEWORK_MODULE;
 const PLATFORMS = ["android", "ios", "ohos", "macos", "linux", "windows"];
 const FIELDS = {
   android: ["plugin", "sources", "maven", "proguard", "permissions", "manifest", "libs"],
@@ -83,7 +87,7 @@ function parseManifest(data, where) {
     if (key !== "moonbow" && !PLATFORMS.includes(key)) fail(`${where}：未知字段 ${key}`);
   }
   if (typeof data.moonbow !== "string" || !parseRange(data.moonbow)) {
-    fail(`${where}：moonbow 字段必填，写兼容的框架版本范围，例如 ">=0.8.0 <0.9.0"`);
+    fail(`${where}：moonbow 字段必填，写兼容的框架版本范围，例如 ">=0.9.0 <0.10.0"`);
   }
   const manifest = { moonbow: data.moonbow, platforms: {} };
   for (const platform of PLATFORMS) {
@@ -309,11 +313,11 @@ function discover(tree, appDir, appModule, entry, check = null) {
   return plugins.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-// 跨插件的冲突：同一 Maven 构件的不同版本、同名的 Android 主类。
+// 跨插件的冲突：同一 Maven 构件的不同版本、同名的 Android 主类，以及第三方插件要求的框架版本范围。
 function checkConflicts(plugins, frameworkVersion) {
   const problems = [];
   for (const plugin of plugins) {
-    if (!satisfies(frameworkVersion, plugin.manifest.moonbow)) {
+    if (!bundled(plugin) && !satisfies(frameworkVersion, plugin.manifest.moonbow)) {
       problems.push(`${plugin.id} 要求 Moonbow ${plugin.manifest.moonbow}，当前是 ${frameworkVersion}`);
     }
   }
@@ -514,7 +518,7 @@ function prepare(platform, entry, app, options = {}) {
   const workspace = [];
   for (const node of tree.nodes) {
     const dir = node.source && node.source.path;
-    if (dir && node.module !== appModule && node.module !== "xlz-star/moonbow" && !workspace.includes(dir)) workspace.push(dir);
+    if (dir && node.module !== appModule && node.module !== FRAMEWORK_MODULE && !workspace.includes(dir)) workspace.push(dir);
   }
   const result = {
     version: 1,
@@ -583,7 +587,7 @@ function report(app, check) {
   const lines = [];
   if (!plugins.length) lines.push("没有用到插件。");
   for (const plugin of plugins) {
-    lines.push(`${plugin.id} ${plugin.version}（要求 Moonbow ${plugin.manifest.moonbow}）`);
+    lines.push(`${plugin.id} ${plugin.version}（${bundled(plugin) ? "框架自带" : `要求 Moonbow ${plugin.manifest.moonbow}`}）`);
     for (const [platform, section] of Object.entries(plugin.manifest.platforms)) {
       const items = [];
       if (section.plugin) items.push(`宿主代码 ${section.plugin}`);

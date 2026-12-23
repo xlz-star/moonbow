@@ -1,4 +1,4 @@
-// node --test scripts/test：打包脚本的纯函数（版本和常量写进 appinfo、平台工程模板、
+// node --test scripts/test/*.test.cjs：打包脚本的纯函数（版本和常量写进 appinfo、平台工程模板、
 // iOS 签名和导出选项）。
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
