@@ -298,7 +298,8 @@ hdc tconn 127.0.0.1:<端口>
 | 表单失焦和重置 | 输入后点“重置”；改过再离开 | 通过：重置不出现“此项必填”，离开改过的空框出现 | `form-reset-no-required.jpg`、`form-control-blur-required.jpg` |
 | 切后台再回来 | 待办加到 11 项，回桌面再启动 | 通过：同一进程，内容保留 | — |
 | 画廊第 1–16 页 | 竖屏逐屏下滚 | 没有发现出屏、重叠；设置页单栏，通知页打开时不盖按钮，日志没有着色器编译或链接错误；停靠面板展开一侧收起另一侧，露出一截的标签点后整个滚出、关闭按钮可点 | `settings-single-column.jpg`、`dock-*.jpg` |
-| 汉字、符号、emoji、等宽 | 临时页面：`直骨写今`、全角标点、假名、谚文、带和不带 U+FE0F 的符号、国旗、键帽、等宽；同一进程依次 `zh-CN`、`zh-TW`、`ja`、`ko` 再回 `zh-CN` | 通过：汉字和标点随地区变，切回后与最初逐像素一致；不带 U+FE0F 的单色，带的和默认 emoji 彩色，先画过 `⚠` 之后国旗仍是彩色，键帽后紧跟汉字不留空；等宽两行一样宽。`⚠ ☀ ↗ ✔ ❤ ©` 在 `zh-CN`、`ja`、`ko` 下都用 Noto Sans Symbols 2（`↗`、`©` 用 HarmonyOS Sans），显示汉字前后相同。系统没有单独的香港界面字体：`zh-HK` 的汉字用 HarmonyOS Sans TC，它缺的字才用 Noto Sans CJK HK | `han-symbols.jpg` |
+| 汉字、符号、emoji、等宽 | 临时页面：`直骨写今`、全角标点、假名、谚文、带和不带 U+FE0F 的符号、国旗、键帽、等宽；同一进程依次 `zh-CN`、`zh-TW`、`ja`、`ko` 再回 `zh-CN` | 通过：汉字和标点随地区变，切回后与最初逐像素一致；不带 U+FE0F 的单色，带的和默认 emoji 彩色，先画过 `⚠` 之后国旗仍是彩色，键帽后紧跟汉字不留空；等宽两行一样宽。系统没有单独的香港界面字体：`zh-HK` 的汉字用 HarmonyOS Sans TC，它缺的字才用 Noto Sans CJK HK | `han-symbols.jpg`（拍于符号字体改动之前，`⚠ ☀` 的字形现在不同，见下一行） |
+| 符号顺序、复杂文字混排、切换语言 | 临时页面，八行内容点一行显示一行，按四种先后顺序各冷启动一次，和改动前的构建对比；另在同一进程依次 `zh-CN`、`ja`、`ko`、`zh-TW` 再回 `zh-CN`，并和换好语言才显示文字的冷启动对比 | 通过：四种顺序差 0 像素，改动前最多差 29449 像素（`⚠` 等符号换字体）；切回后、切换过去对冷启动都差 0 像素。`⚠ ☀` 用 Noto Sans CJK，`✔ ❤` 用 Noto Sans Symbols 2，`↗ ©` 用 HarmonyOS Sans，`①` 用界面语言的中日韩字体（按系统字体的字符表和查询次序推出，与画面相符）。`हिन्दी`、`धर्म`、`ধর্ম কার্য` 有合字，泰米尔文、泰文、高棉文、带元音符号的阿拉伯文混排正确；汉字、假名、谚文、emoji、斜体和粗体英文各行和改动前逐像素相同 | `scripts-old-new.jpg`（左改动前、右改动后。图中的数字是先显示 `ƀ` 之后 `धर्म` 在 100 px 字号下的宽度，有 reph 时是 121） |
 | 字体不随显示历史变 | 三个临时页面（韩文在最前、没有韩文、韩文在最后，含常规和粗体行）各冷启动后 `zh-CN`→`ja`→`ko`→`zh-CN`；另在应用里打印实际用的字体名 | 原先不通过：同一段汉字、假名首次用 HarmonyOS Sans SC，切过日文或出现过韩文之后变成 Noto Sans CJK SC。修后通过：三页切回后逐像素一致，汉字、假名、标点和粗体行三页间逐像素一致；常规谚文行在韩文最前和最后两页间只有抗锯齿级差别（墨迹范围相同，没有像素差超过 96） | `fonts-load-order.jpg` |
 | 指定没有英文字母的字体 | `HM Symbol`、`HarmonyOS Sans Digit` 画 `✔abc123`，显示汉字前、后各一次 | 通过：前后字体相同，英文都是 Noto Sans Mono，数字在 `HarmonyOS Sans Digit` 下用它自己的。没有同时缺英文字母又带 `✔` 的系统字体 | — |
 | 横滑控件上竖滑 | `uinput` 从横向轮播、折线图上竖滑（带横向漂移） | 通过：页面滚动，轮播不换页，不出气泡 | `gesture-carousel-vertical-swipe.jpg`、`gesture-chart-vertical-swipe.jpg` |
@@ -338,3 +339,4 @@ hdc tconn 127.0.0.1:<端口>
 - `scripts/ohos.sh hap`：最后一次改读屏代码之后，五个示例（`ohos_counter`、`ohos_embed`、`ohos_http_check`、`ohos_kit_gallery`、`ohos_todo`）都重新打出了未签名 HAP；改惯性之后又重打了 `ohos_todo` 和 `ohos_kit_gallery`。这些包没有装到模拟器或真机上运行。
 - 模拟器修复之前做过、之后没有重跑：x86_64 库交叉编译；旧页面写法和模板页面各编译一次。
 - 字体（`vendor/moon_cosmic/font.mbt`、`shape.mbt`、`text/fonts_native.mbt` 的 md5 前 8 位为 `1885cd53`、`9d1172a5`、`22871588`）：上表字体三项在模拟器上跑过；`text` 包测试装进应用里运行，白盒 42/42、黑盒 25/25。同一批产物里的画廊复查了“停住后抬手”。
+- 符号和复杂文字的改动（`vendor/moon_cosmic/font.mbt`、`shape.mbt`、`vendor/moon_swash/shape/at.mbt`、`text/fonts_native.mbt`、`text/ohos_fonts.mbt` 的 md5 前 8 位为 `246d11e1`、`3d91576e`、`b05bfa79`、`e042fdaa`、`68243f83`）：上表“符号顺序、复杂文字混排、切换语言”一行在模拟器上跑过。`text` 包测试没有重新装进应用运行，只在鸿蒙上执行的几条因此没有跑，其中新增的天城文一条由临时页面里的宽度代替。

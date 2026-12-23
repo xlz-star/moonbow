@@ -14,6 +14,8 @@ priv struct FontLoader {
   mut system_fonts : Bool
   /// Linux 的符号字体还没加载：第一次出现文字符号时加载
   mut pending_symbol_fonts : Bool
+  /// Linux 上装了的符号字体，按优先顺序
+  symbol_fonts : Array[SymbolFont]
   /// 默认字体的 `trak` 字距表，见 `tracking.mbt`
   mut tracking : Tracking?
   /// 斜体字体：第一次排斜体文字时才加载
@@ -38,6 +40,7 @@ fn FontLoader::new() -> FontLoader {
     locale_font: None,
     system_fonts: false,
     pending_symbol_fonts: false,
+    symbol_fonts: [],
     tracking: None,
     pending_italic: [],
     loaded_files: @hashmap.HashMap([]),
@@ -175,6 +178,11 @@ fn is_indic(code : Int32) -> Bool {
 }
 
 ///|
+fn is_devanagari(code : Int32) -> Bool {
+  code >= 0x0900 && code <= 0x097F
+}
+
+///|
 fn is_regional_indicator(code : Int32) -> Bool {
   code >= 0x1F1E6 && code <= 0x1F1FF
 }
@@ -211,6 +219,13 @@ fn fallback_block(code : Int32) -> Int32 {
 }
 
 ///|
+/// 这个字体里有没有 `code` 的字形。
+fn font_maps(font : @cosmic.FontEntry, code : Int32) -> Bool {
+  font.charmap_proxy().materialize(font.font()).map(code.reinterpret_as_uint()) !=
+  0
+}
+
+///|
 /// 已加载的字体里有没有能画 `code` 的字形。默认按文字呈现的字符不算 emoji 字体里的：
 /// 彩色字体有“⚠”“☀”的字形不代表不用再找文字字体，不然画成什么样取决于之前出现过什么。
 fn TextSystem::has_glyph(self : TextSystem, code : Int32) -> Bool {
@@ -221,14 +236,7 @@ fn TextSystem::has_glyph(self : TextSystem, code : Int32) -> Bool {
   let found = self.font_system
     .fonts()
     .iter()
-    .any(font => {
-      (color || font.not_emoji()) &&
-      font
-      .charmap_proxy()
-      .materialize(font.font())
-      .map(code.reinterpret_as_uint()) !=
-      0
-    })
+    .any(font => (color || font.not_emoji()) && font_maps(font, code))
   self.coverage.set(code, found)
   found
 }
@@ -324,29 +332,49 @@ fn FoundFont::parse(text : String) -> FoundFont {
 }
 
 ///|
-/// 匹配到的字体的族名。合集文件整个加载进 `system`，Android 只给序号，按它从里面认出
-/// 匹配到的那个。
+/// 匹配到的字体的编号，它的文件没加载时为 `None`。合集文件整个加载进 `system`，Android 给
+/// 序号、fontconfig 给族名，按它从里面认出匹配到的那个。
+fn FoundFont::id_in(self : FoundFont, system : TextSystem) -> Int32? {
+  let fonts = system.font_system.fonts()
+  guard system.loader.loaded_files.get(self.path) is Some(base) &&
+    base < fonts.length() else {
+    return None
+  }
+  if self.family.has_prefix("#") {
+    let mut index = 0
+    for c in self.family[1:] {
+      index = index * 10 + (c.to_int() - '0'.to_int())
+    }
+    return if base + index < fonts.length() { Some(base + index) } else { None }
+  }
+  let mut id = base
+  while id < fonts.length() && (id == base || fonts[id].source_index > 0) {
+    if fonts[id].family_name() == self.family {
+      return Some(id)
+    }
+    id += 1
+  }
+  Some(base)
+}
+
+///|
+/// 匹配到的字体的族名。
 fn FoundFont::family_in(self : FoundFont, system : TextSystem) -> String? {
   if self.family.is_empty() {
     return None
   }
-  guard self.family.has_prefix("#") else {
-    // iOS 的系统界面字体在 CoreText 里叫 `.AppleSystemUIFont`，字体文件里没有这个族名。拿它
-    // 当默认字体族会选不到字体，英文就落到回退列表里的等宽字体上
-    return if system.font_system.select_family(Name(self.family)) is Some(_) {
-      Some(self.family)
-    } else {
-      None
-    }
+  if self.family.has_prefix("#") {
+    return self
+      .id_in(system)
+      .map(id => system.font_system.fonts()[id].family_name())
   }
-  guard system.loader.loaded_files.get(self.path) is Some(base) else {
-    return None
+  // iOS 的系统界面字体在 CoreText 里叫 `.AppleSystemUIFont`，字体文件里没有这个族名。拿它
+  // 当默认字体族会选不到字体，英文就落到回退列表里的等宽字体上
+  if system.font_system.select_family(Name(self.family)) is Some(_) {
+    Some(self.family)
+  } else {
+    None
   }
-  let mut index = 0
-  for c in self.family[1:] {
-    index = index * 10 + (c.to_int() - '0'.to_int())
-  }
-  system.font_system.fonts().get(base + index).map(font => font.family_name())
 }
 
 ///|
@@ -464,15 +492,25 @@ fn is_symbol(code : Int32) -> Bool {
 }
 
 ///|
-/// Linux 回退列表里带符号的字体族（见 `@font_fallback.common_fallback_family_names`）。
+/// Linux 上用来画文字符号的字体族，和 `@font_fallback.common_fallback_family_names` 里的次序
+/// 相同。
 let linux_symbol_families : Array[String] = [
   "DejaVu Sans", "FreeSans", "DejaVu Sans Mono", "FreeMono", "Noto Sans Symbols",
   "Noto Sans Symbols 2",
 ]
 
 ///|
-/// 把装了的符号字体一次加载齐。只在缺字时逐个查询的话，哪些字体已经加载取决于之前出现过
-/// 什么，同一个“⚠”就会画成不同字体的样子。
+/// Linux 上装了的一个符号字体族，常规体已经加载。
+priv struct SymbolFont {
+  family : String
+  regular : Int32
+  /// 粗体的编号，第一次用到时才查；没有粗体时和常规体相同
+  mut bold : Int32?
+}
+
+///|
+/// 把装了的符号字体一次加载齐，之后每个符号按这个顺序取第一个有它的（见
+/// `TextSystem::assign_symbol_font`）。
 fn TextSystem::load_linux_symbol_fonts(self : TextSystem) -> Unit {
   self.loader.pending_symbol_fonts = false
   for name in linux_symbol_families {
@@ -480,8 +518,63 @@ fn TextSystem::load_linux_symbol_fonts(self : TextSystem) -> Unit {
     // fontconfig 总会给一个替代字体，族名对得上才是装了这一个
     if query.lookup() is Some(found) && found.family == name {
       self.load_found_font(query, found) |> ignore
+      if found.id_in(self) is Some(regular) {
+        self.loader.symbol_fonts.push({ family: name, regular, bold: None, })
+      }
     }
   }
+}
+
+///|
+/// 查询字体，没加载过就加载，返回它的编号。
+fn TextSystem::find_font(self : TextSystem, query : FontQuery) -> Int32? {
+  guard query.lookup() is Some(found) else { return None }
+  self.load_found_font(query, found) |> ignore
+  found.id_in(self)
+}
+
+///|
+/// 定下文字符号 `code` 用哪个字体（常规体和粗体），与之前加载过什么无关：Linux 先看装了的
+/// 符号字体，都没有它时问 fontconfig；Android 直接问系统。查询带上界面语言，单独出现的符号和
+/// 夹在汉字里的才会用同一套字体，也才有粗体。
+fn TextSystem::assign_symbol_font(self : TextSystem, code : Int32) -> Unit {
+  let usable = id => {
+    let font = self.font_system.fonts()[id]
+    font.not_emoji() && font_maps(font, code)
+  }
+  for font in self.loader.symbol_fonts {
+    if usable(font.regular) {
+      let bold = match font.bold {
+        Some(id) => id
+        None => {
+          let id = self
+            .find_font(FontQuery::new(font.family, weight=700))
+            .unwrap_or(font.regular)
+          font.bold = Some(id)
+          id
+        }
+      }
+      self.font_system.set_char_font(
+        code,
+        font.regular,
+        if usable(bold) {
+          bold
+        } else {
+          font.regular
+        },
+      )
+      return
+    }
+  }
+  let query = FontQuery::new("sans-serif", lang=self.matcher_lang(), code~)
+  guard self.find_font(query) is Some(regular) && usable(regular) else {
+    return
+  }
+  let bold = match self.find_font({ ..query, weight: 700, }) {
+    Some(id) if usable(id) => id
+    _ => regular
+  }
+  self.font_system.set_char_font(code, regular, bold)
 }
 
 ///|
@@ -779,8 +872,7 @@ fn TextSystem::use_locale_family(self : TextSystem, family : String) -> Unit {
 /// 当前语言的中日韩字体里有没有 `code` 的字形；还没挑出这份字体时算有。
 fn TextSystem::has_locale_glyph(self : TextSystem, code : Int32) -> Bool {
   guard self.loader.locale_font is Some(font) else { return true }
-  font.charmap_proxy().materialize(font.font()).map(code.reinterpret_as_uint()) !=
-  0
+  font_maps(font, code)
 }
 
 ///|
@@ -1052,7 +1144,9 @@ fn TextSystem::load_query_fonts(self : TextSystem) -> Int32 {
 /// 什么样取决于之前切过什么语言。假名按日语查、谚文按韩语查，其他汉字和标点按当前语言查。
 /// 其他语言下谚文用内置的韩文族，中文字体自带谚文也要查一次，好让韩文字体先加载。
 /// 鸿蒙在本地查询缓存的字符映射，同一段里的不同码点可由不同字体负责；其他系统
-/// 每个查询单位（见 `fallback_block`）只调用一次系统匹配器。`start` 之前都是 ASCII。
+/// 每个查询单位（见 `fallback_block`）只调用一次系统匹配器。Linux、Android 和鸿蒙的文字符号
+/// 另外逐个定下字体，见 `assign_symbol_font`。鸿蒙的天城文在别的字体里有字形也要查一次，
+/// 见 `OhosFonts::lookup`。`start` 之前都是 ASCII。
 fn TextSystem::load_fallback_fonts(
   self : TextSystem,
   text : String,
@@ -1064,11 +1158,24 @@ fn TextSystem::load_fallback_fonts(
     if !needs_fallback_font(code) {
       continue
     }
+    // 符号每个都定下字体。已经有字形也要定：那个字形可能来自之前别的文字加载的字体
+    if (current_os is Linux || current_os is Android || current_os is Ohos) &&
+      is_symbol(code) &&
+      !is_color_emoji(code) {
+      let key = 0x1000000 + code
+      if !probed.contains(key) {
+        probed.set(key, true)
+        self.assign_symbol_font(code)
+      }
+      continue
+    }
     let loaded = self.has_glyph(code)
     let kana = is_kana(code)
     let hangul = is_hangul(code)
+    let devanagari = current_os is Ohos && is_devanagari(code)
     if loaded &&
       !(hangul && self.font_system.locale() != "ko") &&
+      !devanagari &&
       !((is_cjk(code) || kana) && !self.has_locale_glyph(code)) {
       continue
     }
@@ -1083,8 +1190,8 @@ fn TextSystem::load_fallback_fonts(
     } else {
       0
     }
-    // 谚文已经有字形时只为加载韩文字体，鸿蒙上也不用逐字查
-    let per_code = current_os is Ohos && !(hangul && loaded)
+    // 谚文、天城文已经有字形时只为加载专门的字体，鸿蒙上也不用逐字查
+    let per_code = current_os is Ohos && !((hangul || devanagari) && loaded)
     let key = space + (if per_code { code } else { fallback_block(code) })
     if probed.contains(key) {
       continue

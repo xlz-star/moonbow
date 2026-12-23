@@ -1873,22 +1873,23 @@ fn complex_parse_vowel_modifier(
       }
       Some(true)
     }
+    // Moonbow 补丁：鼻化符、送气符标成 `Anusvara`，reph 要排在它们前面（见 `reorder_complex`）
     VMAbv => {
-      match complex_accept_any(s, cluster) {
+      match complex_accept_any_as(s, cluster, Anusvara) {
         None => return None
         Some(_) => ()
       }
       Some(true)
     }
     VMBlw => {
-      match complex_accept_any(s, cluster) {
+      match complex_accept_any_as(s, cluster, Anusvara) {
         None => return None
         Some(_) => ()
       }
       Some(true)
     }
     VMPst => {
-      match complex_accept_any(s, cluster) {
+      match complex_accept_any_as(s, cluster, Anusvara) {
         None => return None
         Some(_) => ()
       }

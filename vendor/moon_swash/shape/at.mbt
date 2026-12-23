@@ -945,6 +945,24 @@ fn ApplyContext::previous_base(self : ApplyContext, index : Int32) -> Int32? {
 }
 
 ///|
+/// Moonbow 补丁：标记叠标记时找前面那个标记。基字和合字总是挡住查找，即使查找表的标志说要
+/// 忽略它们（与 HarfBuzz 相同），否则后一个音节的元音会叠到前一个音节的声调上。
+fn ApplyContext::previous_mark(self : ApplyContext, index : Int32) -> Int32? {
+  let mut i = index - 1
+  while i >= self.start {
+    let class = self.buf.glyphs[i].class.to_int()
+    if class == 1 || class == 2 {
+      return None
+    }
+    if !self.ignored(i) {
+      return Some(i)
+    }
+    i -= 1
+  }
+  None
+}
+
+///|
 fn ApplyContext::move_first(self : ApplyContext) -> Bool {
   while self.s.cur < self.s.end {
     if !self.buf.glyphs[self.s.cur].skip {
@@ -1478,7 +1496,7 @@ fn ApplyContext::apply_subtable(
           Some(v) => v
         }
       } else {
-        match self.previous(cur) {
+        match self.previous_mark(cur) {
           None => return None
           Some(v) => v
         }
@@ -1525,8 +1543,10 @@ fn ApplyContext::apply_subtable(
         if ix >= count {
           return Some(false)
         }
+        // Moonbow 补丁：偏移为 0 表示这个字形没有这一类锚点。不判断的话会把 0 处的数据当成
+        // 锚点，孟加拉文 `ধর্ম` 的 reph 会离开字母
         let abase = match b.read_u16(basebase + 2 + ix * 2) {
-          None => return None
+          None | Some(0) => return None
           Some(v) => basebase + v.reinterpret_as_int()
         }
         match self.anchor(abase) {
@@ -2202,7 +2222,9 @@ fn ApplyContext::apply_nested(
     None => return None
     Some(v) => v
   }
-  self.storage.stack.set(self.top.to_int(), self.s)
+  // Moonbow 补丁：存一份副本。直接存 `self.s` 是同一个对象，嵌套查找会把外层的结束位置
+  // 改掉，同一段文字里只有第一处上下文替换生效
+  self.storage.stack.set(self.top.to_int(), { ..self.s, })
   self.top = (self.top.to_int() + 1).to_byte()
   let v = self.apply_uncached(lookup, cur, end + 1, first)
   self.top = (self.top.to_int() - 1).to_byte()

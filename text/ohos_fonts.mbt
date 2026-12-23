@@ -167,6 +167,7 @@ fn OhosFonts::match_family(
 ///|
 /// HarmonyOS Sans 的西文和简体中文分开提供。彩色表情与旗帜也可能分属不同文件。
 /// 先按族名、语言和文字系统缩小范围，最后再从其他字体逐个检查实际码点。
+/// 天城文先查专门的字体：系统的 Noto Sans 也有全部天城文字符，但默认语言下没有合字规则。
 fn OhosFonts::lookup(self : OhosFonts, query : FontQuery) -> OhosFace? {
   let names = match query.family {
     "monospace" => ["Noto Sans Mono", "Droid Sans Mono"]
@@ -180,6 +181,8 @@ fn OhosFonts::lookup(self : OhosFonts, query : FontQuery) -> OhosFace? {
           ["HarmonyOS Sans TC", "Noto Sans CJK HK", "Noto Sans HK"]
         "ja" => ["Noto Sans CJK JP", "Noto Sans JP"]
         "ko" => ["Noto Sans CJK KR", "Noto Sans KR"]
+        _ if is_devanagari(query.code) =>
+          ["Noto Sans Devanagari", "HarmonyOS Sans", "Noto Sans", "Roboto"]
         _ => ["HarmonyOS Sans", "Noto Sans", "Roboto"]
       }
     name => [name]

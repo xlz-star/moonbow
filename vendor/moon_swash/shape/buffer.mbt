@@ -334,9 +334,13 @@ fn is_missing_selector(ch : ClusterChar) -> Bool {
 }
 
 ///|
-pub fn Buffer::push(self : Buffer, cluster : CharCluster) -> IndexRange {
+/// `chars` 是要放进缓冲区的字符，默认是簇映射好的字符。
+pub fn Buffer::push(
+  self : Buffer,
+  cluster : CharCluster,
+  chars~ : ArrayView[ClusterChar] = cluster.mapped_chars(),
+) -> IndexRange {
   let start = self.glyphs.length()
-  let chars = cluster.mapped_chars()
   if cluster.info().is_broken() {
     match self.dotted_circle {
       None => ()
@@ -884,177 +888,92 @@ pub fn reorder_complex(
   glyphs : Array[GlyphData],
   buf : Array[GlyphData],
   order : Array[Int32],
+  script : @swash.Script,
 ) -> Unit {
-  let mut first_base : Int32? = None
-  let mut last_base : Int32? = None
-  let mut last_halant : Int32? = None
-  let mut reph : Int32? = None
-  let mut pref : Int32? = None
-  let mut vpre : IndexRange? = None
-  let mut vmpre : IndexRange? = None
-  let ignored : Array[Bool] = Array::makei(64, _ => false)
-  let len = glyphs.length()
-  while buf.length() < len {
-    buf.push(GlyphData::default())
-  }
-  while order.length() < len {
-    order.push(0)
-  }
-  for i in 0..<len {
-    let g = glyphs[i]
+  // Moonbow 补丁：重写。上游在音节里只有一个基字时不把 reph 写进次序表，用的是上一次残留的
+  // 次序，`धर्म` 会丢掉 reph、把后面的字形画两遍；多个前置元音的范围也算错。
+  let mut first_base = -1
+  let mut last_base = -1
+  let mut last_halant = -1
+  let mut reph = -1
+  let mut pref = -1
+  for i, g in glyphs {
     if g.is_component() {
       continue
     }
     match g.char_class {
       Base => {
-        match first_base {
-          None => {
-            first_base = Some(i)
-            ignored[i] = true
-          }
-          Some(_) => ()
+        if first_base < 0 {
+          first_base = i
         }
-        match last_halant {
-          None => last_base = Some(i)
-          Some(_) => ()
+        if last_halant < 0 {
+          last_base = i
         }
       }
-      Halant => last_halant = Some(i)
-      Reph =>
-        match reph {
-          None => {
-            reph = Some(i)
-            ignored[i] = true
-          }
-          Some(_) => ()
-        }
-      Pref =>
-        match pref {
-          None => {
-            pref = Some(i)
-            ignored[i] = true
-          }
-          Some(_) => ()
-        }
-      VPre => {
-        vpre = match vpre {
-          Some(r) => Some(IndexRange(r.start(), i - r.start() + 1))
-          None => Some(IndexRange(i, i + 1))
-        }
-        ignored[i] = true
-      }
-      VMPre => {
-        vmpre = match vmpre {
-          Some(r) => Some(IndexRange(r.start(), i - r.start() + 1))
-          None => Some(IndexRange(i, i + 1))
-        }
-        ignored[i] = true
-      }
+      Halant => last_halant = i
+      Reph => if reph < 0 { reph = i }
+      Pref => if pref < 0 { pref = i }
       _ => ()
     }
   }
-  let mut j = 0
-  match last_halant {
-    None => {
-      match vmpre {
-        None => ()
-        Some(r) =>
-          for i in r.start()..<r.end() {
-            order[j] = i
-            j = j + 1
-          }
-      }
-      match vpre {
-        None => ()
-        Some(r) =>
-          for i in r.start()..<r.end() {
-            order[j] = i
-            j = j + 1
-          }
-      }
-      match pref {
-        None => ()
-        Some(i) => {
-          order[j] = i
-          j = j + 1
-        }
+  order.clear()
+  // 画在基字前面的元音和辅音：没有显式 virama 时放最前，有的话放在最后一个 virama 后面
+  let push_pre = () => {
+    for i, g in glyphs {
+      if g.char_class is VMPre && !g.is_component() {
+        order.push(i)
       }
     }
-    Some(_) => ()
-  }
-  match first_base {
-    None => ()
-    Some(i) => {
-      order[j] = i
-      j = j + 1
+    for i, g in glyphs {
+      if g.char_class is VPre && !g.is_component() {
+        order.push(i)
+      }
+    }
+    if pref >= 0 {
+      order.push(pref)
     }
   }
-  match last_base {
-    None =>
-      match reph {
-        None => ()
-        Some(i) => {
-          order[j] = i
-          j = j + 1
-        }
-      }
-    Some(_) => ()
+  if last_halant < 0 {
+    push_pre()
   }
-  for i in 0..<len {
-    if ignored[i] {
+  if first_base >= 0 {
+    order.push(first_base)
+  }
+  // reph 的位置与 HarfBuzz 相同：这几种文字放在音节末尾、鼻化符之前，其他文字放在最后一个
+  // 基字后面
+  let reph_last = script is (Devanagari | Gujarati | Kannada | Telugu | Tamil)
+  let mut reph_pending = reph >= 0
+  if reph_pending && !reph_last && last_base == first_base {
+    order.push(reph)
+    reph_pending = false
+  }
+  for i, g in glyphs {
+    if i == first_base ||
+      i == reph ||
+      i == pref ||
+      (g.char_class is (VPre | VMPre) && !g.is_component()) {
       continue
     }
-    order[j] = i
-    j = j + 1
-    match last_base {
-      None => ()
-      Some(lb) =>
-        if lb == i {
-          match reph {
-            None => ()
-            Some(r) => {
-              order[j] = r
-              j = j + 1
-            }
-          }
-        }
+    if reph_pending && reph_last && g.char_class is Anusvara {
+      order.push(reph)
+      reph_pending = false
     }
-    match last_halant {
-      None => ()
-      Some(lh) =>
-        if lh == i {
-          match vmpre {
-            None => ()
-            Some(r) =>
-              for k in r.start()..<r.end() {
-                order[j] = k
-                j = j + 1
-              }
-          }
-          match vpre {
-            None => ()
-            Some(r) =>
-              for k in r.start()..<r.end() {
-                order[j] = k
-                j = j + 1
-              }
-          }
-          match pref {
-            None => ()
-            Some(p) => {
-              order[j] = p
-              j = j + 1
-            }
-          }
-        }
+    order.push(i)
+    if reph_pending && !reph_last && i == last_base {
+      order.push(reph)
+      reph_pending = false
+    }
+    if i == last_halant {
+      push_pre()
     }
   }
-  for i in 0..<len {
-    buf[i] = glyphs[i]
+  if reph_pending {
+    order.push(reph)
   }
-  for i in 0..<len {
-    let k = order[i]
-    glyphs[i] = buf[k]
+  buf.clear()
+  buf.append(glyphs[:])
+  for i, from in order {
+    glyphs[i] = buf[from]
   }
 }
 

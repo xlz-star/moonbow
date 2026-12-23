@@ -34,9 +34,10 @@ pub struct FontEntry {
   /// Moonbow 补丁：塑形每一段都要用的字体信息，加载时算一次。
   priv shape_metrics : FontShapeMetrics
   priv charmap : @moon_swash.Charmap
-  /// `wght`、`opsz` 轴的 (最小值, 最大值)；字体没有这个轴时为 `None`
+  /// `wght`、`opsz`、`ital` 轴的 (最小值, 最大值)；字体没有这个轴时为 `None`
   priv wght_axis : (Double, Double)?
   priv opsz_axis : (Double, Double)?
+  priv ital_axis : (Double, Double)?
   /// 码点 0..=255 对应的字形（-1 表示还没查过），按需填写
   priv latin_glyphs : FixedArray[Int32]
   /// 回退匹配时才解码本地化的字体族名。
@@ -168,6 +169,8 @@ pub struct FontSystem {
   mut locale : String
   /// Moonbow 补丁：系统匹配器为 `locale` 给出的中日韩字体族，空串表示没有
   priv mut han_family : String
+  /// Moonbow 补丁：系统给单个字符挑的字体，见 `FontSystem::set_char_font`
+  priv char_fonts : @hashmap.HashMap[Int32, (Int32, Int32)]
   fonts : Array[FontEntry]
   priv mut fallback_profile_opt : FallbackProfile?
   /// Moonbow 补丁：已加载字体都画不出的字素簇由宿主提供字形，见 `external_glyphs.mbt`
@@ -236,6 +239,7 @@ pub fn FontSystem::new_with_locale(locale : String) -> FontSystem {
   {
     locale,
     han_family: "",
+    char_fonts: Default::default(),
     fonts: [],
     fallback_profile_opt: None,
     external_glyphs: None,
@@ -264,9 +268,39 @@ pub fn FontSystem::set_locale(
   if self.locale == locale && self.han_family == han_family {
     return
   }
+  // 换语言后系统给的字体会不同，由宿主重新指定
+  if self.locale != locale {
+    self.char_fonts.clear()
+  }
   self.locale = locale
   self.han_family = han_family
   self.shape_run_cache.clear()
+}
+
+///|
+/// Moonbow 补丁：系统给字符 `code` 挑的字体（常规体和粗体在 `fonts` 里的编号，没有粗体时
+/// 两个相同）。当前字体和按文种挑的字体都没有这个字符时先用它，再轮到通用的回退列表：后者
+/// 用哪个字体取决于已经加载了什么。要在第一次塑形这个字符之前指定。
+pub fn FontSystem::set_char_font(
+  self : FontSystem,
+  code : Int32,
+  regular : Int32,
+  bold : Int32,
+) -> Unit {
+  self.char_fonts.set(code, (regular, bold))
+}
+
+///|
+fn FontSystem::char_font(
+  self : FontSystem,
+  code : Int32,
+  weight : Weight,
+) -> Int32? {
+  match self.char_fonts.get(code) {
+    Some((regular, bold)) =>
+      Some(if weight.value >= 600 { bold } else { regular })
+    None => None
+  }
 }
 
 ///|
@@ -404,6 +438,7 @@ pub fn FontSystem::load_font_data(
           charmap: charmap_proxy.materialize(f),
           wght_axis: font_axis_range(f, SHAPE_WEIGHT_AXIS_TAG),
           opsz_axis: font_axis_range(f, OPTICAL_SIZE_AXIS_TAG),
+          ital_axis: font_axis_range(f, ITALIC_AXIS_TAG),
           latin_glyphs: FixedArray::make(256, -1),
           family_aliases: None,
         })
@@ -867,6 +902,8 @@ priv struct FontFallbackIterState {
   mut default_i : Int32
   mut script_i : Int32
   mut script_family_i : Int32
+  /// Moonbow 补丁：当前字体和按文种挑的字体都给完了，接下来是通用的回退列表
+  mut scripts_done : Bool
   mut common_i : Int32
   mut other_i : Int32
   mut emoji_i : Int32
@@ -897,6 +934,7 @@ fn FontFallbackIterState::new(
     default_i: 0,
     script_i: 0,
     script_family_i: 0,
+    scripts_done: false,
     common_i: 0,
     other_i: 0,
     emoji_i: 0,
@@ -974,6 +1012,7 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
     return Some(id)
   }
 
+  state.scripts_done = true
   while state.common_i < state.common_families.length() {
     let family_name = state.common_families[state.common_i]
     state.common_i = state.common_i + 1

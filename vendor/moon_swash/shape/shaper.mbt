@@ -453,6 +453,76 @@ pub fn ShaperBuilder::build(self : ShaperBuilder) -> Shaper {
 }
 
 ///|
+/// Moonbow 补丁：泰文、老挝文的 SARA AM（`ำ`、`ຳ`）拆成上面的小圈和后面的长元音，小圈排到声调
+/// 前面（与 HarfBuzz 相同）。`น้ำ` 不这样做的话，声调会画在小圈下面。没有 SARA AM、字体缺
+/// 拆开后的字形时为 `None`。
+fn Shaper::split_sara_am(
+  self : Shaper,
+  cluster : CharCluster,
+) -> Array[ClusterChar]? {
+  let (am, ring, vowel) = match self.script {
+    Thai => ('\u{0E33}', '\u{0E4D}', '\u{0E32}')
+    Lao => ('\u{0EB3}', '\u{0ECD}', '\u{0EB2}')
+    _ => return None
+  }
+  let chars = cluster.mapped_chars()
+  guard !(self.engine.sub_mode is Morx) && chars.iter().any(c => c.ch() == am) else {
+    return None
+  }
+  let ring_glyph = self.charmap.map(ring.to_uint())
+  let vowel_glyph = self.charmap.map(vowel.to_uint())
+  guard ring_glyph != 0 && vowel_glyph != 0 else { return None }
+  let out : Array[ClusterChar] = Array(capacity=chars.length() + 1)
+  for c in chars {
+    if c.ch() != am {
+      out.push(c)
+      continue
+    }
+    let mut at = out.length()
+    while at > 0 && is_thai_above_mark(out[at - 1].ch()) {
+      at -= 1
+    }
+    // 排到声调前面时用声调的原文位置，字形的原文位置才保持递增
+    let source = if at < out.length() { out[at] } else { c }
+    out.insert(
+      at,
+      ClusterChar(
+        ring,
+        source.offset(),
+        Mark,
+        T,
+        false,
+        true,
+        ring_glyph,
+        source.data(),
+      ),
+    )
+    out.push(
+      ClusterChar(
+        vowel,
+        c.offset(),
+        Base,
+        U,
+        false,
+        true,
+        vowel_glyph,
+        c.data(),
+      ),
+    )
+  }
+  Some(out)
+}
+
+///|
+/// 泰文和老挝文画在基字上方的元音和声调。两种文字的码位相差 0x80。
+fn is_thai_above_mark(ch : Char) -> Bool {
+  match ch.to_int() & 0xFF7F {
+    0x0E31 | 0x0E34..<=0x0E37 | 0x0E3B | 0x0E47..<=0x0E4E => true
+    _ => false
+  }
+}
+
+///|
 /// Maps character clusters to (eventually) positioned glyph clusters.
 ///
 /// In ro7.1 this shaper only collects clusters into the underlying `Buffer`.
@@ -481,7 +551,11 @@ pub struct Shaper {
 pub fn Shaper::add_cluster(self : Shaper, cluster : CharCluster) -> Unit {
   let buf = self.cx.val.state.buffer
   match self.engine.mode {
-    Simple => buf.push(cluster) |> ignore
+    Simple =>
+      match self.split_sara_am(cluster) {
+        Some(chars) => buf.push(cluster, chars=chars[:]) |> ignore
+        None => buf.push(cluster) |> ignore
+      }
     Myanmar => {
       let e = self.engine
       let sref = match self.store {
@@ -585,7 +659,12 @@ pub fn Shaper::add_cluster(self : Shaper, cluster : CharCluster) -> Unit {
       for i in start..<end {
         slice.push(buf.glyphs[i])
       }
-      reorder_complex(slice, self.cx.val.state.glyphs, self.cx.val.state.order)
+      reorder_complex(
+        slice,
+        self.cx.val.state.glyphs,
+        self.cx.val.state.order,
+        self.script,
+      )
       for i in 0..<slice.length() {
         buf.glyphs.set(start + i, slice[i])
       }

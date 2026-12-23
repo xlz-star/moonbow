@@ -247,7 +247,7 @@ let text_script_by_tag : ReadOnlyArray[(Tag, Script)] = [
   (0x6B6E6432, Kannada),
   (0x6B746869, Kaithi),
   (0x6C616E61, TaiTham),
-  (0x6C616F6F, Lao),
+  (0x6C616F20, Lao),
   (0x6C61746E, Latin),
   (0x6C657063, Lepcha),
   (0x6C696D62, Limbu),
@@ -327,13 +327,13 @@ let text_script_by_tag : ReadOnlyArray[(Tag, Script)] = [
   (0x74696274, Tibetan),
   (0x74697268, Tirhuta),
   (0x75676172, Ugaritic),
-  (0x76616969, Vai),
+  (0x76616920, Vai),
   (0x77617261, WarangCiti),
   (0x7763686F, Wancho),
   (0x7870656F, OldPersian),
   (0x78737578, Cuneiform),
   (0x79657A69, Yezidi),
-  (0x79696969, Yi),
+  (0x79692020, Yi),
   (0x7A616E62, ZanabazarSquare),
   (0x7A696E68, Inherited),
   (0x7A797979, Common),
@@ -434,7 +434,8 @@ pub fn Script::to_opentype(self : Script) -> Tag {
     Kannada => 0x6B6E6432
     Kaithi => 0x6B746869
     TaiTham => 0x6C616E61
-    Lao => 0x6C616F6F
+    // Moonbow 补丁：OpenType 里这几种文字的标签末尾是空格
+    Lao => 0x6C616F20
     Latin => 0x6C61746E
     Lepcha => 0x6C657063
     Limbu => 0x6C696D62
@@ -463,7 +464,7 @@ pub fn Script::to_opentype(self : Script) -> Tag {
     OldNorthArabian => 0x6E617262
     Nabataean => 0x6E626174
     Newa => 0x6E657761
-    Nko => 0x6E6B6F6F
+    Nko => 0x6E6B6F20
     Nushu => 0x6E736875
     Ogham => 0x6F67616D
     OlChiki => 0x6F6C636B
@@ -514,13 +515,13 @@ pub fn Script::to_opentype(self : Script) -> Tag {
     Tibetan => 0x74696274
     Tirhuta => 0x74697268
     Ugaritic => 0x75676172
-    Vai => 0x76616969
+    Vai => 0x76616920
     WarangCiti => 0x77617261
     Wancho => 0x7763686F
     OldPersian => 0x7870656F
     Cuneiform => 0x78737578
     Yezidi => 0x79657A69
-    Yi => 0x79696969
+    Yi => 0x79692020
     ZanabazarSquare => 0x7A616E62
     Inherited => 0x7A696E68
     Common => 0x7A797979

@@ -21,10 +21,19 @@ pub struct ShapeRunKey {
   text : String
   default_attrs : Attrs
   attrs_spans : Array[(Int32, Int32, Attrs)]
+  /// Moonbow 补丁：片段的双向级别和整行的方向。缓存的字形带着级别，次序也按两者排好：英文
+  /// 单词在希伯来文段落里是倒着存的，不区分的话单独显示时就成了倒序。
+  level : Int32
+  line_rtl : Bool
 }
 
 ///|
-pub fn ShapeRunKey::new(text : String, attrs_list : AttrsList) -> ShapeRunKey {
+pub fn ShapeRunKey::new(
+  text : String,
+  attrs_list : AttrsList,
+  level~ : Int32 = 0,
+  line_rtl~ : Bool = false,
+) -> ShapeRunKey {
   let default_attrs = attrs_list.defaults()
   let spans : Array[(Int32, Int32, Attrs)] = []
   for s in attrs_list.spans_iter() {
@@ -32,12 +41,14 @@ pub fn ShapeRunKey::new(text : String, attrs_list : AttrsList) -> ShapeRunKey {
       spans.push((s.start, s.end, s.attrs))
     }
   }
-  { text, default_attrs, attrs_spans: spans, }
+  { text, default_attrs, attrs_spans: spans, level, line_rtl, }
 }
 
 ///|
 pub impl Eq for ShapeRunKey with fn equal(self, other) {
-  if self.text != other.text ||
+  if self.level != other.level ||
+    self.line_rtl != other.line_rtl ||
+    self.text != other.text ||
     self.default_attrs != other.default_attrs ||
     self.attrs_spans.length() != other.attrs_spans.length() {
     return false
@@ -56,6 +67,8 @@ pub impl Eq for ShapeRunKey with fn equal(self, other) {
 pub impl Hash for ShapeRunKey with fn hash_combine(self, hasher) {
   hasher.combine_string(self.text)
   self.default_attrs.hash_combine(hasher)
+  hasher.combine_int(self.level)
+  hasher.combine_bool(self.line_rtl)
   hasher.combine_int(self.attrs_spans.length())
   for s in self.attrs_spans {
     hasher.combine_int(s.0)

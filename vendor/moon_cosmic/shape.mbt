@@ -218,6 +218,73 @@ fn shape_levels_require_new_run(prev_level : Int32, new_level : Int32) -> Bool {
 }
 
 ///|
+/// Moonbow 补丁：可以和其他文字一起塑形的文字。它们不重排、不合字，也不靠本文种的规则摆放
+/// 标记，跟着片段里第一种文字的规则走，结果不变。
+fn shape_script_can_share_run(script : @moon_swash.Script) -> Bool {
+  match script {
+    Latin
+    | Greek
+    | Cyrillic
+    | Han
+    | Hiragana
+    | Katakana
+    | Bopomofo
+    | Hangul
+    | Common
+    | Inherited
+    | Unknown => true
+    _ => false
+  }
+}
+
+///|
+/// Moonbow 补丁：文种变了要不要切开。塑形规则按整个片段的文种取，天城文、泰米尔文跟在拉丁
+/// 字母后面而不切开的话，不会重排也不会合字。通用字符（空格、数字、标点）和组合标记
+/// 跟着前面的文字走。
+fn shape_scripts_require_new_run(
+  current : @moon_swash.Script,
+  next : @moon_swash.Script,
+) -> Bool {
+  !(next is (Common | Inherited | Unknown)) &&
+  !(shape_script_can_share_run(current) && shape_script_can_share_run(next)) &&
+  !script_eq(current, next)
+}
+
+///|
+/// Moonbow 补丁：一次塑形的片段：方向、样式相同，文种可以共用一套规则。
+priv struct ShapeRun {
+  script : @moon_swash.Script
+  /// 片段里出现过的文种，按它们挑回退字体
+  scripts : Array[@moon_swash.Script]
+  level : Int32
+  rtl : Bool
+  tokens : Array[@moon_swash.Token]
+}
+
+///|
+/// Moonbow 补丁：和行方向相反的片段，`reorder_run_glyphs_for_bidi` 会把里面的词倒过来。同一
+/// 级别的内容因为样式或文种切成几段时，段的次序也要倒过来，结果才和不切开时一样。
+fn reorder_same_level_runs(runs : Array[ShapeRun], line_rtl : Bool) -> Unit {
+  let mut start = 0
+  while start < runs.length() {
+    let mut end = start + 1
+    while end < runs.length() && runs[end].level == runs[start].level {
+      end += 1
+    }
+    if runs[start].rtl != line_rtl {
+      let mut i = start
+      let mut j = end - 1
+      while i < j {
+        runs.swap(i, j)
+        i += 1
+        j -= 1
+      }
+    }
+    start = end
+  }
+}
+
+///|
 fn attrs_for_position(
   attrs_list : AttrsList,
   pos : Int32,
@@ -344,6 +411,7 @@ fn glyph_is_blank(text : String, glyph : ShapeGlyph) -> Bool {
 fn normalize_rtl_mark_clusters(
   glyphs : Array[ShapeGlyph],
   run_rtl : Bool,
+  line_rtl : Bool,
 ) -> Unit {
   if !run_rtl || glyphs.length() < 2 {
     return
@@ -376,9 +444,12 @@ fn normalize_rtl_mark_clusters(
       if base_adv != 0.0F && marks.length() > 0 {
         // swash mark offsets in RTL clusters are relative to cluster end;
         // normalize to cluster start semantics used by reference shaping.
-        for m in 0..<marks.length() {
-          let g = marks[m]
-          marks.set(m, { ..g, x_offset: g.x_offset + base_adv, })
+        // Moonbow 补丁：从左到右的行里基字先放，标记的起点已经在簇末尾，不用再加
+        if line_rtl {
+          for m in 0..<marks.length() {
+            let g = marks[m]
+            marks.set(m, { ..g, x_offset: g.x_offset + base_adv, })
+          }
         }
         // Keep deterministic mark order for same-range cluster: larger x_offset first.
         let mut a = 0
@@ -465,7 +536,7 @@ fn reorder_run_glyphs_for_bidi(
       out.push(glyph)
     }
   }
-  normalize_rtl_mark_clusters(out, run_rtl)
+  normalize_rtl_mark_clusters(out, run_rtl, line_rtl)
   out
 }
 
@@ -593,6 +664,46 @@ fn merge_fallback_glyphs(
 }
 
 ///|
+/// Moonbow 补丁：缺字里系统指定了字体的字符（见 `FontSystem::set_char_font`）用指定的字体。
+/// 一个字体只补指定给它的字符，别的缺字留给各自的字体。
+fn apply_char_fonts(
+  font_system : FontSystem,
+  text : String,
+  weight : Weight,
+  run_glyphs : Array[ShapeGlyph],
+  missing : Array[Int32],
+  shape_with : (Int32) -> (Array[ShapeGlyph], Array[Int32]),
+) -> Array[ShapeGlyph] {
+  let targets : Array[(Int32, Int32)] = []
+  for start in missing {
+    if text.get_char(start) is Some(ch) &&
+      font_system.char_font(ch.to_int(), weight) is Some(id) {
+      targets.push((start, id))
+    }
+  }
+  let mut merged = run_glyphs
+  let tried : Array[Int32] = []
+  for target in targets {
+    let id = target.1
+    if tried.contains(id) {
+      continue
+    }
+    tried.push(id)
+    let (glyphs, glyphs_missing) = shape_with(id)
+    for i, g in glyphs {
+      if g.glyph_id != 0 && !targets.contains((g.start, id)) {
+        glyphs[i] = { ..g, glyph_id: 0, }
+        if !missing_contains(glyphs_missing, g.start) {
+          glyphs_missing.push(g.start)
+        }
+      }
+    }
+    merged = merge_fallback_glyphs(merged, missing, glyphs, glyphs_missing)
+  }
+  merged
+}
+
+///|
 fn shape_clamp_double(v : Double, lo : Double, hi : Double) -> Double {
   if v < lo {
     lo
@@ -604,8 +715,8 @@ fn shape_clamp_double(v : Double, lo : Double, hi : Double) -> Double {
 }
 
 ///|
-/// 塑形用的变体坐标：字重，以及（Moonbow 补丁）设置了光学字号时的 `opsz`。
-/// 字体的轴范围加载时已经查好，见 `FontEntry`。
+/// 塑形用的变体坐标：字重，以及（Moonbow 补丁）设置了光学字号时的 `opsz`、斜体文字的
+/// `ital`。字体的轴范围加载时已经查好，见 `FontEntry`。
 fn shape_variation_settings_for_font(
   entry : FontEntry,
   attrs : Attrs,
@@ -621,11 +732,24 @@ fn shape_variation_settings_for_font(
       Setting(OPTICAL_SIZE_AXIS_TAG, shape_clamp_double(optical_size, lo, hi)),
     )
   }
+  if uses_italic_axis(entry, attrs) && entry.ital_axis is Some((lo, hi)) {
+    settings.push(Setting(ITALIC_AXIS_TAG, shape_clamp_double(1.0, lo, hi)))
+  }
   settings
 }
 
 ///|
 const OPTICAL_SIZE_AXIS_TAG : UInt32 = 0x6F70737AU // "opsz"
+
+///|
+const ITALIC_AXIS_TAG : UInt32 = 0x6974616CU // "ital"
+
+///|
+/// Moonbow 补丁：斜体文字，而且字体把斜体放在 `ital` 轴上。Android 的 Roboto 正体和斜体是
+/// 同一份文件，不设这个轴就画成正体。
+fn uses_italic_axis(entry : FontEntry, attrs : Attrs) -> Bool {
+  entry.ital_axis is Some(_) && attrs.style_value() is Italic
+}
 
 ///|
 fn attrs_letter_spacing(attrs : Attrs) -> Float {
@@ -675,6 +799,11 @@ fn shape_run_with_font(
   let font = entry.font
   let feature_settings = attrs_feature_settings(run_attrs)
   let variation_settings = shape_variation_settings_for_font(entry, run_attrs)
+  let italic_flag = if uses_italic_axis(entry, run_attrs) {
+    CACHE_KEY_FLAG_ITALIC_AXIS
+  } else {
+    0U
+  }
   let shaper = font_system.shape_context
     .builder(font)
     .script(script)
@@ -797,12 +926,25 @@ fn shape_run_with_font(
           missing.push(start)
         }
         let letter_spacing = attrs_letter_spacing(attrs)
+        let advance = Float::from_double(g.advance())
+        let x_offset = Float::from_double(g.x())
+        // Moonbow 补丁：附在基字上的标记不加字距，并抵消基字那份字距把它推开的距离。标记的
+        // 宽度保持 0，`normalize_rtl_mark_clusters` 才认得出它
+        let attached = i > 0 && advance == 0.0F
         out.push({
           start,
           end,
-          x_advance: Float::from_double(g.advance()) + letter_spacing,
+          x_advance: if attached {
+            0.0F
+          } else {
+            advance + letter_spacing
+          },
           y_advance: 0.0F,
-          x_offset: Float::from_double(g.x()),
+          x_offset: if attached {
+            x_offset - letter_spacing
+          } else {
+            x_offset
+          },
           y_offset: Float::from_double(g.y()),
           ascent: font_ascent,
           descent: font_descent,
@@ -811,7 +953,7 @@ fn shape_run_with_font(
           glyph_id: g.id().to_int(),
           color_opt: attrs.color_opt_value(),
           metadata: attrs.metadata(),
-          cache_key_flags: attrs.cache_key_flags_value(),
+          cache_key_flags: attrs.cache_key_flags_value() | italic_flag,
           optical_size: attrs.optical_size_value(),
           text_decoration: attrs.text_decoration_value(),
           underline_metrics,
@@ -940,14 +1082,7 @@ pub fn ShapeLine::build_with_font_system(
     let bidi_info = BidiInfo::new(text)
     (bidi_info.rtl(), bidi_info.adjusted_levels())
   }
-  let runs : Array[
-    (
-      @moon_swash.Script,
-      Array[@moon_swash.Script],
-      Bool,
-      Array[@moon_swash.Token],
-    ),
-  ] = []
+  let runs : Array[ShapeRun] = []
   let mut off = 0U
   let mut cur_primary_script = @moon_swash.Script::Latin
   let mut cur_primary_pending = true
@@ -987,24 +1122,31 @@ pub fn ShapeLine::build_with_font_system(
     }
     let run_rtl = level_i % 2 != 0
     let tok = @moon_swash.Token::Token(ch, off, len_u, info, off)
+    let new_run = cur_tokens.length() == 0 ||
+      shape_levels_require_new_run(cur_level, level_i) ||
+      (has_spans && attrs_i != cur_attrs) ||
+      (
+        !cur_primary_pending &&
+        shape_scripts_require_new_run(cur_primary_script, script0)
+      )
     // 只在片段开头解析主脚本的初始状态。
-    if cur_tokens.length() == 0 {
+    if new_run {
+      if cur_tokens.length() != 0 {
+        runs.push({
+          script: cur_primary_script,
+          scripts: cur_scripts,
+          level: cur_level,
+          rtl: cur_rtl,
+          tokens: cur_tokens,
+        })
+        cur_tokens = []
+        cur_scripts = []
+      }
       let primary = shape_primary_script_seed(script0)
       cur_primary_script = primary.0
       cur_primary_pending = primary.1
       cur_level = level_i
       cur_rtl = run_rtl
-      cur_attrs = attrs_i
-    } else if shape_levels_require_new_run(cur_level, level_i) ||
-      (has_spans && attrs_i != cur_attrs) {
-      runs.push((cur_primary_script, cur_scripts, cur_rtl, cur_tokens))
-      cur_tokens = []
-      let primary = shape_primary_script_seed(script0)
-      cur_primary_script = primary.0
-      cur_primary_pending = primary.1
-      cur_level = level_i
-      cur_rtl = run_rtl
-      cur_scripts = []
       cur_attrs = attrs_i
     } else if cur_primary_pending &&
       !(script0 is Common || script0 is Inherited || script0 is Unknown) {
@@ -1017,13 +1159,21 @@ pub fn ShapeLine::build_with_font_system(
   }
   let glyphs : Array[ShapeGlyph] = Array(capacity=cur_tokens.length())
   if cur_tokens.length() != 0 {
-    runs.push((cur_primary_script, cur_scripts, cur_rtl, cur_tokens))
+    runs.push({
+      script: cur_primary_script,
+      scripts: cur_scripts,
+      level: cur_level,
+      rtl: cur_rtl,
+      tokens: cur_tokens,
+    })
+  }
+  if runs.length() > 1 {
+    reorder_same_level_runs(runs, rtl)
   }
   for run in runs {
-    let script = run.0
-    let run_scripts = run.1
-    let run_rtl = run.2
-    let run_tokens = run.3
+    let run_scripts = run.scripts
+    let run_rtl = run.rtl
+    let run_tokens = run.tokens
     let run_start = if run_tokens.length() == 0 {
       0
     } else {
@@ -1048,6 +1198,8 @@ pub fn ShapeLine::build_with_font_system(
       } else {
         attrs_list
       },
+      level=run.level,
+      line_rtl=rtl,
     )
     if font_system.shape_run_cache.get(cache_key) is Some(cache_glyphs) {
       // 字形不可变：片段从文本开头起时，缓存里的字形原样共用
@@ -1091,19 +1243,22 @@ pub fn ShapeLine::build_with_font_system(
       fallback = Some(iter)
       font_fallback_next(font_system, iter).unwrap_or(default_font_id)
     }
-    let (default_glyphs, default_missing) = shape_run_with_font(
-      font_system,
-      attrs_list,
-      run_attrs,
-      has_spans,
-      levels,
-      text.length(),
-      rtl,
-      run_rtl,
-      script,
-      run_tokens,
-      run_font_id,
-    )
+    let shape_with = font_id => {
+      shape_run_with_font(
+        font_system,
+        attrs_list,
+        run_attrs,
+        has_spans,
+        levels,
+        text.length(),
+        rtl,
+        run_rtl,
+        run.script,
+        run_tokens,
+        font_id,
+      )
+    }
+    let (default_glyphs, default_missing) = shape_with(run_font_id)
     let mut run_glyphs = default_glyphs
     let missing = default_missing
     if missing.length() > 0 {
@@ -1122,24 +1277,28 @@ pub fn ShapeLine::build_with_font_system(
           iter
         }
       }
+      let mut char_fonts_tried = font_system.char_fonts.is_empty()
       while true {
-        let alt_font_id = match font_fallback_next(font_system, fallback_iter) {
+        let next = font_fallback_next(font_system, fallback_iter)
+        if !char_fonts_tried && fallback_iter.scripts_done {
+          char_fonts_tried = true
+          run_glyphs = apply_char_fonts(
+            font_system,
+            text,
+            run_attrs.weight_value(),
+            run_glyphs,
+            missing,
+            shape_with,
+          )
+          if missing.length() == 0 {
+            break
+          }
+        }
+        let alt_font_id = match next {
           None => break
           Some(id) => if id == run_font_id { continue } else { id }
         }
-        let (fb_glyphs, fb_missing) = shape_run_with_font(
-          font_system,
-          attrs_list,
-          run_attrs,
-          has_spans,
-          levels,
-          text.length(),
-          rtl,
-          run_rtl,
-          script,
-          run_tokens,
-          alt_font_id,
-        )
+        let (fb_glyphs, fb_missing) = shape_with(alt_font_id)
         run_glyphs = merge_fallback_glyphs(
           run_glyphs, missing, fb_glyphs, fb_missing,
         )
@@ -1160,21 +1319,7 @@ pub fn ShapeLine::build_with_font_system(
         cache_key.text[:],
         run_start,
         run_glyphs,
-        font_id => {
-          shape_run_with_font(
-            font_system,
-            attrs_list,
-            run_attrs,
-            has_spans,
-            levels,
-            text.length(),
-            rtl,
-            run_rtl,
-            script,
-            run_tokens,
-            font_id,
-          ).0
-        },
+        font_id => shape_with(font_id).0,
       )
     }
     // Moonbow 补丁：回退链里都没有的字素簇问宿主

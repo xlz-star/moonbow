@@ -346,6 +346,7 @@ SDL3 的 `SDL_EVENT_PINCH_BEGIN/UPDATE/END`（≥ 3.4）接到 `TrackpadGestures
 | `build.js` 的 `\\?\` 路径前缀 | 删掉预构建缓存后重新构建 | 通过：`MOON_BUILD_DIR` 带前缀，脚本去掉后 fxc、cl 正常 |
 | 系统语言和布局方向 | 进程环境变量 `SDL_PREFERRED_LOCALES` 设 `en_US`、`ar_SA`（默认中文），没有改系统设置 | 通过：“确定 / 取消”变“OK / Cancel”，`ar_SA` 时标题栏按钮镜像到左边 |
 | 字体改动后的单元测试 | `moon test --target native text ui kit platform`、`vendor/moon_cosmic`、`vendor/moon_swash` | 通过（1793 / 1793、240 / 240、10 / 10） |
+| 文种切分、符号字体改动后的单元测试 | `moon test --target native`：`text`、`vendor/moon_cosmic`、`vendor/moon_swash` | 通过（84 / 84、240 / 240、10 / 10） |
 
 **离屏渲染**（SSH 会话里运行，不开窗口；`render_offscreen` 要设 `MBT_WGPU_NATIVE_ROOT`，见 README）
 
@@ -390,6 +391,7 @@ X11 的窗口开在 Xvfb + Openbox 里，配 xfce4-panel、dunst、at-spi2-core 
 | 字体和 emoji | 离屏画 `⚠ ☀ ↗ ✔ ❤ © ☕ ⚡`（默认、带 U+FE0F 或 U+FE0E）和 `😀 👍🏽 👨‍👩‍👧 1️⃣ 🇨🇳 ✅`，先排彩色 emoji、先排符号两种顺序 | 通过：默认按文字呈现的是单色，带 U+FE0F 和默认按 emoji 呈现的是彩色；两种顺序除标题行外逐像素相同；键帽、国旗、`⚠`、`⚠️` 与上一版逐像素相同。发行版的 Noto Color Emoji 是 CBDT；官方 `Noto-COLRv1.ttf` 此前单独测过，也画成彩色 |
 | 汉字字形 | 同一进程依次设 `zh-CN`、`ja`、`zh-CN`、`zh-TW`、`zh-HK`、`ko`、`zh-CN`，离屏画常规和粗体的汉字、全角标点、假名、谚文。默认配置之外用临时 fontconfig 配置模拟：中文首选文泉驿微米黑（族名英文在前、中文在前各一次），中日韩按地区分成单独文件（族名沿用或改成 `Noto Sans XX`） | 通过：默认配置下汉字和标点随语言换字形，`zh-HK` 用 HK 那套；各配置下切回原语言、韩文是否先出现过，常规和粗体都差 0 像素 |
 | 等宽字体 | `monospace` 样式的 `iiii`、`mmmm` 宽度相同 | 通过。发行版的 Noto Sans Mono 没有设置 `post.isFixedPitch`，按 fontconfig 给的族名选它 |
+| 符号字体和复杂文字 | `text`、`vendor/moon_cosmic`、`vendor/moon_swash` 的单元测试，`text` 在默认和“中文首选文泉驿”两套字体配置下各跑一遍，并和改动前的代码对照；另量首次显示符号的耗时 | 通过（84 / 84、240 / 240、10 / 10）。`⚠ ☀ ↗ ✔ ❤` 常规体用 DejaVu Sans，粗体用 DejaVu Sans Bold，与之前显示过什么无关；改动前粗体会落到 Noto Sans CJK 或文泉驿。首个符号的加载从约 1.8 ms 变为约 2.2 ms，只有一次 |
 | `mb create` | `sh cli/install.sh` 后 `mb create hello`；先按生成的依赖（注册表的 0.9.0）`mb build linux`，再用 `moon.work` 指向本仓库 `mb run`，在 Openbox 里点 `+` | 通过：两种构建都出窗口，计数加一 |
 | Wayland：窗口和输入 | `SDL_VIDEO_DRIVER=wayland` 启动 `desktop_host`、`kit_window`，在嵌套的 Weston 里点击、按快捷键、拖系统标题栏 | 通过：画面正常；点击、`Ctrl+1` 生效；libdecor 的系统标题栏可拖动；原生视图按预期报“不支持”。文字输入见“限制” |
 | Wayland：自绘标题栏 | `--custom-titlebar`，拖标题栏、点最大化、还原、关闭 | 最大化、还原、关闭通过；拖动没有反应（已知限制） |
@@ -423,8 +425,6 @@ macOS 上 `moon test --target native text ui platform kit`：1782 / 1782；`vend
   [iOS 宿主](host-ios.md#验收) 和 [鸿蒙宿主](host-ohos.md#验收)；Windows 见上面“离屏渲染”。
 - Linux：只有文泉驿微米黑带谚文（没装韩文字体）时，谚文会叠在一起：0.2.0 版的谚文前进宽度只有 1/8 em，ImageMagick 画它
   也一样。
-- Linux：粗体的 `⚠ ☀ ↗` 不一定和常规体用同一族字体（回退用的符号字体只预先装了常规体）：默认配置下用 Noto Sans CJK 日文那一面；
-  文泉驿微米黑作中文首选时，显示汉字前后还会换字体。常规体不受影响。
 - X11：没有捏合；窗口管理器没有 `_NET_WM_MOVERESIZE` 时标题栏拖动不可用；没有合成器时无边框窗口没有阴影。
 - X11 的输入法只走 XIM（SDL 3.4 的 X11 后端不用 IBus、fcitx 的 D-Bus 接口）：当前区域设置没在系统里生成（`locale -a` 里
   没有）时，提交的汉字收不到。

@@ -459,15 +459,55 @@ fn fonts_of(
 }
 
 ///|
-test "同一段文字符号用哪个系统字体，与之前排过什么无关" {
+test "同一段文字符号用哪个系统字体，与之前排过什么无关，粗体也一样" {
   let symbols = "⚠ ☀ ↗ ✔ ❤ ©"
-  let fresh = TextSystem::new()
-  fresh.load_system_fonts() |> ignore
-  let used = TextSystem::new()
-  used.load_system_fonts() |> ignore
-  // 键帽、彩色字符会触发各自的回退字体加载
-  used.layout("😀 1️⃣ ✅ 🇨🇳", TextStyle::new()) |> ignore
-  assert_eq(fonts_of(used, symbols), fonts_of(fresh, symbols))
+  let fresh = () => {
+    let text = TextSystem::new()
+    text.load_system_fonts() |> ignore
+    text
+  }
+  for weight in [400, 700] {
+    let expected = fonts_of(fresh(), symbols, weight~)
+    // 键帽、彩色字符、别的符号、汉字各自会触发回退字体加载
+    for
+      before in [
+        "😀 1️⃣ ✅ 🇨🇳", "✔", "你好 ①", "한국어 かな",
+      ] {
+      for before_weight in [400, 700] {
+        let used = fresh()
+        used.layout(before, TextStyle::new(weight=before_weight)) |> ignore
+        assert_eq(
+          fonts_of(used, symbols, weight~),
+          expected,
+          msg="先显示 \{before}（\{before_weight}），再显示 \{weight}",
+        )
+      }
+    }
+  }
+}
+
+///|
+test "系统给单个符号指定的字体：优先于加载更早的字体，只管指定给它的符号" {
+  let codes = [0x2600, 0x26A0]
+  let text = square_text([
+    square_latin,
+    ("Early", "Early", codes),
+    ("Warning", "Warning", codes),
+    ("Warning Bold", "WarningBold", codes),
+  ])
+  assert_eq(fonts_of(text, "☀⚠"), ["Early", "Early"])
+  let text = square_text([
+    square_latin,
+    ("Early", "Early", codes),
+    ("Warning", "Warning", codes),
+    ("Warning Bold", "WarningBold", codes),
+  ])
+  text.font_system.set_char_font(0x26A0, 2, 3)
+  assert_eq(fonts_of(text, "☀⚠"), ["Early", "Warning"])
+  assert_eq(fonts_of(text, "a⚠ ☀⚠"), [
+    "SquareLatin", "Warning", "SquareLatin", "Early", "Warning",
+  ])
+  assert_eq(fonts_of(text, "☀⚠", weight=700), ["Early", "WarningBold"])
 }
 
 ///|

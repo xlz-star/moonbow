@@ -64,6 +64,17 @@ fn build_scaler(
       settings.push(Setting(opsz_tag, size))
     }
   }
+  // Moonbow 补丁：斜体在 `ital` 轴上的字体（Android 的 Roboto），与塑形一致
+  let ital_tag = @orig_swash.tag_from_str_lossy("ital")
+  if cache_key.has_italic_axis() &&
+    variations.find_by_tag(ital_tag) is Some(variation) {
+    settings.push(
+      Setting(
+        ital_tag,
+        clamp_double(1.0, variation.min_value(), variation.max_value()),
+      ),
+    )
+  }
   // moon_skrifa 0.2.0 的自动微调从 glyf 重新取点，丢失 gvar 的轮廓变化。
   // 只对非默认的 TrueType 变体跳过微调，CFF2 仍用 PostScript 解释器。
   let varies_glyf = !settings.is_empty() && font.table_offset(0x67766172U) != 0U
@@ -125,7 +136,7 @@ fn render_glyph(scaler : @scale.Scaler, cache_key : CacheKey) -> @scale.Image? {
 }
 
 ///|
-/// 同一行的字形共享字号、字重、光学字号和微调选项。只保留最后一个缩放器，
+/// 同一行的字形共享字号、字重、光学字号、斜体轴和微调选项。只保留最后一个缩放器，
 /// 因为在同一个 ScaleContext 中构建新缩放器时，上游会就地重用提示实例。
 priv struct ActiveScaler {
   font : @orig_swash.FontRef
@@ -163,6 +174,7 @@ fn GlyphRasterizer::scaler(
     active.key.font_size_bits == key.font_size_bits &&
     active.key.font_weight == key.font_weight &&
     active.key.optical_size_bits == key.optical_size_bits &&
+    active.key.has_italic_axis() == key.has_italic_axis() &&
     active.key.has_disable_hinting() == key.has_disable_hinting() {
     return active.scaler
   }

@@ -14,6 +14,8 @@ pub const CACHE_KEY_FLAG_DISABLE_HINTING : UInt32 = 2
 
 pub const CACHE_KEY_FLAG_FAKE_ITALIC : UInt32 = 1
 
+pub const CACHE_KEY_FLAG_ITALIC_AXIS : UInt32 = 8
+
 pub const CACHE_KEY_FLAG_PIXEL_FONT : UInt32 = 4
 
 pub fn apply_align(String, Array[LayoutLine], Float, Align) -> Array[LayoutLine]
@@ -296,6 +298,7 @@ pub struct CacheKey {
 pub fn CacheKey::equal(Self, Self) -> Bool
 pub fn CacheKey::has_disable_hinting(Self) -> Bool
 pub fn CacheKey::has_fake_italic(Self) -> Bool
+pub fn CacheKey::has_italic_axis(Self) -> Bool
 pub fn CacheKey::has_pixel_font(Self) -> Bool
 pub fn CacheKey::hash(Self) -> Int32
 pub fn CacheKey::hash_combine(Self, Hasher) -> Unit
@@ -612,6 +615,7 @@ pub fn FontSystem::new_with_locale(String) -> Self
 pub fn FontSystem::resolve(Self, Attrs) -> Int32?
 pub fn FontSystem::resolve_for_codepoint(Self, Attrs, UInt32) -> Int32?
 pub fn FontSystem::select_family(Self, Family) -> Int32?
+pub fn FontSystem::set_char_font(Self, Int32, Int32, Int32) -> Unit
 pub fn FontSystem::set_external_glyphs(Self, (String, Int32, Bool) -> ExternalGlyph?) -> Unit
 pub fn FontSystem::set_fallback_profile(Self, FallbackProfile) -> Self
 pub fn FontSystem::set_fallback_warning_handler(Self, (String) -> Unit) -> Self
@@ -897,11 +901,13 @@ pub struct ShapeRunKey {
   text : String
   default_attrs : Attrs
   attrs_spans : Array[(Int32, Int32, Attrs)]
+  level : Int32
+  line_rtl : Bool
 }
 pub fn ShapeRunKey::equal(Self, Self) -> Bool
 pub fn ShapeRunKey::hash(Self) -> Int32
 pub fn ShapeRunKey::hash_combine(Self, Hasher) -> Unit
-pub fn ShapeRunKey::new(String, AttrsList) -> Self
+pub fn ShapeRunKey::new(String, AttrsList, level? : Int32, line_rtl? : Bool) -> Self
 pub fn ShapeRunKey::not_equal(Self, Self) -> Bool
 pub impl Eq for ShapeRunKey
 pub impl Hash for ShapeRunKey

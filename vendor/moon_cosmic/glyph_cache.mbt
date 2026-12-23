@@ -31,6 +31,10 @@ pub const CACHE_KEY_FLAG_DISABLE_HINTING : CacheKeyFlags = 2U
 pub const CACHE_KEY_FLAG_PIXEL_FONT : CacheKeyFlags = 4U
 
 ///|
+/// Moonbow 补丁：斜体由字体自己的 `ital` 轴画出，光栅化时把这个轴设为斜体。
+pub const CACHE_KEY_FLAG_ITALIC_AXIS : CacheKeyFlags = 8U
+
+///|
 fn has_flag(flags : CacheKeyFlags, flag : CacheKeyFlags) -> Bool {
   (flags & flag) != 0U
 }
@@ -260,6 +264,11 @@ pub fn CacheKey::has_disable_hinting(self : CacheKey) -> Bool {
 ///|
 pub fn CacheKey::has_pixel_font(self : CacheKey) -> Bool {
   has_flag(self.flags, CACHE_KEY_FLAG_PIXEL_FONT)
+}
+
+///|
+pub fn CacheKey::has_italic_axis(self : CacheKey) -> Bool {
+  has_flag(self.flags, CACHE_KEY_FLAG_ITALIC_AXIS)
 }
 
 ///|
