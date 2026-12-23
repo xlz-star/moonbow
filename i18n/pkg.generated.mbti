@@ -1,0 +1,354 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/i18n"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn builtin_cardinal_rules() -> Map[String, String]
+
+pub fn builtin_ordinal_rules() -> Map[String, String]
+
+pub fn cardinal(Locale, Int32, data? : DataPack) -> PluralCategory
+
+pub fn cardinal_double(Locale, Double, data? : DataPack) -> PluralCategory
+
+pub fn cardinal_text(Locale, String, data? : DataPack) -> PluralCategory
+
+pub fn days_in_month(Int32, Int32) -> Int32
+
+pub fn default_data() -> DataPack
+
+pub fn format_currency(Locale, Double, String, data? : DataPack) -> String
+
+pub fn format_date(Locale, DateTime, style? : DateStyle, data? : DataPack) -> String
+
+pub fn format_date_time(Locale, DateTime, date_style? : DateStyle, time_style? : DateStyle, data? : DataPack) -> String
+
+pub fn format_list(Locale, Array[String], kind? : ListType, style? : ListStyle, data? : DataPack) -> String
+
+pub fn format_number(Locale, Double, data? : DataPack) -> String
+
+pub fn format_pattern(Locale, DateTime, String, data? : DataPack) -> String raise DateFormatError
+
+pub fn format_percent(Locale, Double, data? : DataPack) -> String
+
+pub fn format_relative(Locale, Double, RelativeUnit, numeric? : RelativeNumeric, style? : RelativeStyle, data? : DataPack) -> String
+
+pub fn format_relative_between(Locale, Int64, Int64, numeric? : RelativeNumeric, style? : RelativeStyle, data? : DataPack) -> String
+
+pub fn format_skeleton(Locale, DateTime, String, data? : DataPack) -> String raise DateFormatError
+
+pub fn format_time(Locale, DateTime, style? : DateStyle, data? : DataPack) -> String
+
+pub fn locales_from_system(Array[String]) -> Array[Locale]
+
+pub fn match_locale(Array[Locale], Array[Locale]) -> LocaleMatch?
+
+pub fn ordinal(Locale, Int32, data? : DataPack) -> PluralCategory
+
+pub fn parse_accept_language(String) -> Array[Locale]
+
+pub fn plural_category(Locale, PluralOperands, ordinal? : Bool, data? : DataPack) -> PluralCategory
+
+pub fn resolve_locale(Array[Locale], Array[Locale], Locale) -> Locale
+
+pub fn set_default_data(DataPack) -> Unit
+
+// Errors
+pub(all) suberror DateError {
+  Invalid(String)
+}
+pub impl Show for DateError
+
+pub(all) suberror DateFormatError {
+  UnsupportedField(Char, String)
+  Malformed(String)
+}
+pub impl Show for DateFormatError
+
+pub(all) suberror LocaleError {
+  Empty
+  InvalidSubtag(String, String)
+}
+pub impl Show for LocaleError
+
+pub(all) suberror PluralRuleError {
+  Syntax(String)
+}
+pub impl Show for PluralRuleError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CurrencyDisplay {
+  Symbol
+  NarrowSymbol
+  Code
+}
+
+pub struct DataPack {
+  // private fields
+}
+pub fn DataPack::builtin() -> Self
+pub fn DataPack::insert(Self, LocaleData) -> Unit
+pub fn DataPack::insert_json(Self, String) -> Unit raise
+pub fn DataPack::locale_data(Self, Locale) -> LocaleData
+pub fn DataPack::new() -> Self
+pub fn DataPack::plural_rules(Self, Locale, ordinal? : Bool) -> PluralRules
+pub fn DataPack::remove(Self, String) -> Unit
+pub fn DataPack::set_fallback(Self, String) -> Unit
+pub fn DataPack::set_plural_rules(Self, String, cardinal? : String, ordinal? : String) -> Unit raise PluralRuleError
+pub fn DataPack::tags(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DateData {
+  months_wide : Array[String]
+  months_abbr : Array[String]
+  months_narrow : Array[String]
+  months_wide_sa : Array[String]
+  months_abbr_sa : Array[String]
+  months_narrow_sa : Array[String]
+  weekdays_wide : Array[String]
+  weekdays_abbr : Array[String]
+  weekdays_narrow : Array[String]
+  weekdays_wide_sa : Array[String]
+  weekdays_abbr_sa : Array[String]
+  weekdays_narrow_sa : Array[String]
+  am_pm : Array[String]
+  day_periods : Array[String]
+  eras_abbr : Array[String]
+  eras_wide : Array[String]
+  eras_narrow : Array[String]
+  date_formats : Array[String]
+  time_formats : Array[String]
+  datetime_formats : Array[String]
+  skeletons : Map[String, String]
+  first_day : Int32
+  hour_cycle : String
+  gmt_formats : Array[String]
+  gmt_zero : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DateStyle {
+  Full
+  Long
+  Medium
+  Short
+}
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct DateTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  hour : Int32
+  minute : Int32
+  second : Int32
+  millisecond : Int32
+  offset_minutes : Int32
+}
+pub fn DateTime::day_of_year(Self) -> Int32
+pub fn DateTime::from_unix_millis(Int64, offset_minutes? : Int32) -> Self
+pub fn DateTime::new(Int32, month? : Int32, day? : Int32, hour? : Int32, minute? : Int32, second? : Int32, millisecond? : Int32, offset_minutes? : Int32) -> Self raise DateError
+pub fn DateTime::to_unix_millis(Self) -> Int64
+pub fn DateTime::weekday(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ListStyle {
+  Long
+  Short
+  Narrow
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ListType {
+  And
+  Or
+  Unit
+}
+
+#derive(Compare, Eq, Hash)
+pub struct Locale {
+  // private fields
+}
+pub fn Locale::effective_script(Self) -> String?
+pub fn Locale::fallback_chain(Self) -> Array[Self]
+pub fn Locale::is_rtl(Self) -> Bool
+pub fn Locale::keyword(Self, String) -> String?
+pub fn Locale::language(Self) -> String
+pub fn Locale::language_only(Self) -> Self
+pub fn Locale::maximize(Self) -> Self
+pub fn Locale::new(String, script? : String, region? : String) -> Self raise LocaleError
+pub fn Locale::of(String) -> Self
+pub fn Locale::parse(String) -> Self raise LocaleError
+pub fn Locale::parse_system(String) -> Self?
+pub fn Locale::region(Self) -> String?
+pub fn Locale::script(Self) -> String?
+pub fn Locale::to_tag(Self) -> String
+pub fn Locale::variants(Self) -> Array[String]
+pub fn Locale::with_keyword(Self, String, String) -> Self
+pub fn Locale::without_keywords(Self) -> Self
+pub fn Locale::without_region(Self) -> Self
+pub impl Show for Locale
+pub impl @debug.Debug for Locale
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct LocaleData {
+  tag : String
+  numbers : NumberData
+  dates : DateData
+  relative : RelativeData
+  lists : Map[String, Array[String]]
+}
+
+pub struct LocaleMatch {
+  supported : Locale
+  preferred : Locale
+  kind : MatchKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MatchKind {
+  Exact
+  Fallback
+  Language
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct NumberData {
+  default_system : String
+  systems : Map[String, NumberSymbols]
+  minimum_grouping_digits : Int32
+  currencies : Map[String, Array[String]]
+}
+
+pub struct NumberFormat {
+  // private fields
+}
+pub fn NumberFormat::currency(Locale, String, display? : CurrencyDisplay, min_integer? : Int32, min_fraction? : Int32, max_fraction? : Int32, grouping? : Bool, sign? : SignDisplay, rounding? : RoundingMode, data? : DataPack) -> Self
+pub fn NumberFormat::decimal(Locale, min_integer? : Int32, min_fraction? : Int32, max_fraction? : Int32, grouping? : Bool, sign? : SignDisplay, rounding? : RoundingMode, data? : DataPack) -> Self
+pub fn NumberFormat::format(Self, Double) -> String
+pub fn NumberFormat::format_decimal(Self, String) -> String?
+pub fn NumberFormat::format_int(Self, Int64) -> String
+pub fn NumberFormat::percent(Locale, min_integer? : Int32, min_fraction? : Int32, max_fraction? : Int32, grouping? : Bool, sign? : SignDisplay, rounding? : RoundingMode, data? : DataPack) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NumberStyle {
+  Decimal
+  Percent
+  Currency
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct NumberSymbols {
+  digits : String
+  decimal : String
+  group : String
+  percent : String
+  minus : String
+  plus : String
+  infinity : String
+  nan : String
+  decimal_pattern : String
+  percent_pattern : String
+  currency_pattern : String
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum PluralCategory {
+  Zero
+  One
+  Two
+  Few
+  Many
+  Other
+}
+pub fn PluralCategory::parse(String) -> Self?
+pub fn PluralCategory::to_string(Self) -> String
+pub impl Show for PluralCategory
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PluralOperands {
+  n : Double
+  i : Int64
+  v : Int32
+  w : Int32
+  f : Int64
+  t : Int64
+  e : Int32
+}
+pub fn PluralOperands::from_decimal(String) -> Self?
+pub fn PluralOperands::from_double(Double) -> Self?
+pub fn PluralOperands::from_int64(Int64) -> Self
+
+pub struct PluralRules {
+  // private fields
+}
+pub fn PluralRules::categories(Self) -> Array[PluralCategory]
+pub fn PluralRules::parse(String) -> Self raise PluralRuleError
+pub fn PluralRules::select(Self, PluralOperands) -> PluralCategory
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RelativeData {
+  long : Map[String, RelativeUnitData]
+  short : Map[String, RelativeUnitData]
+  narrow : Map[String, RelativeUnitData]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RelativeNumeric {
+  Always
+  Auto
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RelativeStyle {
+  Long
+  Short
+  Narrow
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RelativeUnit {
+  Second
+  Minute
+  Hour
+  Day
+  Week
+  Month
+  Quarter
+  Year
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RelativeUnitData {
+  past : Map[String, String]
+  future : Map[String, String]
+  named : Map[String, String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RoundingMode {
+  HalfExpand
+  HalfEven
+  Truncate
+  Expand
+  Ceil
+  Floor
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SignDisplay {
+  Auto
+  Always
+  Never
+  ExceptZero
+  Negative
+}
+
+// Type aliases
+
+// Traits
