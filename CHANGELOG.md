@@ -1,5 +1,7 @@
 # 更新日志
 
+框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
+
 ## 未发布
 
 **升级前先看**
@@ -27,6 +29,7 @@
 
 **修复**
 
+- 用到 `http/*` 的应用可以正常升级框架。0.9.0 自带的这些插件仍声明只兼容 0.8.x，构建时报“要求 Moonbow >=0.8.0 <0.9.0，当前是 0.9.0”。现在框架自带的插件不再比较版本范围。
 - 鼠标直接离开窗口时，`Div::on_hover` 现在会收到 `false`。
 - Android 和鸿蒙的最低图形要求从 OpenGL ES 3.1 降到 3.0。macOS 上的鸿蒙模拟器只支持 3.0，之前应用一启动就退出。
 - 手机上弹出软键盘时，正在输入的框会滚到键盘上方，键盘开着转屏后也一样。用 Tab 或键盘的“下一项”切到看不见的输入框、在看不见的输入框里继续打字时也会滚过去。
@@ -55,7 +58,7 @@
 - iOS 和鸿蒙上拖动后停住手指再抬起，列表停在原处，不再按停住之前的速度滑出去。底部面板和 iOS 的返回手势也一样，停住再松手时按位置决定去留。
 - 变高列表（`list`）滚到底后，继续往下滚交给外层容器，和其他滚动容器一样。
 
-## 框架 0.9.0、CLI 0.10.0
+## 框架 0.9.0、CLI 0.10.0（2026-12-21）
 
 - 导航和底部面板支持 `spring`，松手后保持速度，短距离拖动也会平滑收尾。`duration` 控制默认弹簧的周期。
 - 新增 `Div::liquid_glass`，可调整背景折射、模糊、表面色和光源位置。新增 `Div::on_touch` 和 `Window::dispatch_touch`，支持移动端落指反馈和横向拖选。已有工程需同步更新移动宿主并重新编译。
@@ -65,7 +68,7 @@
 - 优化液态玻璃的局部失效、背景缓存复用、零模糊路径、透明图元合批和文字图集增量更新，减少 Android GLES 上的整帧重绘。
 - CLI 新建项目默认依赖 Moonbow 0.9.0。
 
-## 框架 0.8.0、CLI 0.9.0
+## 框架 0.8.0、CLI 0.9.0（2026-12-19）
 
 - 支持 Mooncakes 包通过 `moonbow-plugin.json` 声明宿主源码、系统库、权限和 Android 依赖。`mb plugins` 列出插件并生成注册代码，`mb plugins --check` 只校验锁文件。
 - 请提交应用的 `moonbow.plugins.lock`。release 构建和 `--locked` 拒绝未确认的变化。已有移动工程按构建提示迁移，见[插件文档](docs/plugins.md)。
@@ -74,17 +77,17 @@
 - HTTP 各平台实现改用插件清单。Android 的 Gradle 工程改为依赖 `:moonbow`，独立 APK 继续校验 jar 摘要。
 - 独立模块 `xlz-star/moonbow_secure_storage` 0.1.0 支持六个平台的系统安全存储和隔离的内存测试存储。每个值最多 1024 个 UTF-8 字节，空字符串与缺失分开处理。
 
-## 框架 0.7.1、CLI 0.8.2
+## 框架 0.7.1、CLI 0.8.2（2026-12-19）
 
 - 修复：框架作为 Mooncakes 依赖（装在 `<应用>/.mooncakes/xlz-star/moonbow`）时，Android 打包找不到框架包声明的 Java 依赖（`android-deps.txt`），APK 里缺少 OkHttp，用到 `http/okhttp` 的应用联网失败。`mb build apk`、`appbundle` 和 `scripts/android.sh apk` 都受影响。
 - 修复：用框架自带的 iOS 流程时，`mb run -d ios --watch` 链接失败（找不到 `moonbow_bind_render`）；自定义 `mobile_script` 在 iOS 热重载时 `MOONBOW_ROOT` 现在也指向带编译钩子的框架副本，和 `GPUI_ROOT` 一致。
 - `mb create` 新建的应用依赖框架 0.7.1。
 
-## CLI 0.8.1
+## CLI 0.8.1（2026-12-19）
 
 - `mb build` 的桌面产物路径改为从 moon 的输出读取，用注册表的框架（不在工作区里）时也能列出产物。
 
-## 框架 0.7.0、CLI 0.8.0
+## 框架 0.7.0、CLI 0.8.0（2026-12-19）
 
 打包和发布对齐 Flutter，覆盖桌面、iOS、Android 和鸿蒙。
 
@@ -99,6 +102,7 @@
 - 鸿蒙 `mb build app`；`hap` 和 `app` 按构建模式选 hvigor 的 buildMode。
 - `mb create --platforms`（不给时交互勾选）和 `--org`；每个平台生成可提交的原生工程（`ios/` Xcode、`android/` Gradle、`ohos/` DevEco）。在已有应用里运行可以补上平台。
 - `mobile_script` 收到和框架流程相同的一组 `MOONBOW_*` 环境变量，写进 `$MOONBOW_ARTIFACTS` 的产物由 mb 统一列出。
+- `testing` 可以用 `open_window` 测试多个窗口，也可以选择不加载字体。
 
 ### 变更
 
@@ -107,3 +111,102 @@
 - `mobile_script` 不再收到 `BUNDLE_ID`、`ANDROID_SERIAL`、`SIMULATOR_UDID`、`HDC_TARGET`、`ANDROID_ABI`、`OHOS_ABI`，改用 `MOONBOW_DEVICE_ID`、`MOONBOW_ANDROID_ABIS`、`MOONBOW_OHOS_ABIS`；iOS 的构建动作 `simulator` 改为 `build`（加 `MOONBOW_IOS_SIMULATOR=1`）。
 - `IOS_SIGN_IDENTITY`、`IOS_PROVISIONING_PROFILE` 不再使用，签名交给 Xcode 工程和导出选项。
 - Xcode 和鸿蒙的工程模板移到 `templates/`。
+
+### 修复
+
+- 标签栏选中的标签被禁用时，不再每一帧都请求重画。
+
+## 框架 0.6.5（2026-12-19）
+
+- 新增 `testing` 包，不开窗口测试界面：假时钟、按种子决定顺序的后台任务、方块测试字体和假平台。可以按 id、文字、种类查找元素，模拟点击（可带修饰键）、悬停、滚动、手势、按键和移动端输入法，支持元素树快照、点击区域和对比度检查。
+
+## 框架 0.6.4（2026-12-18）
+
+- 新增跨平台 HTTP 客户端 `http`。`http/system` 按平台选用 NSURLSession、OkHttp、鸿蒙 Remote Communication Kit、WinHTTP 或 libcurl，测试可以用 `Client::mock`。
+- `scripts/android.sh` 打包独立 APK 时，按 `android-deps.txt` 下载 Java 依赖并校验摘要。
+
+## 框架 0.6.3（2026-12-17）
+
+- 修复：vivo 安全键盘冷启动后无法输入。系统为同一个输入框重复创建连接时，先前的连接仍然可用。
+- 修复：Android 上切换输入框、自动填充或关闭编辑器后，旧的输入法连接不能再改动文字。
+
+## 框架 0.6.2（2026-12-17）
+
+- 修复：Android 上框架改写文字时不再断开输入法，只在切换输入框或组字区失效时重启输入。
+
+## 框架 0.6.1（2026-12-17）
+
+- 修复：Android 上安全键盘等系统窗口拿走焦点时，应用仍能接收输入并刷新画面。
+
+## 框架 0.6.0（2026-12-17）
+
+- 桌面支持多窗口（`App::open_window`）、系统文件选择（`App::choose_files`）和关闭前确认（`Window::on_close_requested`、`App::request_quit`）。
+- 新增 `worker` 包，把 MoonBit 计算放进独立进程，按行交换请求和结果。
+- `kit` 新增 `NumberInput`、`DatePicker`、`Resizable`、`Sheet`，以及文本和代码编辑器 `kit/editor`。
+- macOS 按需加载字体和 Metal 着色器，文字图集只上传已使用的行。
+- 修复：构建移动端时，编辑器的语言服务不再把平台常量改回桌面端。
+
+## 框架 0.5.2（2026-12-16）
+
+- 文档和注释统一使用 Moonbow 名称，没有功能变化。
+
+## 框架 0.5.1、CLI 0.7.0（2026-12-15）
+
+- `moonbow run --watch` 支持开发期热重载：直接替换 `Render`、事件处理和资源，不需要加注解，重建时恢复已登记的状态。出错时在窗口里提示。
+- CLI 没有发布过 0.6。
+
+## 框架 0.5.0、CLI 0.5.0（2026-12-15）
+
+**升级前先看**
+
+- 框架改名为 Moonbow，包名从 `xlz-star/gpui-mbt` 改为 `xlz-star/moonbow`。已有项目要同时修改 `moon.mod` 里的依赖和各个 `moon.pkg` 里的导入路径。
+
+**新增**
+
+- 命令行工具 `moonbow`，短命令 `mb`：创建项目、检查环境、列出设备、运行和打包。
+- 绘制：连续圆角（`CornerShape`）、子树整体透明度（`Div::group_opacity`），`Div::backdrop_blur` 可以带颜色矩阵。
+- 输入：密码框，邮箱、网址、数字和小数键盘，“下一项”“完成”等回车键样式，短信验证码提示。多行输入框可以按字体度量调整行高、预留行数、对齐占位符首行。
+- 文字：`Window::set_text_baseline_rounding` 按逻辑像素取整行内基线。
+- iOS 和鸿蒙把长按映射为右键点击。鸿蒙可以用系统的安全粘贴按钮。
+- Android 可以继承 `GPUIActivity`，也可以用 `scroll_physics` 换成 Cupertino 式的拖动和惯性滚动。
+- Android 把常规帧的 GLES 提交移出主线程，复用静态的模糊背景，跳过被遮住的阴影。
+
+**修复**
+
+- Android 改变窗口大小后不再沿用失效的绘图表面。图形初始化失败时给出提示并释放窗口。
+- Android 起拖时只滚动超出系统触摸阈值的距离。
+- 东亚文字可以在左括号、左引号前折行。单行输入框继承文字对齐方式。
+
+## gpui-mbt 0.4.1（2026-12-13）
+
+- 新增实时背景模糊 `Div::backdrop_blur`、字距 `Div::letter_spacing`，以及可以关闭布局取整的 `Window::set_layout_rounding`。
+- 修正文字和布局的精度。
+
+## gpui-mbt 0.4.0（2026-12-13）
+
+- 实验性支持 iOS、Android 和 HarmonyOS NEXT：触摸、系统字体、输入法和按需绘制。
+- 新增平台通道和原生缓冲区，用来和 Swift、Java、Kotlin、ArkTS、C 互相调用。
+
+## gpui-mbt 0.3.0（2026-12-13）
+
+- 实验性支持 Windows 和 Linux，窗口和输入使用 SDL3，Windows 用 Direct3D 11 绘制。macOS 窗口改用 Metal 绘制。
+- 优化跨帧布局、文字测量和图元合批。
+
+## gpui-mbt 0.2.0（2026-12-08）
+
+- **升级前先看**：`div()` 默认改为块级布局，不再按纵向 flex 模拟。
+- 新增组件库 `kit`，移植自 gpui-kit：浅色和深色主题、基础控件、弹出框、对话框、菜单、下拉选择、组合框、列表和数据表格，支持从右往左的布局。
+- 新增动画：过渡、弹簧、关键帧、进出场和依次播放，跟随系统的“减少动态效果”。元素可以平移、缩放和旋转。
+- 新增渐变背景、弹层定位、焦点陷阱和带类型的拖放。
+- 块级、flex 和网格布局按 Taffy 0.15.0 重写。
+- 滚动不再引起整窗重新布局，一万行表格每帧从 8-15 ms 降到 1.3-1.7 ms。
+
+## gpui-mbt 0.1.0（2026-12-06）
+
+首次发布，支持 macOS。
+
+- 实体和视图、声明式元素树、Flexbox 布局、视图缓存和动画。
+- 文字排版、彩色 emoji、从右到左文字，支持中文输入法的单行和多行输入框。
+- 等高和不等高的虚拟列表、图片、SVG 图标和矢量路径。
+- 按键绑定、焦点、文件拖放、剪贴板图片、系统通知和 Dock 角标。
+- `markdown`、`highlight`、`process`、`background` 和 `icons` 包。

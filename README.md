@@ -2,7 +2,7 @@
 
 **Moonbow 是一个用 MoonBit 语言编写的 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) 风格的跨平台 UI 框架。** 它借鉴 Zed 的实体和视图模型，用声明式元素树描述界面，由 GPU 加速绘制。支持 macOS，以及实验性的 Windows、Linux、[Android](#android)、[HarmonyOS NEXT](#harmonyos-next)、[iOS](#ios) 和 [Web](#web)。
 
-[框架包](https://mooncakes.io/docs/xlz-star/moonbow) · [命令行工具](https://mooncakes.io/docs/xlz-star/moonbow-cli) · [GitHub](https://github.com/xlz-star/moonbow)
+[框架包](https://mooncakes.io/docs/xlz-star/moonbow) · [命令行工具](https://mooncakes.io/docs/xlz-star/moonbow-cli) · [GitHub](https://github.com/xlz-star/moonbow) · [更新日志](https://github.com/xlz-star/moonbow/blob/main/CHANGELOG.md)
 
 ```bash
 moon install xlz-star/moonbow-cli/cmd/moonbow
@@ -257,7 +257,7 @@ moonbow run
 moonbow devices
 moonbow run -d ios             # 已启动的 iOS 模拟器
 moonbow run -d android         # 用 --device-id 选择指定设备
-moonbow run -d ohos            # 需要配置签名
+moonbow run -d ohos            # 真机需要签名，模拟器不需要
 moonbow run -d web             # 构建后在本机起服务，默认端口 8000
 moonbow build                  # 本机桌面可执行文件
 moonbow build apk              # Android APK，--split-per-abi 每个 ABI 一个
@@ -532,7 +532,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.6.5",
+  "xlz-star/moonbow@0.9.0",
 }
 ```
 
@@ -3177,7 +3177,23 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 - 构建出的可执行文件在 `_build/native/<debug|release>/build/examples/` 下。
 - 改公开接口后，跑一遍 `moon info`，再看各包 `pkg.generated.mbti` 的 diff，确认对外接口的变化符合预期。
 - 代码按 `///|` 分块，注释和界面文字用中文。约定见 [AGENTS.md](https://github.com/xlz-star/moonbow/blob/main/AGENTS.md)。
-- 发布新版本：改 `moon.mod` 里的 `version`，然后 `moon publish`（先用 `moon login` 登录 mooncakes）。
+- 用户能感知的改动随代码写进 [CHANGELOG.md](https://github.com/xlz-star/moonbow/blob/main/CHANGELOG.md) 的“未发布”一节。
+
+### 发布新版本
+
+框架和 CLI 分别编号，1.0 之前有破坏性变更就升 minor 版本。版本号、CHANGELOG 和 README 在同一个提交里更新。
+
+1. **版本号**：框架改 `moon.mod`，CLI 改 `cli/moon.mod` 和 `cli/cli.mbt` 的 `VERSION`。`cli/create.mbt` 的 `FRAMEWORK_VERSION` 是新建项目依赖的框架版本，发布 CLI 时改成最新的框架版本。改完在仓库根目录运行 `mb plugins`，更新 `moonbow.plugins.lock`。
+2. **CHANGELOG.md**：把“未发布”改成“框架 x.y.z、CLI x.y.z（日期）”。用 `git diff <上次发版的提交> -- '*.mbti'` 查看公开接口的变化，破坏性变更都要写进“升级前先看”。
+3. **README.md**：核对依赖示例里的版本号、支持的平台、特性、包一览、示例和限制。`docs/` 里“适用于框架”的版本和插件的版本范围示例一起改，CLI 命令有变化时更新 `cli/README.md`。
+4. **查漏**：用 `rg -F '旧版本号'` 搜一遍。
+5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。
+6. **发布**：提交并推送，先发框架，再发 CLI。第一次发布前用 `moon login` 登录 mooncakes。
+
+```bash
+moon publish
+(cd cli && moon publish)
+```
 
 ## 现状与路线
 
