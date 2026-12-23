@@ -232,7 +232,7 @@ fn[E : @ui.IntoElement] md_cell(
 ) -> @ui.Div {
   @kit.v_flex()
   .w(width)
-  .flex_none()
+  .min_w(0.0)
   .gap(6.0)
   .child(md_note(label))
   .child(content)
@@ -460,6 +460,7 @@ fn MenuDemo::dropdowns(self : MenuDemo) -> @ui.Div {
     @kit.Button::new("dd-ghost")
     .icon(Ellipsis)
     .ghost()
+    .a11y_label("更多")
     .dropdown_menu_with_anchor(TopRight, (menu, _, _) => {
       menu
       .menu_with_icon("复制", Copy, md_copy)
@@ -498,9 +499,8 @@ fn MenuDemo::context_area(self : MenuDemo, snap : Bool) -> @kit.ContextMenu {
   let lines = self.lines
   let wrap = self.wrap
   let sort = self.sort
-  let area = @kit.v_flex()
+  let area = flow_block(@kit.v_flex(), 260.0)
     .id(if snap { "ctx-snap" } else { "ctx-flip" })
-    .flex_1()
     .h(120.0)
     .items_center()
     .justify_center()
@@ -586,9 +586,7 @@ pub impl @ui.Render for MenuDemo with fn render(self, window, cx) {
     md_section(
       "弹出菜单", "图标、快捷键提示（按动作反查绑定）、勾选（左、右）、禁用、危险项、小标题、链接、自定义内容、子菜单、小尺寸、可滚动（勾选的项排在最前）",
     ).child(
-      @kit.h_flex()
-      .gap(16.0)
-      .items_start()
+      flow()
       .child(
         md_cell(
           "图标 · 快捷键 · 禁用 · 危险 · 子菜单",
@@ -617,11 +615,7 @@ pub impl @ui.Render for MenuDemo with fn render(self, window, cx) {
     md_section(
       "右键菜单", "菜单在鼠标位置打开；靠近窗口边缘时平移进窗口（左，gpui-kit 的做法），或翻到鼠标的另一侧（右，默认）",
     ).child(
-      @kit.h_flex()
-      .gap(16.0)
-      .items_start()
-      .child(self.context_area(true))
-      .child(self.context_area(false)),
+      flow().child(self.context_area(true)).child(self.context_area(false)),
     ),
   )
   .into_any()

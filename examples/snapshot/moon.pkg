@@ -1,5 +1,6 @@
 import {
   "xlz-star/moonbow/gpu",
+  "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/examples/showcase",
   "xlz-star/moonbow/examples/motion",

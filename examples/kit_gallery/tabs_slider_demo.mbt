@@ -49,7 +49,7 @@ fn ts_caption(text : String) -> @ui.Div {
 ///|
 /// 带小标题的一行。
 fn ts_line(label : String, content : @ui.Div) -> @ui.Div {
-  @kit.h_flex().gap(8.0).child(ts_caption(label)).child(content)
+  @kit.h_flex().gap(8.0).child(ts_caption(label)).child(content.min_w(0.0))
 }
 
 ///|
@@ -131,10 +131,12 @@ fn TabsSliderDemo::variants(
     card.child(
       ts_line(
         name,
-        @ui.div().child(
+        @ui.div()
+        .w(520.0)
+        .child(
           @kit.TabBar::new("variant-\{i}")
           .with_variant(variant)
-          .w(520.0)
+          .w_full()
           .children([
             @kit.Tab::new("概览").icon(Eye),
             @kit.Tab::new("文件"),
@@ -179,11 +181,13 @@ fn TabsSliderDemo::sizes(
       card.child(
         ts_line(
           name,
-          @ui.div().child(
+          @ui.div()
+          .w(360.0)
+          .child(
             @kit.TabBar::new("size-\{slot}")
             .with_variant(variant)
             .with_size(size)
-            .w(360.0)
+            .w_full()
             .children([
               @kit.Tab::new("日"),
               @kit.Tab::new("周"),
@@ -238,7 +242,7 @@ fn ts_close_button(
       }
     })
   })
-  .child(@icons.icon(X).size(10.0))
+  .child(@icons.icon(X).size(10.0).alt("关闭 \{name}"))
 }
 
 ///|
@@ -282,7 +286,7 @@ fn TabsSliderDemo::closable(
     "前缀、后缀、最大宽度与右键菜单", "文字前面的图标，后面放关闭按钮；超过最大宽度的文字用省略号截短，前缀后缀保持原大小；右键点标签（或聚焦后按 Shift+F10）打开针对这个标签的菜单",
   )
   let bar = @kit.TabBar::new("docs")
-    .w(520.0)
+    .w_full()
     .selected_index(self.doc_selected)
     .context_menu((ix, menu, _, _) => {
       let last = ix + 1 >= self.docs.length()
@@ -320,18 +324,20 @@ fn TabsSliderDemo::closable(
     )
     |> ignore
   }
-  card.child(ts_line("可关闭", @ui.div().child(bar))) |> ignore
+  card.child(ts_line("可关闭", @ui.div().w(520.0).child(bar))) |> ignore
   let long_names = [
     "一个名字特别特别长的标签页.mbt", "short.mbt", "another-quite-long-file-name.mbt",
   ]
   card.child(
     ts_line(
       "最大宽度",
-      @ui.div().child(
+      @ui.div()
+      .w(520.0)
+      .child(
         @kit.TabBar::new("capped")
         .segmented()
         .max_width(130.0)
-        .w(520.0)
+        .w_full()
         .selected_index(self.capped_selected)
         .on_click((index, _, app) => {
           entity.update(app, (this, cx) => {
@@ -360,9 +366,11 @@ fn TabsSliderDemo::overflow(
   card.child(
     ts_line(
       "Tab",
-      @ui.div().child(
+      @ui.div()
+      .w(520.0)
+      .child(
         @kit.TabBar::new("many")
-        .w(520.0)
+        .w_full()
         .track_scroll(scroll)
         .selected_index(self.many_selected)
         .menu(true)
@@ -416,8 +424,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(400.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("volume")
+        .a11y_label("单值")
         .value(self.volume)
         .step(5.0)
         .on_change((v, _, app) => {
@@ -449,8 +459,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(400.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("range")
+        .a11y_label("范围")
         .range(self.range_start, self.range_end)
         .on_range_change((a, b, _, app) => {
           entity.update(app, (this, cx) => {
@@ -474,8 +486,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(400.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("remaining")
+        .a11y_label("反向")
         .value(self.remaining)
         .reverse()
         .on_change((v, _, app) => {
@@ -497,8 +511,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(400.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("frequency")
+        .a11y_label("频率")
         .min(20.0)
         .max(20000.0)
         .step(0.0)
@@ -523,8 +539,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(190.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("custom-red")
+        .a11y_label("自定义红色")
         .value(70.0)
         .bar_color(@scene.rgb(0xDC2626U))
         .thumb_color(@scene.rgb(0xFEE2E2U))
@@ -534,8 +552,10 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(190.0)
+      .min_w(0.0)
       .child(
         @kit.Slider::new("custom-green")
+        .a11y_label("自定义绿色范围")
         .range(20.0, 60.0)
         .bar_color(@scene.rgb(0x16A34AU))
         .radius(3.0),
@@ -551,17 +571,26 @@ fn TabsSliderDemo::sliders(
     .child(
       @ui.div()
       .w(190.0)
-      .child(@kit.Slider::new("off").value(45.0).disabled(true)),
+      .min_w(0.0)
+      .child(
+        @kit.Slider::new("off").a11y_label("禁用").value(45.0).disabled(true),
+      ),
     )
     .child(
       @ui.div()
       .w(190.0)
-      .child(@kit.Slider::new("off-range").range(20.0, 60.0).disabled(true)),
+      .min_w(0.0)
+      .child(
+        @kit.Slider::new("off-range")
+        .a11y_label("禁用范围")
+        .range(20.0, 60.0)
+        .disabled(true),
+      ),
     ),
   )
   |> ignore
   // 竖向
-  let verticals = @kit.h_flex().gap(36.0).items_center()
+  let verticals = @kit.h_flex().flex_wrap().gap(36.0).items_center()
   // 竖向的滑块在横排的容器里会按 flex_1 撑宽，包一层固定宽度
   let slot = (slider : @kit.Slider) => {
     @ui.div().w(24.0).flex_none().child(slider)
@@ -570,6 +599,7 @@ fn TabsSliderDemo::sliders(
   verticals.child(
     slot(
       @kit.Slider::new("v-single")
+      .a11y_label("竖向单值")
       .vertical()
       .value(self.vertical)
       .on_change((v, _, app) => {
@@ -584,6 +614,7 @@ fn TabsSliderDemo::sliders(
   verticals.child(
     slot(
       @kit.Slider::new("v-range")
+      .a11y_label("竖向范围")
       .vertical()
       .range(self.vertical_start, self.vertical_end)
       .on_range_change((a, b, _, app) => {
@@ -597,11 +628,23 @@ fn TabsSliderDemo::sliders(
   )
   |> ignore
   verticals.child(
-    slot(@kit.Slider::new("v-reverse").vertical().value(35.0).reverse()),
+    slot(
+      @kit.Slider::new("v-reverse")
+      .a11y_label("竖向反向")
+      .vertical()
+      .value(35.0)
+      .reverse(),
+    ),
   )
   |> ignore
   verticals.child(
-    slot(@kit.Slider::new("v-off").vertical().value(55.0).disabled(true)),
+    slot(
+      @kit.Slider::new("v-off")
+      .a11y_label("竖向禁用")
+      .vertical()
+      .value(55.0)
+      .disabled(true),
+    ),
   )
   |> ignore
   verticals.child(

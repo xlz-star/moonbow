@@ -376,6 +376,8 @@ pub struct TableDemo {
   priv loading : @ui.Entity[@kit.TableState[PeopleDelegate]]
   priv empty : @ui.Entity[@kit.TableState[PeopleDelegate]]
   priv grouped : @ui.Entity[@kit.TableState[PeopleDelegate]]
+  /// 基础表格每列至少 100 宽，窄屏放不下时横向滚动
+  priv basic_scroll : @ui.ScrollHandle
   /// 最近一次表格事件的说明
   priv mut status : String
   priv mut cell_status : String
@@ -416,6 +418,7 @@ pub fn TableDemo::new(cx : @ui.Context[TableDemo]) -> TableDemo {
     loading,
     empty,
     grouped,
+    basic_scroll: @ui.ScrollHandle::new(),
     status: "点一行、点表头选列、拖表头换位、拖右边缘调宽、点排序图标排序",
     cell_status: "点单元格；方向键、Home、End、PageUp、PageDown 在单元格间移动",
     stripe: true,
@@ -594,13 +597,9 @@ pub impl @ui.Render for TableDemo with fn render(self, _window, cx) {
     ),
   )
   .child(
-    @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+    flow()
     .child(
-      @ui.div()
-      .flex_1()
-      .child(
+      flow_block(@ui.div(), 340.0).child(
         table_section(
           "加载中",
           "委托的 loading 返回真时显示骨架屏",
@@ -610,9 +609,7 @@ pub impl @ui.Render for TableDemo with fn render(self, _window, cx) {
       ),
     )
     .child(
-      @ui.div()
-      .flex_1()
-      .child(
+      flow_block(@ui.div(), 340.0).child(
         table_section(
           "没有数据",
           "行数为 0 时显示空状态",
@@ -635,7 +632,10 @@ pub impl @ui.Render for TableDemo with fn render(self, _window, cx) {
       "基础表格：自由组合的表头、表体、表尾和标题",
       "没有虚拟滚动和列管理，适合少量数据",
       190.0,
-      basic.into_any(),
+      @ui.div()
+      .overflow_x_scroll(self.basic_scroll)
+      .child(@ui.div().min_w(400.0).child(basic))
+      .into_any(),
     ),
   )
   .into_any()

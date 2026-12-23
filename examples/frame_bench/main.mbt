@@ -78,6 +78,7 @@ fn main {
     "没有变化的帧（跳过重建）",
     @bench.monotonic_clock_end(t) / frames.to_double(),
   )
+  a11y_cases(app, window, showcase, width, height, scale, frames)
 }
 
 ///|

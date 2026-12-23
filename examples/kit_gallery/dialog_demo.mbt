@@ -67,28 +67,14 @@ pub fn DialogDemo::new(cx : @ui.Context[DialogDemo]) -> DialogDemo {
     last: "还没有操作",
     opened: 0,
     name: cx.new_entity(input => {
-      @ui.TextInput::new(
-        input,
-        placeholder="新名字",
-        style=@kit.input_style(),
-      )
+      @ui.TextInput::new(input, placeholder="新名字", style_fn=() => {
+        @kit.input_style()
+      })
     }),
     name_error: false,
     saving: Ref(false),
     entrance: Ref(SlideDown),
   }
-}
-
-///|
-/// 输入框的外观按主题生成的，切换主题后要跟着换。
-pub fn DialogDemo::refresh_theme(
-  self : DialogDemo,
-  cx : @ui.Context[DialogDemo],
-) -> Unit {
-  self.name.update(cx.app(), (input, icx) => {
-    input.set_style(@kit.input_style(), icx)
-  })
-  cx.notify()
 }
 
 ///|

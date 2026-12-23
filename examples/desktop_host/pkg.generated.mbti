@@ -1,0 +1,20 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/examples/desktop_host"
+
+import {
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Demo
+pub impl @ui.Render for Demo
+
+type Shared
+
+// Type aliases
+
+// Traits

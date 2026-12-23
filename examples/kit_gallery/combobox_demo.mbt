@@ -46,7 +46,7 @@ fn cd_cell(
   let muted = @kit.Theme::global().colors.muted_foreground
   @kit.v_flex()
   .w(width)
-  .flex_none()
+  .min_w(0.0)
   .gap(6.0)
   .child(@ui.div().text_size(@kit.rem(0.75)).text_color(muted).child(label))
   .child(content)
@@ -285,29 +285,31 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
   let sizes = ["XSmall", "Small", "Medium", "Large"]
   let size_values : Array[@kit.Size] = [XSmall, Small, Medium, Large]
   let size_keys = ["xs", "sm", "md", "lg"]
-  let size_row = @kit.h_flex().gap(16.0).items_start()
+  let size_row = flow()
   for i in 0..<4 {
     size_row.child(
       cd_cell(
         sizes[i],
         200.0,
         @ui.component(
-          @kit.Combobox::new(parts.sizes[i]).with_size(size_values[i]).w(190.0),
+          @kit.Combobox::new(parts.sizes[i])
+          .a11y_label(sizes[i])
+          .with_size(size_values[i])
+          .w(190.0),
         ),
         self.readout(size_keys[i]),
       ),
     )
     |> ignore
   }
-  let basic = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let basic = flow()
     .child(
       cd_cell(
         "单选：点一项替换并关闭",
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.single)
+          .a11y_label("框架")
           .w(270.0)
           .placeholder("选一个框架")
           .cleanable(true),
@@ -321,6 +323,7 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.multiple)
+          .a11y_label("多个框架")
           .w(270.0)
           .placeholder("选几个框架")
           .search_placeholder("搜索框架…")
@@ -335,20 +338,22 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         "分组多选",
         280.0,
         @ui.component(
-          @kit.Combobox::new(parts.grouped).w(270.0).placeholder("选技术栈"),
+          @kit.Combobox::new(parts.grouped)
+          .a11y_label("技术栈")
+          .w(270.0)
+          .placeholder("选技术栈"),
         ),
         self.readout("grouped"),
       ),
     )
-  let custom = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let custom = flow()
     .child(
       cd_cell(
         "自定义触发框（标签）",
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.tags)
+          .a11y_label("框架标签")
           .w(270.0)
           .render_trigger((context, _, _) => cd_tags(context)),
         ),
@@ -361,6 +366,7 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.footer)
+          .a11y_label("带底部区域的框架")
           .w(270.0)
           .footer((_, app) => {
             let entity = parts.footer
@@ -412,6 +418,7 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.icons)
+          .a11y_label("自定义图标的框架")
           .w(270.0)
           .icon(Search)
           .check_icon(CircleCheck),
@@ -419,15 +426,16 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         self.readout("icons"),
       ),
     )
-  let more = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let more = flow()
     .child(
       cd_cell(
         "禁用",
         280.0,
         @ui.component(
-          @kit.Combobox::new(parts.disabled).w(270.0).disabled(true),
+          @kit.Combobox::new(parts.disabled)
+          .a11y_label("禁用的框架")
+          .w(270.0)
+          .disabled(true),
         ),
         "不能打开",
       ),
@@ -438,6 +446,7 @@ impl @ui.Render for ComboboxDemo with fn render(self, window, cx) {
         280.0,
         @ui.component(
           @kit.Combobox::new(parts.many)
+          .a11y_label("一万项里选几个")
           .w(270.0)
           .placeholder("一万项里选几个")
           .highlight_matches(true),

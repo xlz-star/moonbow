@@ -4,4 +4,4 @@ import {
   "xlz-star/moonbow/vector",
 }
 
-supported_targets = "native"
+supported_targets = "native+wasm-gc"

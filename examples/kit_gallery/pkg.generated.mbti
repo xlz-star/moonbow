@@ -3,6 +3,7 @@ package "xlz-star/moonbow/examples/kit_gallery"
 
 import {
   "moonbitlang/core/ref",
+  "moonbitlang/x/time",
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
@@ -11,9 +12,21 @@ import {
 // Values
 pub fn background() -> @scene.Rgba
 
+pub let carousel_demo_height : Float
+
+pub let carousel_demo_width : Float
+
+pub let charts_demo_height : Float
+
+pub let charts_demo_width : Float
+
 pub let combobox_demo_height : Float
 
 pub let combobox_demo_width : Float
+
+pub let data_demo_height : Float
+
+pub let data_demo_width : Float
 
 pub let dialog_demo_height : Float
 
@@ -21,13 +34,25 @@ pub fn dialog_demo_root(@ui.App, @ui.Window) -> @ui.Entity[DialogDemo]
 
 pub let dialog_demo_width : Float
 
+pub let dock_demo_height : Float
+
+pub let dock_demo_width : Float
+
 pub let height : Float
+
+pub let inputs_demo_height : Float
+
+pub let inputs_demo_width : Float
 
 pub fn kit_gallery_root(@ui.App, @ui.Window) -> @ui.Entity[KitGallery]
 
 pub let menu_demo_height : Float
 
 pub let menu_demo_width : Float
+
+pub let navigation_demo_height : Float
+
+pub let navigation_demo_width : Float
 
 pub let select_demo_height : Float
 
@@ -42,10 +67,34 @@ pub let width : Float
 // Errors
 
 // Types and methods
+pub struct CarouselDemo {
+  mut selected : Int32
+}
+pub fn CarouselDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for CarouselDemo
+
+pub struct ChartsDemo {
+  mut selected : String
+}
+pub fn ChartsDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for ChartsDemo
+
 pub struct ComboboxDemo {
   // private fields
 }
 pub fn ComboboxDemo::new(@ui.Context[Self]) -> Self
+
+pub struct DataDemo {
+  files : @ui.Entity[@kit.TreeState]
+  multi : @ui.Entity[@kit.TreeState]
+  remote : @ui.Entity[@kit.TreeState]
+  big : @ui.Entity[@kit.TreeState]
+  subscriptions : Array[@ui.Subscription]
+  mut last : String
+  // private fields
+}
+pub fn DataDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for DataDemo
 
 pub struct DemoListDelegate {
   titles : Array[Array[String]]
@@ -65,8 +114,28 @@ pub struct DialogDemo {
   entrance : @ref.Ref[@kit.DialogEntrance]
 }
 pub fn DialogDemo::new(@ui.Context[Self]) -> Self
-pub fn DialogDemo::refresh_theme(Self, @ui.Context[Self]) -> Unit
 pub impl @ui.Render for DialogDemo
+
+pub struct DockDemo {
+  state : @ui.Entity[@kit.DockState]
+  mut fitted : Bool
+}
+pub fn DockDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for DockDemo
+
+pub struct InputsDemo {
+  mut rating : Int32
+  mut step : Int32
+  mut vertical_step : Int32
+  mut time : @time.PlainTime
+  mut time_seconds : @time.PlainTime
+  mut time_12 : @time.PlainTime
+  mut color : @scene.Rgba
+  mut color_opaque : @scene.Rgba
+  mut hover_opens : Int32
+}
+pub fn InputsDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for InputsDemo
 
 pub struct KitGallery {
   mut clicks : Int32
@@ -88,6 +157,8 @@ pub struct KitGallery {
   input : @ui.Entity[@ui.TextInput]
   scroll : @ui.ScrollHandle
   mut page : Int32
+  tab_scroll : @kit.TabScroll
+  mut reveal_tab : Bool
   tabs_page : @ui.Entity[TabsSliderDemo]
   overlay_page : @ui.Entity[OverlayDemo]
   dialog_page : @ui.Entity[DialogDemo]
@@ -95,10 +166,17 @@ pub struct KitGallery {
   select_page : @ui.Entity[SelectDemo]
   combobox_page : @ui.Entity[ComboboxDemo]
   table_page : @ui.Entity[TableDemo]
+  navigation_page : @ui.Entity[NavigationDemo]
+  data_page : @ui.Entity[DataDemo]
+  inputs_page : @ui.Entity[InputsDemo]
+  carousel_page : @ui.Entity[CarouselDemo]
+  charts_page : @ui.Entity[ChartsDemo]
+  settings_page : @ui.Entity[SettingsDemo]
+  notifications_page : @ui.Entity[NotificationsDemo]
+  dock_page : @ui.Entity[DockDemo]
 }
 pub fn KitGallery::content_overflow(Self) -> Float
 pub fn KitGallery::new(@ui.Context[Self]) -> Self
-pub fn KitGallery::set_dark(Self, Bool, @ui.Context[Self]) -> Unit
 pub fn KitGallery::set_page(Self, Int32, @ui.Context[Self]) -> Unit
 pub impl @ui.Render for KitGallery
 
@@ -117,6 +195,28 @@ pub fn MenuDemo::new(@ui.Context[Self]) -> Self
 pub fn MenuDemo::panel(Self, Int32) -> @ui.Entity[@kit.PopupMenu]?
 pub impl @ui.Render for MenuDemo
 
+pub struct NavigationDemo {
+  mut collapsed : Bool
+  mut active : String
+  mut page : Int32
+  mut small_page : Int32
+  mut bold : Bool
+  mut italic : Bool
+  mut last : String
+  status_scroll : @ui.ScrollHandle
+}
+pub fn NavigationDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for NavigationDemo
+
+pub struct NotificationsDemo {
+  center : @ui.Entity[@kit.NotificationCenter]
+  scroll : @ui.ScrollHandle
+  mut seeded : Bool
+  mut counter : Int32
+}
+pub fn NotificationsDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for NotificationsDemo
+
 pub struct OverlayDemo {
   mut controlled : Bool
   changes : Array[Bool]
@@ -129,6 +229,20 @@ pub struct SelectDemo {
   // private fields
 }
 pub fn SelectDemo::new(@ui.Context[Self]) -> Self
+
+pub struct SettingsDemo {
+  state : @ui.Entity[@kit.SettingsState]
+  name_input : @ui.Entity[@ui.TextInput]
+  mut notify : Bool
+  mut sound : Bool
+  mut language : Int32
+  mut font_size : Double
+  mut line_numbers : Bool
+  mut proxy : Bool
+  mut retries : Double
+}
+pub fn SettingsDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for SettingsDemo
 
 pub struct TableDemo {
   // private fields

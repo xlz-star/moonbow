@@ -262,6 +262,8 @@ fn Todo::touch_view(
     .bg(@scene.rgb(0x2563EBU))
     .text_color(@scene.rgb(0xFFFFFFU))
     .font_weight(600)
+    // 焦点留在输入框，软键盘不收，可以接着输入下一项
+    .on_mouse_down(Left, (_, window, _) => window.prevent_default())
     .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
     .child("添加"),
   )
@@ -342,6 +344,9 @@ fn todo_row(
   .child(
     target
     .id("check")
+    .a11y_role(CheckBox)
+    .a11y_label(item.text)
+    .a11y_checked(item.done)
     .cursor_pointer()
     .on_click(cx.listener((this, _, _, cx) => this.toggle(i, cx))),
   )
@@ -359,6 +364,7 @@ fn todo_row(
   .child(
     @ui.div()
     .id("remove")
+    .a11y_label("删除 \{item.text}")
     .px(8.0)
     .flex_none()
     .py(if touch { 12.0 } else { 2.0 })

@@ -1,0 +1,15 @@
+import {
+  "xlz-star/moonbow/kit",
+  "xlz-star/moonbow/platform",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "webview.c" ],
+  link: { "native": { "stub-cc-flags": "${build.OBJC_FLAGS}" } },
+)

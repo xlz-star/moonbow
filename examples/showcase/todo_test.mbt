@@ -68,7 +68,7 @@ test "待办：点击添加按钮添加，输入框保持焦点；勾选和删�
 }
 
 ///|
-test "窄屏待办点击粘贴按钮时保留输入焦点和选区" {
+test "窄屏待办点击粘贴、添加按钮时保留输入焦点，可以连续添加；点空白处收起" {
   let app = @ui.App::new()
   app.text_system().load_system_fonts() |> ignore
   let window = @ui.Window::new(app)
@@ -86,11 +86,30 @@ test "窄屏待办点击粘贴按钮时保留输入焦点和选区" {
   window.dispatch_ime_commit("洗菜")
   window.dispatch_ime_selection((0, 1))
   window.render_root(320.0, 240.0, 1.0) |> ignore
-  let position : @ui.Point = { x: 204.0, y: 28.0, }
-  let modifiers = @ui.Modifiers::none()
-  window.dispatch_mouse_event(Down({ button: Left, position, modifiers, }))
-  window.dispatch_mouse_event(Up({ button: Left, position, modifiers, }))
+  let click = (x : Float, y : Float) => {
+    let position : @ui.Point = { x, y, }
+    let modifiers = @ui.Modifiers::none()
+    window.dispatch_mouse_event(Down({ button: Left, position, modifiers, }))
+    window.dispatch_mouse_event(Up({ button: Left, position, modifiers, }))
+  }
+  click(204.0, 28.0)
   assert_eq(input.read(app).text(), "买菜")
   assert_eq(input.read(app).selected_range(), (1, 1))
   assert_true(window.accepts_text_input())
+  click(280.0, 28.0)
+  window.render_root(320.0, 240.0, 1.0) |> ignore
+  assert_true(window.accepts_text_input())
+  window.dispatch_ime_commit("做饭")
+  click(280.0, 28.0)
+  window.render_root(320.0, 240.0, 1.0) |> ignore
+  // 前面是自带的示例数据
+  let items = todo.read(app).items()
+  assert_eq(items[items.length() - 2:].to_owned(), [
+    ("买菜", false),
+    ("做饭", false),
+  ])
+  assert_true(window.accepts_text_input())
+  click(160.0, 235.0)
+  window.render_root(320.0, 240.0, 1.0) |> ignore
+  assert_false(window.accepts_text_input())
 }

@@ -1,0 +1,19 @@
+import {
+  "xlz-star/moonbow/examples/kit_gallery",
+  "xlz-star/moonbow/kit",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/web",
+}
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "executable")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

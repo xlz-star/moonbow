@@ -54,7 +54,7 @@ fn sd_cell(
 ) -> @ui.Div {
   @kit.v_flex()
   .w(width)
-  .flex_none()
+  .min_w(0.0)
   .gap(6.0)
   .child(
     @ui.div()
@@ -507,27 +507,27 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
       label,
       200.0,
       @ui.component(
-        @kit.Select::new(parts.sizes[index]).with_size(size).w(190.0),
+        @kit.Select::new(parts.sizes[index])
+        .a11y_label(label)
+        .with_size(size)
+        .w(190.0),
       ),
       self.value_text(["xs", "sm", "md", "lg"][index]),
     )
   }
-  let sizes = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let sizes = flow()
     .child(languages_size("XSmall", XSmall, 0))
     .child(languages_size("Small", Small, 1))
     .child(languages_size("Medium", Medium, 2))
     .child(languages_size("Large", Large, 3))
-  let states = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let states = flow()
     .child(
       sd_cell(
         "占位文字",
         200.0,
         @ui.component(
           @kit.Select::new(parts.placeholder)
+          .a11y_label("语言")
           .w(190.0)
           .placeholder("选一种语言"),
         ),
@@ -538,7 +538,9 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
       sd_cell(
         "已选",
         200.0,
-        @ui.component(@kit.Select::new(parts.chosen).w(190.0)),
+        @ui.component(
+          @kit.Select::new(parts.chosen).a11y_label("已选语言").w(190.0),
+        ),
         self.value_text("chosen"),
       ),
     )
@@ -546,7 +548,12 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
       sd_cell(
         "禁用",
         200.0,
-        @ui.component(@kit.Select::new(parts.disabled).w(190.0).disabled(true)),
+        @ui.component(
+          @kit.Select::new(parts.disabled)
+          .a11y_label("禁用的语言")
+          .w(190.0)
+          .disabled(true),
+        ),
         "不能打开",
       ),
     )
@@ -555,20 +562,22 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
         "可清除",
         200.0,
         @ui.component(
-          @kit.Select::new(parts.cleanable).w(190.0).cleanable(true),
+          @kit.Select::new(parts.cleanable)
+          .a11y_label("可清除的语言")
+          .w(190.0)
+          .cleanable(true),
         ),
         self.value_text("cleanable"),
       ),
     )
-  let options = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let options = flow()
     .child(
       sd_cell(
         "标题前缀 + 自定义图标",
         200.0,
         @ui.component(
           @kit.Select::new(parts.prefixed)
+          .a11y_label("带前缀的语言")
           .w(190.0)
           .title_prefix("语言：")
           .icon(Search),
@@ -580,7 +589,12 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
       sd_cell(
         "无外观",
         200.0,
-        @ui.component(@kit.Select::new(parts.flat).w(190.0).appearance(false)),
+        @ui.component(
+          @kit.Select::new(parts.flat)
+          .a11y_label("无外观的语言")
+          .w(190.0)
+          .appearance(false),
+        ),
         self.value_text("flat"),
       ),
     )
@@ -590,6 +604,7 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
         200.0,
         @ui.component(
           @kit.Select::new(parts.wide)
+          .a11y_label("固定菜单宽度的语言")
           .w(190.0)
           .menu_width(320.0)
           .menu_max_h(140.0),
@@ -601,19 +616,20 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
       sd_cell(
         "空状态",
         200.0,
-        @ui.component(@kit.Select::new(parts.empty).w(190.0)),
+        @ui.component(
+          @kit.Select::new(parts.empty).a11y_label("空列表").w(190.0),
+        ),
         "没有任何选项",
       ),
     )
-  let searching = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let searching = flow()
     .child(
       sd_cell(
         "可搜索，高亮匹配",
         200.0,
         @ui.component(
           @kit.Select::new(parts.searchable)
+          .a11y_label("搜索语言")
           .w(190.0)
           .highlight_matches(true)
           .search_placeholder("搜索语言…")
@@ -627,7 +643,10 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
         "分组 + 搜索",
         200.0,
         @ui.component(
-          @kit.Select::new(parts.grouped).w(190.0).highlight_matches(true),
+          @kit.Select::new(parts.grouped)
+          .a11y_label("分组语言")
+          .w(190.0)
+          .highlight_matches(true),
         ),
         self.value_text("grouped"),
       ),
@@ -638,6 +657,7 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
         200.0,
         @ui.component(
           @kit.Select::new(parts.many)
+          .a11y_label("一万项")
           .w(190.0)
           .placeholder("一万项")
           .highlight_matches(true),
@@ -650,7 +670,10 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
         "自定义行（灰显的是禁用项）",
         200.0,
         @ui.component(
-          @kit.Select::new(parts.people).w(190.0).placeholder("选一个人"),
+          @kit.Select::new(parts.people)
+          .a11y_label("人员")
+          .w(190.0)
+          .placeholder("选一个人"),
         ),
         self.value_text("people"),
       ),
@@ -688,11 +711,10 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
     .border_color(c.border)
     .overflow_hidden()
     .child(@kit.list_loading())
-  let lists = @kit.h_flex()
-    .gap(16.0)
-    .items_start()
+  let lists = flow()
     .child(
       @kit.v_flex()
+      .w(260.0)
       .gap(6.0)
       .child(
         sd_readout("分区、点击确认、右键标记、上下键移动"),
@@ -702,12 +724,14 @@ impl @ui.Render for SelectDemo with fn render(self, window, cx) {
     )
     .child(
       @kit.v_flex()
+      .w(260.0)
       .gap(6.0)
       .child(sd_readout("带搜索框，输入筛选"))
       .child(search_list),
     )
     .child(
       @kit.v_flex()
+      .w(260.0)
       .gap(6.0)
       .child(sd_readout("加载中的骨架屏"))
       .child(loading_list),

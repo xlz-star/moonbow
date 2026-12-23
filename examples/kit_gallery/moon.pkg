@@ -3,6 +3,11 @@ import {
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
+  "moonbitlang/x/time",
 }
 
-supported_targets = "native"
+import {
+  "xlz-star/moonbow/testing",
+} for "test"
+
+supported_targets = "native+wasm-gc"

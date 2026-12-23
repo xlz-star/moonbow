@@ -1,11 +1,12 @@
 ///|
 /// 离屏渲染演示画面并写成 BMP，不需要窗口。
 ///
-/// 用法：`moon run examples/snapshot --target native -- <输出路径> [缩放系数] [showcase | counter | todo | motion | kit[/页号] | kit-dark[/页号] | kit-rtl[/页号] | kit-dark-rtl[/页号] | kit-interact] [毫秒]`
+/// 用法：`moon run examples/snapshot --target native -- <输出路径> [缩放系数] [showcase | counter | todo | motion | kit[/页号] | kit-dark[/页号] | kit-rtl[/页号] | kit-dark-rtl[/页号] | kit-en[/页号] | kit-dark-en[/页号] | kit-interact] [毫秒]`
 ///
 /// `motion` 用假时钟：初始动画播完后点一次“全部演示”，画出之后第 `毫秒` 毫秒
 /// （默认 150）的样子。`kit`、`kit-dark` 是浅色、深色主题的组件库展示页，带
-/// `-rtl` 的按从右往左布局；带页号（`kit/7`）时截那一页并按内容加高到整页；
+/// `-rtl` 的按从右往左布局；组件自带的文字用简体中文，带 `-en` 的用英语（演示内容本身
+/// 总是中文）；带页号（`kit/7`，0 到 15）时截那一页并按内容加高到整页；
 /// `kit-interact` 经由真实的输入路径打开弹出框、让提示气泡出现、用 Tab 把焦点
 /// 移到第一个按钮上显示焦点环。
 fn main {
@@ -83,7 +84,16 @@ fn main {
       window.set_root(entity)
       (@motion.width, @motion.height)
     }
-    "kit" | "kit-dark" | "kit-rtl" | "kit-dark-rtl" | "kit-interact" => {
+    "kit"
+    | "kit-dark"
+    | "kit-rtl"
+    | "kit-dark-rtl"
+    | "kit-en"
+    | "kit-dark-en"
+    | "kit-interact" => {
+      app.set_locale(
+        @i18n.Locale::of(if name.has_suffix("-en") { "en" } else { "zh" }),
+      )
       @kit.setup(app)
       @kit.Theme::change(if name.contains("dark") { Dark } else { Light }, app)
       if name.has_suffix("-rtl") {
@@ -150,7 +160,7 @@ fn main {
   }
   if name.has_prefix("kit") {
     // 动画（开关滑块、勾选淡入）都按假时钟走完
-    for _ in 0..<40 {
+    for _ in 0..<60 {
       now.val = now.val + 16.0
       window.advance_time() |> ignore
       window.render_root(logical_width, logical_height, scale) |> ignore
@@ -172,25 +182,24 @@ fn main {
     }
     let none = @ui.Modifiers::none()
     // 点开弹出框：触发按钮在右栏“折叠面板和弹出框”卡片里（坐标取自 `kit` 截图）
-    let trigger : @ui.Point = { x: 672.0, y: 949.0, }
+    let trigger : @ui.Point = { x: 672.0, y: 975.0, }
     mouse(Down({ button: Left, position: trigger, modifiers: none, }))
     mouse(Up({ button: Left, position: trigger, modifiers: none, }))
     // 鼠标停在“悬停看提示”按钮上 800 毫秒（0.5 秒后出现，再 150 毫秒淡入）
-    mouse(Move({ position: { x: 150.0, y: 375.0, }, modifiers: none, }))
+    mouse(Move({ position: { x: 150.0, y: 401.0, }, modifiers: none, }))
     for _ in 0..<50 {
       now.val = now.val + 16.0
       window.advance_time() |> ignore
       window.render_root(logical_width, logical_height, scale) |> ignore
     }
-    // 键盘：点击让弹出框的触发按钮拿到了焦点，先清掉，再 Tab 三次：第一下落在
-    // 标题栏中间的分页标签栏上，第二下落在右上角的深色主题开关上，第三下落在
-    // 第一个按钮（“默认”）上
+    // 键盘：点击让弹出框的触发按钮拿到了焦点，先清掉，再 Tab 四次：依次落在右上角
+    // 的深色主题开关、页面标签栏、标签栏的菜单按钮，第四下落在第一个按钮（“默认”）上
     let tab : @ui.KeyDownEvent = {
       keystroke: @ui.Keystroke::parse("tab"),
       is_held: false,
     }
     window.blur()
-    for _ in 0..<3 {
+    for _ in 0..<4 {
       window.dispatch_key_down(tab) |> ignore
     }
     window.render_root(logical_width, logical_height, scale) |> ignore

@@ -1,0 +1,8 @@
+{
+  "moonbow": ">=0.9.0 <1.0.0",
+  "android": {
+    "plugin": "dev.moonbow.examples.WebViewPlugin",
+    "sources": ["android"],
+    "permissions": ["android.permission.INTERNET"]
+  }
+}

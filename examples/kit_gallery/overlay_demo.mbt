@@ -74,7 +74,7 @@ fn overlay_line(label : String, content : @ui.Div) -> @ui.Div {
     .text_color(@kit.Theme::global().colors.muted_foreground)
     .child(label),
   )
-  .child(content.flex_1())
+  .child(content.flex_1().min_w(0.0))
 }
 
 ///|
@@ -545,6 +545,16 @@ fn OverlayDemo::alerts(
 }
 
 ///|
+/// “第 1 到第 9 个标签”不是单个按键组合，自己按平台拼写。
+fn tab_keys_label() -> String {
+  if @kit.Kbd::default_platform() is MacOS {
+    "⌘1–9"
+  } else {
+    "Ctrl+1–9"
+  }
+}
+
+///|
 fn OverlayDemo::keys(_self : OverlayDemo, window : @ui.Window) -> @ui.Div {
   let cases : Array[String] = [
     "cmd-shift-p", "ctrl-alt-delete", "cmd-k", "shift-enter", "alt-left", "cmd-alt-backspace",
@@ -565,7 +575,7 @@ fn OverlayDemo::keys(_self : OverlayDemo, window : @ui.Window) -> @ui.Div {
   }
   bound
   .child(@kit.Kbd::label("Esc"))
-  .child(@kit.Kbd::label("⌘1–9"))
+  .child(@kit.Kbd::label(tab_keys_label()))
   .child(@kit.Kbd::label("↑↓").outline())
   |> ignore
   overlay_section(
