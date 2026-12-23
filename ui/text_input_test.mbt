@@ -603,6 +603,36 @@ test "输入框：外观可定制，背景、焦点描边、内边距、文字�
 }
 
 ///|
+test "输入框：style_fn 的外观在窗口重画时跟着变，set_style 换回固定的外观" {
+  let (app, window, input) = input_window()
+  let background = Ref(@scene.rgb(0x111827U))
+  let style = () => {
+    ..@ui.TextInputStyle::default(),
+    background: background.val,
+  }
+  let painted = (color : @scene.Rgba) => {
+    redraw_form(window)
+    window.scene().quads().iter().any(q => q.background == Solid(color))
+  }
+  input.update(app, (this, cx) => this.set_style_fn(style, cx))
+  assert_true(painted(@scene.rgb(0x111827U)))
+  background.val = @scene.rgb(0xF1F5F9U)
+  app.refresh_windows()
+  assert_true(painted(@scene.rgb(0xF1F5F9U)))
+  assert_false(painted(@scene.rgb(0x111827U)))
+  input.update(app, (this, cx) => {
+    this.set_style(
+      { ..@ui.TextInputStyle::default(), background: @scene.rgb(0xFEF3C7U), },
+      cx,
+    )
+  })
+  background.val = @scene.rgb(0x111827U)
+  app.refresh_windows()
+  assert_true(painted(@scene.rgb(0xFEF3C7U)))
+  assert_false(painted(@scene.rgb(0x111827U)))
+}
+
+///|
 test "系统选区按 UTF-16 替换，组字期间可移动，失焦后不再接收编辑" {
   let (app, window, input) = input_window()
   window.dispatch_ime_commit("甲𠮷乙")

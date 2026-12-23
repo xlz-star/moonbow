@@ -96,6 +96,8 @@ fn Window::cancel_gestures(self : Window, previous : BackTarget?) -> Unit {
 /// 主动切换页面时，停止前一页面的惯性、按下状态和输入法。
 pub fn Window::end_page_input(self : Window) -> Unit {
   self.cancel_touch()
+  self.cancel_pointers()
+  self.end_touch_selection()
   self.scroll_motion = None
   self.pending_drag.clear()
   self.release_presses()
@@ -116,6 +118,7 @@ pub fn Window::dispatch_back(self : Window, event : BackEvent) -> Bool {
     match event {
       Started(..) => {
         guard !g.tracking_back &&
+          !self.multi.muted &&
           !self.accepts_text_input() &&
           !self.app.has_active_drag() else {
           return false
@@ -123,6 +126,7 @@ pub fn Window::dispatch_back(self : Window, event : BackEvent) -> Bool {
         g.tracking_back = (target.back)(event, self, self.app)
         if g.tracking_back {
           self.cancel_touch()
+          self.cancel_pointers()
           self.scroll_motion = None
           self.pending_drag.clear()
           self.release_presses()
@@ -160,12 +164,14 @@ pub fn Window::dispatch_vertical_pan(
   self.app.update(() => {
     if event is Begin(_, _) {
       guard !g.tracking_pan &&
+        !self.multi.muted &&
         !self.accepts_text_input() &&
         !self.app.has_active_drag() else {
         return false
       }
       g.tracking_pan = pan(event, self, self.app)
       if g.tracking_pan {
+        self.cancel_pointers()
         self.cancel_touch()
         self.scroll_motion = None
         self.pending_drag.clear()

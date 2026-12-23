@@ -18,6 +18,8 @@ struct ScrollHandle {
   /// 虚拟列表（见 `uniform_list`）各行单独布局用的布局树，按行号；没用过时
   /// 为 `None`
   mut rows : LayoutRoots[Int32]?
+  /// 滚动条的淡入淡出状态，见 `scrollbar_fade.mbt`
+  fade : ScrollbarFade
 }
 
 ///|
@@ -30,6 +32,7 @@ pub fn ScrollHandle::new() -> ScrollHandle {
     max_offset_x: 0.0,
     drag_x: None,
     rows: None,
+    fade: ScrollbarFade::new(),
   }
 }
 
@@ -191,11 +194,16 @@ priv struct Interactivity {
   mut mouse_up : Array[(MouseButton, (MouseUpEvent, Window, App) -> Unit)]
   mut mouse_move : Array[(MouseMoveEvent, Window, App) -> Unit]
   mut touch : (Bool, (TouchEvent, Window, App) -> Unit)?
+  /// 捏合、旋转、平移、双指轻点，见 `multitouch.mbt`
+  mut multi : MultiHandlers?
   /// 鼠标进入、离开命中区域时调用，见 `Div::on_hover`
   mut hover_listeners : Array[(Bool, Window, App) -> Unit]
   mut scroll_wheel : Array[(ScrollWheelEvent, Window, App) -> Unit]
   mut click : Array[(ClickEvent, Window, App) -> Unit]
   mut mouse_down_out : Array[(MouseDownEvent, Window, App) -> Unit]
+  /// 本帧里面登记的推迟元素在 `Window::deferred_draws` 里的范围，不含终点；只有监听
+  /// `mouse_down_out` 时才记
+  mut deferred : (Int32, Int32)
   /// 拖放的设置（`on_drag`、`on_drop` 等），见 `drag_drop.mbt`；没有拖放监听者的
   /// 元素是 `None`
   mut dnd : DragDrop?
@@ -223,6 +231,8 @@ priv struct Interactivity {
   mut tab_stop : Bool
   /// 元素是一个 Tab 组，见 `Div::tab_group`
   mut tab_group : Bool
+  /// 无障碍语义，见 `accessibility_semantics.mbt`
+  mut semantics : Semantics?
 }
 
 ///|
@@ -237,10 +247,12 @@ fn Interactivity::new() -> Interactivity {
     mouse_up: no_mouse_up,
     mouse_move: no_mouse_move,
     touch: None,
+    multi: None,
     hover_listeners: no_hover_listeners,
     scroll_wheel: no_scroll_wheel,
     click: no_click,
     mouse_down_out: no_mouse_down_out,
+    deferred: (0, 0),
     dnd: None,
     key_down: no_key_down,
     actions: no_actions,
@@ -259,6 +271,7 @@ fn Interactivity::new() -> Interactivity {
     tab_index: None,
     tab_stop: false,
     tab_group: false,
+    semantics: None,
   }
 }
 
@@ -288,6 +301,8 @@ struct Div {
   mut layout_id : LayoutId
   /// 预绘制时才构建的子元素，见 `LazyChildren`；有它时 `children` 在布局阶段是空的
   mut lazy_children : LazyChildren?
+  /// 子树的语言覆盖，见 `Div::locale`
+  mut locale : @i18n.Locale?
 }
 
 ///|
@@ -300,6 +315,7 @@ pub fn div() -> Div {
     interactivity: None,
     layout_id: LayoutId(-1),
     lazy_children: None,
+    locale: None,
   }
 }
 
@@ -379,6 +395,7 @@ fn Div::needs_hitbox(self : Div) -> Bool {
   ia.hover is Some(_) ||
   ia.active is Some(_) ||
   ia.touch is Some(_) ||
+  ia.multi is Some(_) ||
   !ia.mouse_down.is_empty() ||
   !ia.mouse_up.is_empty() ||
   !ia.mouse_move.is_empty() ||
@@ -457,12 +474,18 @@ pub impl Element for Div with fn request_layout(self, window) {
   if id is Some(path_id) {
     window.element_ids.push(path_id)
   }
+  if self.locale is Some(locale) {
+    window.locale_stack.push(locale)
+  }
   if text_refinement_is_empty(self.style.text) {
     self.request_children(ids, window)
   } else {
     window.with_text_style(self.style.text, () => {
       self.request_children(ids, window)
     })
+  }
+  if self.locale is Some(_) {
+    window.locale_stack.pop() |> ignore
   }
   if id is Some(_) {
     window.element_ids.pop() |> ignore
@@ -620,7 +643,7 @@ fn Div::prepaint_hitbox(
   window : Window,
 ) -> Unit {
   if self.interactivity is None && self.scroll is None {
-    return self.prepaint_opacity(bounds, 0.0, 0.0, window)
+    return self.prepaint_opacity(bounds, 0.0, 0.0, false, window)
   }
   let ia = self.ia()
   if self.needs_hitbox() {
@@ -632,12 +655,38 @@ fn Div::prepaint_hitbox(
     ia.hitbox = None
   }
   let start = window.hitboxes.length() - 1
+  if !window.inert && ia.hitbox is Some(_) {
+    let hitbox = window.hitboxes[start]
+    if ia.focus is Some(focus) {
+      hitbox.focus = focus.id
+    }
+    // 只有按下处理的可能是拦截事件的容器（对话框的卡片、遮罩），指定了指针形状的才算能点
+    hitbox.clickable = !ia.click.is_empty() ||
+      ia.touch is Some(_) ||
+      (
+        !ia.mouse_down.is_empty() &&
+        ia.cursor is Some(cursor) &&
+        !(cursor is (Arrow | Text))
+      )
+  }
   let (offset_x, offset_y) = if self.scroll is None {
     (0.0F, 0.0F)
   } else {
     self.update_scroll(bounds, window)
   }
-  self.prepaint_opacity(bounds, offset_x, offset_y, window)
+  let a11y = if window.a11y_on {
+    self.a11y_enter(ia, bounds, window)
+  } else {
+    0
+  }
+  let first_deferred = window.deferred_draws.length()
+  self.prepaint_opacity(bounds, offset_x, offset_y, a11y == 1, window)
+  if !ia.mouse_down_out.is_empty() {
+    ia.deferred = (first_deferred, window.deferred_draws.length())
+  }
+  if a11y != 0 {
+    window.a11y_leave(a11y)
+  }
   if !window.inert && ia.touch is Some((horizontal, listener)) {
     window.hitboxes[start].touch = Some({
       id: ia.global_id,
@@ -646,15 +695,24 @@ fn Div::prepaint_hitbox(
       children: window.hitboxes.length() - start - 1,
     })
   }
+  if !window.inert && ia.multi is Some(handlers) {
+    window.hitboxes[start].multi = Some({
+      id: ia.global_id,
+      handlers,
+      children: window.hitboxes.length() - start - 1,
+    })
+  }
 }
 
 ///|
-/// 预绘制阶段也乘上不透明度：缓存视图在这时就要知道绘制时的不透明度。
+/// 预绘制阶段也乘上不透明度：缓存视图在这时就要知道绘制时的不透明度。`listed` 是
+/// 本元素登记了语义条目。
 fn Div::prepaint_opacity(
   self : Div,
   bounds : @scene.Bounds,
   offset_x : Float,
   offset_y : Float,
+  listed : Bool,
   window : Window,
 ) -> Unit {
   // 组内图元保持原色，只有透明度为零时会整组剔除，缓存要与绘制阶段一致。
@@ -665,10 +723,10 @@ fn Div::prepaint_opacity(
   }
   if opacity < 1.0 {
     window.with_opacity(opacity, () => {
-      self.prepaint_clipped(bounds, offset_x, offset_y, window)
+      self.prepaint_clipped(bounds, offset_x, offset_y, listed, window)
     })
   } else {
-    self.prepaint_clipped(bounds, offset_x, offset_y, window)
+    self.prepaint_clipped(bounds, offset_x, offset_y, listed, window)
   }
 }
 
@@ -678,14 +736,24 @@ fn Div::prepaint_clipped(
   bounds : @scene.Bounds,
   offset_x : Float,
   offset_y : Float,
+  listed : Bool,
   window : Window,
 ) -> Unit {
   match self.clip_mask(bounds) {
     None => self.prepaint_content(bounds, offset_x, offset_y, window)
-    Some(mask) =>
+    Some(mask) => {
+      let outer = if window.a11y_on {
+        window.a11y_clip(mask.bounds, listed)
+      } else {
+        None
+      }
       window.with_mask(mask, () => {
         self.prepaint_content(bounds, offset_x, offset_y, window)
       })
+      if window.a11y_on {
+        window.a11y.clip = outer
+      }
+    }
   }
 }
 
@@ -699,12 +767,18 @@ fn Div::prepaint_content(
 ) -> Unit {
   // 子元素预绘制时看得到本元素的边框盒，见 `Window::parent_bounds`
   window.parent_bounds.push(bounds)
+  if self.locale is Some(locale) {
+    window.locale_stack.push(locale)
+  }
   if text_refinement_is_empty(self.style.text) {
     self.prepaint_children(bounds, offset_x, offset_y, window)
   } else {
     window.with_text_style(self.style.text, () => {
       self.prepaint_children(bounds, offset_x, offset_y, window)
     })
+  }
+  if self.locale is Some(_) {
+    window.locale_stack.pop() |> ignore
   }
   window.parent_bounds.pop() |> ignore
 }
@@ -937,10 +1011,16 @@ fn Div::paint_children(
 
 ///|
 fn Div::paint_children_styled(self : Div, window : Window) -> Unit {
+  if self.locale is Some(locale) {
+    window.locale_stack.push(locale)
+  }
   if text_refinement_is_empty(self.style.text) {
     self.paint_child_loop(window)
   } else {
     window.with_text_style(self.style.text, () => self.paint_child_loop(window))
+  }
+  if self.locale is Some(_) {
+    window.locale_stack.pop() |> ignore
   }
 }
 
@@ -1034,7 +1114,16 @@ fn Div::paint_contents(
   if ia.group is Some(name) && ia.hitbox is Some(hitbox) {
     window.push_group(name, hitbox, ia.global_id)
   }
+  if self.scroll is Some(handle) {
+    window.scroll_frames.push({
+      handle,
+      view: window.transform.map_bounds(bounds),
+    })
+  }
   self.paint_children(clip, window)
+  if self.scroll is Some(_) {
+    window.scroll_frames.pop() |> ignore
+  }
   if tab_group is Some(_) {
     window.tab_stops.end_group()
   }
@@ -1048,36 +1137,7 @@ fn Div::paint_contents(
     !self.scrollbars_hidden &&
     clip is Some(clip) &&
     ia.hitbox is Some(hitbox) {
-    if scrollbar_track(clip.bounds) is Some(track) &&
-      scrollbar_thumb(track, bounds.height, scroll) is Some(thumb) {
-      window.paint_quad(
-        thumb,
-        background=@scene.rgba(
-          if scroll.is_dragging() {
-            0x0000007AU
-          } else {
-            0x00000047U
-          },
-        ),
-        corner_radii=@scene.Corners::all(scrollbar_width / 2.0),
-      )
-      register_scrollbar_drag(scroll, track, thumb, hitbox, window)
-    }
-    if scrollbar_track_x(clip.bounds) is Some(track) &&
-      scrollbar_thumb_x(track, bounds.width, scroll) is Some(thumb) {
-      window.paint_quad(
-        thumb,
-        background=@scene.rgba(
-          if scroll.is_dragging_x() {
-            0x0000007AU
-          } else {
-            0x00000047U
-          },
-        ),
-        corner_radii=@scene.Corners::all(scrollbar_width / 2.0),
-      )
-      register_scrollbar_drag_x(scroll, track, thumb, hitbox, window)
-    }
+    paint_scrollbars(scroll, clip.bounds, bounds, hitbox, window)
   }
   if has_node {
     window.pop_dispatch_node()
@@ -1140,19 +1200,24 @@ fn Div::register_mouse_listeners(
     })
   }
   for handler in ia.hover_listeners {
-    // 以本帧绘制时的悬停状态为起点，之后每次移动比较一次，变了才调用
+    // 以本帧绘制时的悬停状态为起点，之后每次移动比较一次，变了才调用。鼠标直接离开窗口
+    // 时没有最后一次移动，`mouse_exited` 同步调用同一个检查（见 `Window::on_hover_check`）
     let was_hovered = Ref(
       !window.app.has_active_drag() && window.is_hovered(hitbox),
     )
+    let check = (window : Window, app : App) => {
+      let hovered = !app.has_active_drag() && window.is_hovered(hitbox)
+      if hovered != was_hovered.val {
+        was_hovered.val = hovered
+        handler(hovered, window, app)
+      }
+    }
     window.on_mouse_event((event, phase, window, app) => {
       if phase is Bubble && event is Move(_) {
-        let hovered = !app.has_active_drag() && window.is_hovered(hitbox)
-        if hovered != was_hovered.val {
-          was_hovered.val = hovered
-          handler(hovered, window, app)
-        }
+        check(window, app)
       }
     })
+    window.on_hover_check(check)
   }
   for handler in ia.scroll_wheel {
     window.on_mouse_event((event, phase, window, app) => {
@@ -1161,10 +1226,14 @@ fn Div::register_mouse_listeners(
       }
     })
   }
-  // 点到外面：捕获阶段，鼠标不在本元素上
+  // 点到外面：捕获阶段，鼠标不在本元素上，也不在里面打开的弹层上
+  let (first_deferred, end_deferred) = ia.deferred
   for handler in ia.mouse_down_out {
     window.on_mouse_event((event, phase, window, app) => {
-      if phase is Capture && event is Down(e) && !window.is_hovered(hitbox) {
+      if phase is Capture &&
+        event is Down(e) &&
+        !window.is_hovered(hitbox) &&
+        !window.hovers_opened_layer(first_deferred, end_deferred) {
         handler(e, window, app)
       }
     })

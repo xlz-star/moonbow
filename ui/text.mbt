@@ -222,6 +222,9 @@ fn layout_text(
 
 ///|
 pub impl Element for Text with fn prepaint(self, bounds, window) {
+  if window.a11y_on {
+    window.a11y_text(self.content, bounds)
+  }
   if window.inspecting {
     window.inspect_record(
       Text,
@@ -554,6 +557,9 @@ pub impl Element for StyledText with fn request_layout(self, window) {
 
 ///|
 pub impl Element for StyledText with fn prepaint(self, bounds, window) {
+  if window.a11y_on {
+    window.a11y_text(self.content, bounds)
+  }
   if window.inspecting {
     window.inspect_record(
       Text,
@@ -589,6 +595,9 @@ pub impl Element for StyledText with fn prepaint(self, bounds, window) {
           ),
           cursor=Pointer,
         )
+        if !window.inert {
+          window.hitboxes[window.hitboxes.length() - 1].clickable = true
+        }
         self.hitboxes.push((i, hitbox))
       }
     }

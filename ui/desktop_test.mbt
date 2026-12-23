@@ -18,3 +18,35 @@ test "退出被拒绝时保留其他窗口，关闭只释放本窗口一次" {
   second.dispose()
   assert_true(app.active_window() is None)
 }
+
+///|
+struct Backdrop {
+  color : Ref[@scene.Rgba]
+}
+
+///|
+impl @ui.Render for Backdrop with fn render(self, window, _cx) {
+  window.set_background(self.color.val)
+  @ui.div().size_full().into_any()
+}
+
+///|
+test "窗口底色：没设过是空的；在 render 里设，当帧就能读到，颜色不变时不会一直重画" {
+  let app = @ui.App::new()
+  let window = @ui.Window::new(app)
+  assert_eq(window.background(), None)
+  let color = Ref(@scene.rgb(0xFFFFFFU))
+  window.set_root(app.new_entity(_ => Backdrop::{ color, }))
+  let draw = () => window.render_root(400.0, 300.0, 1.0) |> ignore
+  draw()
+  assert_eq(window.background(), Some(@scene.rgb(0xFFFFFFU)))
+  color.val = @scene.rgb(0x0A0A0AU)
+  window.refresh()
+  draw()
+  assert_eq(window.background(), Some(@scene.rgb(0x0A0A0AU)))
+  draw()
+  assert_false(window.is_dirty())
+  // 事件里改：要重画一帧才看得到
+  window.set_background(@scene.rgb(0xF1F5F9U))
+  assert_true(window.is_dirty())
+}

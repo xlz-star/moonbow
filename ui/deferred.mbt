@@ -35,6 +35,9 @@ priv struct DeferredDraw {
   /// 原位置继承到的文字样式（布局阶段的文字样式栈顶），推迟预绘制、绘制时压回
   /// 栈里，`Window::text_style` 和在原位置时一样（GPUI 的 `text_style_stack`）
   text : ResolvedText
+  /// 原位置的语言覆盖（`Div::locale` 的栈顶，没有时为 `None`），推迟预绘制、绘制时
+  /// 压回栈里，`Window::locale` 和在原位置时一样
+  locale : @i18n.Locale?
   /// 原位置绘制时已压进栈的文字颜色（状态样式、祖先设的），见
   /// `Window::inherited_text_color`；`Deferred` 绘制时记下，推迟绘制时还原
   mut paint_colors : Array[@scene.Rgba]
@@ -42,6 +45,10 @@ priv struct DeferredDraw {
   mut dispatch_parent : Int32
   /// 原位置的检查记录，推迟预绘制的内容挂在它下面，见 `inspect.mbt`
   inspect_parent : Int32
+  /// 登记它时正在预绘制的推迟元素的下标，在主树里为 -1
+  owner : Int32
+  /// 预绘制时登记的命中区域在 `Window::hitboxes` 里的范围，不含终点
+  mut hitboxes : (Int32, Int32)
 }
 
 ///|
@@ -116,11 +123,14 @@ pub impl Element for Deferred with fn prepaint(self, bounds, window) {
     transform: window.transform,
     parent: window.parent_bounds.last(),
     text: window.text_style(),
+    locale: window.locale_stack.last(),
     paint_colors: [],
     priority,
     processed: false,
     dispatch_parent: 0,
     inspect_parent: window.inspect_parent,
+    owner: window.deferred_current,
+    hitboxes: (0, 0),
   })
 }
 
@@ -175,6 +185,8 @@ fn Window::prepaint_deferred(self : Window) -> Unit {
     self.enter_element_path(draw.element_ids)
     self.painting_view = draw.view
     self.deferred_floor = Some(draw.priority)
+    self.deferred_current = i
+    let first_hitbox = self.hitboxes.length()
     self.inspect_parent = draw.inspect_parent
     // 原位置的父元素：树已经预绘制完，栈是空的，换成登记时记下的
     self.parent_bounds.clear()
@@ -184,17 +196,57 @@ fn Window::prepaint_deferred(self : Window) -> Unit {
     draw.child.bounds = draw.bounds
     // 原位置继承到的文字样式：预绘制时 `Window::text_style` 和在原位置时一样
     self.text_styles.push(draw.text)
+    if draw.locale is Some(locale) {
+      self.locale_stack.push(locale)
+    }
     self.with_absolute_transform(draw.transform, () => {
       draw.child.element.prepaint(draw.bounds, self)
     })
+    draw.hitboxes = (first_hitbox, self.hitboxes.length())
     self.text_styles.pop() |> ignore
+    if draw.locale is Some(_) {
+      self.locale_stack.pop() |> ignore
+    }
   }
   self.parent_bounds.clear()
   self.inspect_parent = -1
   self.deferred_floor = None
+  self.deferred_current = -1
   self.element_ids.clear()
   self.painting_view = -1
   self.layout_state = layout
+}
+
+///|
+/// 鼠标停在从某个元素里打开的弹层上：最上层的命中区域在下标从 `first` 到 `end`（不含）的
+/// 推迟元素里，包括它们里面再推迟的元素。框架画的选择手柄和编辑菜单属于正在编辑的文字，
+/// 对哪个元素都不算外面。
+fn Window::hovers_opened_layer(
+  self : Window,
+  first : Int32,
+  end : Int32,
+) -> Bool {
+  let (first_selection, end_selection) = self.touch_sel.hitboxes
+  guard (first < end || first_selection < end_selection) &&
+    self.hovered.get(0) is Some(top) else {
+    return false
+  }
+  guard self.hitboxes.search_by(hitbox => hitbox.id == top) is Some(index) else {
+    return false
+  }
+  if index >= first_selection && index < end_selection {
+    return true
+  }
+  let mut layer = self.deferred_draws
+    .search_by(draw => index >= draw.hitboxes.0 && index < draw.hitboxes.1)
+    .unwrap_or(-1)
+  while layer >= 0 {
+    if layer >= first && layer < end {
+      return true
+    }
+    layer = self.deferred_draws[layer].owner
+  }
+  false
 }
 
 ///|
@@ -208,6 +260,9 @@ fn Window::paint_deferred(self : Window) -> Unit {
     // 还原原位置的文字样式和绘制阶段的文字颜色栈：推迟绘制的内容继承祖先的
     // 文字颜色（包括悬停等状态样式改的），和画在原位置时一样
     self.text_styles.push(draw.text)
+    if draw.locale is Some(locale) {
+      self.locale_stack.push(locale)
+    }
     self.paint_text_colors.clear()
     for color in draw.paint_colors {
       self.paint_text_colors.push(color)
@@ -215,6 +270,9 @@ fn Window::paint_deferred(self : Window) -> Unit {
     self.with_absolute_transform(draw.transform, () => draw.child.paint(self))
     self.paint_text_colors.clear()
     self.text_styles.pop() |> ignore
+    if draw.locale is Some(_) {
+      self.locale_stack.pop() |> ignore
+    }
   }
   self.element_ids.clear()
   self.painting_view = -1

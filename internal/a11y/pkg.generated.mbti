@@ -1,0 +1,82 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/a11y"
+
+import {
+  "Milky2018/moon_accesskit",
+  "xlz-star/moonbow/i18n",
+}
+
+// Values
+pub fn adjustable(@moon_accesskit.Node) -> Bool
+
+pub fn description_without(@moon_accesskit.Node, Array[String]) -> String?
+
+pub fn is_container(@moon_accesskit.Role) -> Bool
+
+pub fn is_text_input(@moon_accesskit.Role) -> Bool
+
+pub fn sort_word(@moon_accesskit.SortDirection, Words) -> String
+
+pub fn state_words(@moon_accesskit.Node, Words, (State) -> Bool) -> Array[String]
+
+pub fn toggle_word(@moon_accesskit.Role, Bool, Words) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) enum State {
+  Checked
+  Mixed
+  Current
+  Expanded
+  Level
+  Position
+  Sort
+  Popup
+  Multiselectable
+  ReadOnly
+  Required
+  Invalid
+  Busy
+}
+
+pub(all) struct Words {
+  current : String
+  current_page : String
+  current_step : String
+  current_location : String
+  current_date : String
+  current_time : String
+  checked : String
+  unchecked : String
+  mixed : String
+  on : String
+  off : String
+  expanded : String
+  collapsed : String
+  level : String
+  position : String
+  sorted_ascending : String
+  sorted_descending : String
+  sorted : String
+  popup_menu : String
+  popup_listbox : String
+  popup_tree : String
+  popup_grid : String
+  popup_dialog : String
+  multiselectable : String
+  read_only : String
+  required : String
+  invalid : String
+  busy : String
+  close : String
+  expand : String
+  collapse : String
+  show_menu : String
+}
+pub fn Words::of(@i18n.Locale) -> Self
+
+// Type aliases
+
+// Traits

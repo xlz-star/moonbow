@@ -538,3 +538,32 @@ test "保留文字排版后跨过折行阈值，行高和下方元素跟随更�
     }
   }
 }
+
+///|
+test "保留布局树：换到别的汉字地区时重新测量，同一地区沿用" {
+  let app = @ui.App::new()
+  let window = @ui.Window::new(app)
+  let calls = Ref(0)
+  let frame = () => {
+    window.draw(
+      @ui.div()
+      .child(
+        @ui.AnyElement::new(Probe::{ key: Some("probe"), width: 40.0, calls, }),
+      )
+      .into_any(),
+      400.0,
+      300.0,
+      1.0,
+    )
+  }
+  frame()
+  let first = calls.val
+  assert_true(first > 0)
+  // 英文换法文：汉字字形不变，测量结果照用
+  app.set_locale(@i18n.Locale::of("fr"))
+  frame()
+  assert_eq(calls.val, first)
+  app.set_locale(@i18n.Locale::of("ja"))
+  frame()
+  assert_true(calls.val > first)
+}

@@ -73,8 +73,10 @@ pub fn Div::on_click(
 
 ///|
 /// 鼠标在本元素外按下时调用（捕获阶段，任意按键），用来在点外面时关闭弹出
-/// 层。处理里调用 `window.stop_propagation()` 的话，这次按下只用来关闭，不
-/// 再传给下面的元素（点打开它的按钮时不会关了又打开）。
+/// 层。从本元素里打开的弹层（`deferred`）画在它的范围之外，按在那上面不算点外面。
+/// 处理里调用 `window.stop_propagation()` 的话，这次按下只用来关闭，不
+/// 再传给下面的元素（点打开它的按钮时不会关了又打开）；弹层可能嵌套时改用
+/// `window.consume_press()`，其他弹层也能收到。
 pub fn Div::on_mouse_down_out(
   self : Div,
   handler : (MouseDownEvent, Window, App) -> Unit,

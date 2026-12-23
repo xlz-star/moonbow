@@ -145,7 +145,7 @@ fn text_input_bindings() -> Array[KeyBinding] {
     ("cmd-down", input_doc_end),
     ("escape", input_escape),
   ]
-  if !@host.MACOS && !@host.IOS {
+  if !@host.command_is_platform() {
     keys.append([
       ("ctrl-a", input_select_all),
       ("ctrl-c", input_copy),
@@ -212,6 +212,8 @@ struct TextInput {
   mut mask : PasswordMask?
   mut placeholder : String
   mut style : TextInputStyle
+  /// 每次渲染时取外观的函数，见 `TextInput::set_style_fn`
+  mut style_fn : (() -> TextInputStyle)?
   /// 选区，起点不大于终点；为空时就是光标位置
   mut selected : (Int32, Int32)
   /// 光标在选区起点（向左扩选）
@@ -232,6 +234,10 @@ struct TextInput {
   max_lines : Int32
   /// 拥有者加的按键上下文，见 `TextInput::set_key_context`
   mut extra_context : String
+  /// 读屏读出的名字（`TextInput::set_a11y_label`）
+  mut a11y_label : String?
+  /// 给输入框命名的元素编号（`TextInput::set_a11y_labelled_by`）
+  mut a11y_labelled_by : Array[String]
   /// 连续上下移动光标时保持的列（相对文字区域左边缘）
   mut goal_x : Float?
   /// 按下鼠标后拖动选择中
@@ -309,10 +315,12 @@ let caret_blink_interval : Double = 500.0
 /// `Password` 始终单行，按字素遮罩，
 /// 禁止复制和剪切，不保留撤销历史，不启用一次性码提示。`text()` 仍可读取原文。
 /// `return_key=Next` 和 `Done` 分别请求下一项和完成键。`one_time_code=true` 提示一次性码。
+/// `style` 是固定的外观；外观要跟着主题变时改用 `style_fn`，见 `TextInput::set_style_fn`。
 pub fn TextInput::new(
   cx : Context[TextInput],
   placeholder~ : String = "",
   style~ : TextInputStyle = TextInputStyle::default(),
+  style_fn? : () -> TextInputStyle,
   multiline~ : Bool = false,
   min_lines? : Int32,
   max_lines~ : Int32 = 8,
@@ -336,6 +344,7 @@ pub fn TextInput::new(
     mask: None,
     placeholder,
     style,
+    style_fn,
     code_editor,
     selected: (0, 0),
     reversed: false,
@@ -348,6 +357,8 @@ pub fn TextInput::new(
     min_lines: min_lines.map(n => n.clamp(min=1, max=max_lines)),
     max_lines,
     extra_context: "",
+    a11y_label: None,
+    a11y_labelled_by: [],
     goal_x: None,
     selecting: false,
     layout: None,
@@ -372,18 +383,35 @@ pub fn TextInput::text(self : TextInput) -> String {
 }
 
 ///|
+/// 现在的外观。
 pub fn TextInput::style(self : TextInput) -> TextInputStyle {
-  self.style
+  match self.style_fn {
+    Some(style) => style()
+    None => self.style
+  }
 }
 
 ///|
-/// 换掉外观并重绘。
+/// 换成固定的外观并重绘，之前用 `set_style_fn` 设的函数不再起作用。
 pub fn TextInput::set_style(
   self : TextInput,
   style : TextInputStyle,
   cx : Context[TextInput],
 ) -> Unit {
   self.style = style
+  self.style_fn = None
+  cx.notify()
+}
+
+///|
+/// 每次渲染时调用 `style` 取外观并重绘。外观由全局状态（主题）决定时用它：主题变了、窗口
+/// 重画，输入框就跟着变，不用逐个 `set_style`。
+pub fn TextInput::set_style_fn(
+  self : TextInput,
+  style : () -> TextInputStyle,
+  cx : Context[TextInput],
+) -> Unit {
+  self.style_fn = Some(style)
   cx.notify()
 }
 
@@ -434,6 +462,34 @@ pub fn TextInput::set_key_context(
 ) -> Unit {
   if self.extra_context != context {
     self.extra_context = context
+    cx.notify()
+  }
+}
+
+///|
+/// 读屏读出的名字（“邮箱”）。输入框没有可见的标签文字时用它；有标签元素时用
+/// `set_a11y_labelled_by`。传 `None` 去掉。
+pub fn TextInput::set_a11y_label(
+  self : TextInput,
+  label : String?,
+  cx : Context[TextInput],
+) -> Unit {
+  if self.a11y_label != label {
+    self.a11y_label = label
+    cx.notify()
+  }
+}
+
+///|
+/// 给输入框命名的元素（`Div::id`）：读屏读出那些元素的文字。同名的取编号路径和
+/// 输入框重合最长的那个（见 `Div::a11y_labelled_by`）。传空数组去掉。
+pub fn TextInput::set_a11y_labelled_by(
+  self : TextInput,
+  ids : Array[String],
+  cx : Context[TextInput],
+) -> Unit {
+  if self.a11y_labelled_by != ids {
+    self.a11y_labelled_by = ids
     cx.notify()
   }
 }
@@ -977,8 +1033,13 @@ fn TextInput::cut(self : TextInput, cx : Context[TextInput]) -> Unit {
 
 ///|
 fn TextInput::paste(self : TextInput, cx : Context[TextInput]) -> Unit {
-  if cx.app().read_clipboard() is Some(text) {
+  let app = cx.app()
+  if app.read_clipboard() is Some(text) {
     self.paste_text(text, cx)
+  } else if app.paste_request is Some(request) &&
+    app.clipboard_has_text() &&
+    app.active_window() is Some(window) {
+    request(window, cx.entity())
   }
 }
 
@@ -1125,8 +1186,10 @@ fn TextInput::cursor_bounds(self : TextInput) -> @scene.Bounds {
 let cursor_width : Float = 2.0
 
 ///|
-pub impl Render for TextInput with fn render(self, _window, cx) {
-  let style = self.style
+pub impl Render for TextInput with fn render(self, window, cx) {
+  // 布局和绘制读 `self.style`，这里取一次，保证同一帧用的是同一份
+  let style = self.style()
+  self.style = style
   let root = div()
     .w_full()
     .px(style.padding_x)
@@ -1318,6 +1381,9 @@ pub impl Render for TextInput with fn render(self, _window, cx) {
       cx.handler((this, _, cx) => this.replace_text_in_range(None, "\n", cx)),
     )
     |> ignore
+  }
+  if window.a11y_on {
+    self.describe_for_accessibility(root, cx)
   }
   root
   .child(
@@ -1756,13 +1822,25 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
       })
     },
   )
+  // 触屏选择激活时，登记操作选区的接口（手柄、菜单、放大镜都靠它）
+  if focused && window.touch_selection_key() == Some(state.touch_key()) {
+    window.register_selection_owner(TextInput::touch_owner(input, window, app))
+  }
   guard self.hitbox is Some(hitbox) else { return }
   // 按下定位光标（按住 Shift 时扩选），拖动时扩选；松开结束拖动，不论鼠标在哪
   window.on_mouse_event((event, phase, window, app) => {
     guard phase is Bubble else { return }
     match event {
+      // 手指长按：选词并显示手柄和菜单，不是鼠标右键的上下文菜单
+      Down(e) if e.button is Right &&
+        window.touch_input() &&
+        window.is_hovered(hitbox) =>
+        input.update(app, (this, cx) => {
+          this.touch_select(window, input, Some(e.position), cx)
+        })
       Down(e) if e.button is Left && window.is_hovered(hitbox) =>
         input.update(app, (this, cx) => {
+          window.end_touch_selection()
           // 组字时点击输入框：按原样接受预编辑文字，并让输入法结束这次组字
           if this.marked is Some(_) {
             this.marked = None
@@ -1772,7 +1850,13 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
           let index = this.index_for_mouse(e.position)
           match window.click_count() {
             // 双击选词，三击全选
-            2 => this.select_word_at(index, cx)
+            2 => {
+              this.select_word_at(index, cx)
+              if window.touch_input() {
+                // 触屏双击选词：和长按一样显示手柄和菜单
+                this.touch_select(window, input, None, cx)
+              }
+            }
             n if n >= 3 => this.select_all(cx)
             _ => {
               this.selecting = true
@@ -1880,16 +1964,24 @@ fn next_boundary(text : String, offset : Int32) -> Int32 {
 }
 
 ///|
-/// 词段（UAX #29）：(起点, 终点, 是否是词)。只含空白或标点的段不算词。
+/// 词段：(起点, 终点, 是否是词)。按 UAX #29 切分，其中连续的汉字（UAX #29 把每个汉字
+/// 切成一段）再按词典合并成词，见 `cjk_words.mbt`。只含空白或标点的段不算词。
 fn word_segments(text : String) -> Array[(Int32, Int32, Bool)] {
-  let segments = []
+  let raw = []
   let mut offset = 0
   for segment in @segmentation.word_segments(text[:]).iter() {
     let end = offset + segment.length()
-    segments.push((offset, end, segment.iter().any(is_word_char)))
+    let mut han : Char? = None
+    for c in segment {
+      if is_han(c) {
+        han = Some(c)
+      }
+      break
+    }
+    raw.push((offset, end, segment.iter().any(is_word_char), han))
     offset = end
   }
-  segments
+  refine_cjk_segments(raw)
 }
 
 ///|

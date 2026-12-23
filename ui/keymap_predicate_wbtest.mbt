@@ -1,8 +1,8 @@
 // 按键绑定的上下文谓词在键位表里的行为：移植自 GPUI `keymap.rs` 里用到谓词的测试
 // （`binding_enabled`、深度优先级、`NoAction` 禁用）。GPUI 的 `Keymap::bindings_for_input`
-// 对应 `resolve_bindings`，`Keymap::binding_enabled` 对应 `binding_depth`（这里没有
-// 它的 `Option`，不生效是 -1）。GPUI 里的多键序列、来源优先级（meta）和 `Unbind`
-// 这个框架没有，对应的测试不移植。
+// 对应 `resolve_input`，`Keymap::binding_enabled` 对应 `binding_depth`（这里没有
+// 它的 `Option`，不生效是 -1）。多键序列、来源优先级和 `Unbind` 的测试在
+// `key_sequence_test.mbt`、`keymap_source_test.mbt`。
 
 ///|
 fn kp_ctx(source : String) -> KeyContext {
@@ -21,9 +21,9 @@ fn kp_input(
   stack : Array[String],
 ) -> Array[KeyBinding] {
   let contexts = stack.map(kp_ctx)
-  resolve_bindings(bindings, Keystroke::parse(keys), binding => {
+  resolve_input(bindings, [Keystroke::parse(keys)], binding => {
     binding_depth(binding, contexts)
-  })
+  }).bindings
 }
 
 ///|

@@ -121,6 +121,7 @@ pub fn PlatformEditor::edit(
     window.active_input_handler() is Some(handler) else {
     return
   }
+  window.input_reveal.typed = true
   window.app.update(() => {
     apply_edit(handler, text, selection, self.marked, marked)
     if (handler.selected_range)() != selection {

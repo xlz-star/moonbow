@@ -154,3 +154,32 @@ pub fn Window::dispatch_touch(self : Window, event : TouchEvent) -> Bool {
     }
   })
 }
+
+///|
+/// 移动端宿主识别出的轻点：一次交付左键的按下和松开，手指抬起后没有悬停。
+/// 期间 `Window::touch_input` 为真，输入框据此区分手指轻点和鼠标点击。
+pub fn Window::dispatch_tap(self : Window, position : Point) -> Unit {
+  self.dispatch_touch_click(position, Left)
+}
+
+///|
+/// 移动端宿主识别出的长按：和桌面的右键一样交付按下和松开（上下文菜单），
+/// 期间 `Window::touch_input` 为真：输入框和可选文本在这时选词并显示选择手柄，
+/// 而不是弹出上下文菜单。
+pub fn Window::dispatch_long_press(self : Window, position : Point) -> Unit {
+  self.dispatch_touch_click(position, Right)
+}
+
+///|
+fn Window::dispatch_touch_click(
+  self : Window,
+  position : Point,
+  button : MouseButton,
+) -> Unit {
+  let modifiers = Modifiers::none()
+  self.touch_sel.touch_origin = true
+  self.dispatch_mouse_event(Down({ position, button, modifiers, }))
+  self.dispatch_mouse_event(Up({ position, button, modifiers, }))
+  self.touch_sel.touch_origin = false
+  self.mouse_exited()
+}

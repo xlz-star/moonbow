@@ -58,6 +58,8 @@ priv struct RegisteredInput {
   handler : InputHandler
   keyboard : KeyboardOptions
   set_selection : (((Int32, Int32)) -> Unit)?
+  /// 外层的滚动容器，从外到内，见 `Window::reveal_input`
+  scrollers : Array[ScrollFrame]
 }
 
 ///|
@@ -91,6 +93,7 @@ pub fn Window::handle_input(
       handler,
       keyboard,
       set_selection,
+      scrollers: self.scroll_frames.copy(),
     })
   }
 }
@@ -127,6 +130,47 @@ pub fn Window::dispatch_ime_selection(
 }
 
 ///|
+/// 窗口坐标 `position` 是不是点在正在输入的控件上：跟踪这个焦点的元素（含内边距和边框），
+/// 或者它的选择手柄、框架自绘的编辑菜单。被上层挡住的不算，没有正在输入的控件时是 `false`。
+/// 基于最近一帧；软键盘由宿主控制去留时，点在别处据此收起。
+pub fn Window::text_input_contains(self : Window, position : Point) -> Bool {
+  guard self.input_handler is Some(input) && self.focused == Some(input.focus) else {
+    return false
+  }
+  for i = self.hitboxes.length() - 1; i >= 0; i = i - 1 {
+    let hitbox = self.hitboxes[i]
+    if hitbox.contains(position) {
+      if hitbox.focus == input.focus {
+        return true
+      }
+      if hitbox.occlude {
+        return false
+      }
+    }
+  }
+  false
+}
+
+///|
+/// 窗口坐标 `position` 处有没有能点的元素：声明了点击的，或者处理按下并指定了指针形状的
+/// （滑块、分隔条、标签）。只是能聚焦的、可选中的静态文字、只拦截按下的容器不算，被上层
+/// 挡住的不算。基于最近一帧；软键盘由宿主控制去留时，点这些元素键盘保持原状。
+pub fn Window::clickable_contains(self : Window, position : Point) -> Bool {
+  for i = self.hitboxes.length() - 1; i >= 0; i = i - 1 {
+    let hitbox = self.hitboxes[i]
+    if hitbox.contains(position) {
+      if hitbox.clickable {
+        return true
+      }
+      if hitbox.occlude {
+        return false
+      }
+    }
+  }
+  false
+}
+
+///|
 /// 当前是否有获得焦点的文字输入元素；平台层据此开关输入法。
 pub fn Window::accepts_text_input(self : Window) -> Bool {
   self.active_input_handler() is Some(_)
@@ -141,6 +185,7 @@ pub fn Window::dispatch_ime_preedit(
   selected : (Int32, Int32)?,
 ) -> Unit {
   if self.active_input_handler() is Some(handler) {
+    self.input_reveal.typed = true
     self.app.update(() => (handler.replace_and_mark_text)(None, text, selected))
   }
 }
@@ -149,6 +194,7 @@ pub fn Window::dispatch_ime_preedit(
 /// 输入法提交文字：替换预编辑区（没有时替换选区）。
 pub fn Window::dispatch_ime_commit(self : Window, text : String) -> Unit {
   if self.active_input_handler() is Some(handler) {
+    self.input_reveal.typed = true
     self.app.update(() => (handler.replace_text)(None, text))
   }
 }

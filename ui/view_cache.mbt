@@ -35,7 +35,12 @@ priv struct PhaseMark {
   hitboxes : Int32
   deferred : Int32
   inspect : Int32
+  /// 阶段开始时无障碍条目和遮挡区域的数量
+  a11y : (Int32, Int32)
   target : BackTarget?
+  platform_views : Int32
+  /// 阶段开始时场景里的图元数：原生视图录下的位置相对它
+  scene : SceneCounts
 }
 
 ///|
@@ -53,7 +58,11 @@ priv struct PhaseRecord {
   deferred : Bool
   /// 登记的检查记录，父记录在阶段之外的是 -1，见 `Window::record_inspect`
   inspect : Array[InspectRecord]
+  /// 登记的无障碍条目；没人要语义时是 `None`，见 `accessibility_frame.mbt`
+  a11y : A11ySlice?
   target : BackTarget?
+  /// 绘制过的原生视图，场景里的位置相对阶段开始时的图元数
+  platform_views : Array[PlatformViewEntry]
 }
 
 ///|
@@ -66,6 +75,8 @@ priv struct ViewCacheEntry {
   paint : PhaseRecord
   scene : @scene.SceneRecording
   listeners : Array[MouseListener]
+  /// 视图里登记的悬停检查（`Window::on_hover_check`），沿用时和鼠标监听者一起重放
+  hover_checks : Array[(Window, App) -> Unit]
   /// 键盘分发节点；父节点为 -1 表示开始绘制时的当前节点，否则是在这些节点
   /// 里的下标
   dispatch : Array[DispatchNode]
@@ -208,7 +219,10 @@ fn Window::phase_mark(self : Window) -> PhaseMark {
     hitboxes: self.hitboxes.length(),
     deferred: self.deferred_draws.length(),
     inspect: self.inspect_records.length(),
+    a11y: self.a11y_mark(),
     target: self.gestures.target,
+    platform_views: self.platform_views.entries.length(),
+    scene: SceneCounts::of(self.scene),
   }
 }
 
@@ -231,11 +245,20 @@ fn Window::record_phase(self : Window, mark : PhaseMark) -> PhaseRecord {
     hitboxes: self.hitboxes[mark.hitboxes:].to_owned(),
     deferred: self.deferred_draws.length() > mark.deferred,
     inspect: self.record_inspect(mark.inspect),
+    a11y: if self.a11y_on {
+      Some(self.a11y_slice(mark.a11y))
+    } else {
+      None
+    },
     target: if physical_equal(mark.target, self.gestures.target) {
       None
     } else {
       self.gestures.target
     },
+    platform_views: self.platform_views.entries[mark.platform_views:].map(e => {
+      ..e,
+      scene: e.scene.shift(mark.scene, -1),
+    }),
   }
 }
 
@@ -265,8 +288,18 @@ fn Window::replay_phase(self : Window, record : PhaseRecord) -> Unit {
     self.hitboxes.push(hitbox)
     self.caches.replayed_hitboxes.push(hitbox.id)
   }
+  let base = SceneCounts::of(self.scene)
+  for entry in record.platform_views {
+    self.platform_views.entries.push({
+      ..entry,
+      scene: entry.scene.shift(base, 1),
+    })
+  }
   if !record.inspect.is_empty() {
     self.replay_inspect(record.inspect)
+  }
+  if record.a11y is Some(slice) {
+    self.a11y_replay(slice)
   }
 }
 
@@ -277,6 +310,9 @@ fn Window::replay_paint(self : Window, entry : ViewCacheEntry) -> Unit {
   self.scene.replay(entry.scene)
   for listener in entry.listeners {
     self.mouse_listeners.push(listener)
+  }
+  for check in entry.hover_checks {
+    self.hover_checks.push(check)
   }
   let anchor = self.dispatch_current
   let base = self.next_dispatch_nodes.length()
@@ -367,6 +403,7 @@ impl Element for CachedView with fn paint(self, _bounds, window) {
   let mark = window.phase_mark()
   let scene_mark = window.scene.mark()
   let listeners = window.mouse_listeners.length()
+  let hover_checks = window.hover_checks.length()
   let dispatch = window.next_dispatch_nodes.length()
   let tab_stops = window.tab_stops.paint_index()
   let input_handler = window.next_input_handler
@@ -391,6 +428,7 @@ impl Element for CachedView with fn paint(self, _bounds, window) {
     paint: window.record_phase(mark),
     scene: window.scene.record_since(scene_mark),
     listeners: window.mouse_listeners[listeners:].to_owned(),
+    hover_checks: window.hover_checks[hover_checks:].to_owned(),
     dispatch: nodes,
     tab_stops: window.tab_stops.history[tab_stops:].to_owned(),
     input_handler: if physical_equal(window.next_input_handler, input_handler) {

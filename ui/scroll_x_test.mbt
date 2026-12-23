@@ -66,15 +66,9 @@ test "横向滚动：内容不撑大容器,偏移超出范围时收回到最大�
     height: 40.0,
   })
   assert_eq(bounds_of(window, color(8)).x, 40.0)
-  // 完全滚出可视区域的第 0~5 项不进场景：容器 + 第 6~9 项 + 横向滑块
-  let quads = window.scene().quads()
-  assert_eq(quads.length(), 6)
-  // 滑块在底部,宽度为可视比例 100 / 300,滚到底时贴着轨道右端
-  let thumb = quads[quads.length() - 1].bounds
-  assert_eq(thumb.height, 6.0)
-  assert_eq(thumb.y, 31.0)
-  assert_true((thumb.width - 94.0 / 3.0).abs() < 0.01)
-  assert_true((thumb.x + thumb.width - 97.0).abs() < 0.01)
+  // 完全滚出可视区域的第 0~5 项不进场景：容器 + 第 6~9 项；滚动条平时不显示，横向
+  // 滑块的位置和显隐见 `scrollbar_fade_test.mbt`
+  assert_eq(window.scene().quads().length(), 5)
 }
 
 ///|

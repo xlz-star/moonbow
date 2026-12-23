@@ -210,6 +210,10 @@ struct Img {
   mut placeholder : AnyElement?
   /// 宽度不超过可用宽度，见 `Img::shrink_to_fit`
   mut shrink : Bool
+  /// 给读屏读的描述，见 `Img::alt`
+  mut alt : String?
+  /// 纯装饰，读屏跳过，见 `Img::decorative`
+  mut decorative : Bool
 }
 
 ///|
@@ -223,7 +227,25 @@ pub fn img(source : ImageSource) -> Img {
     fallback: None,
     placeholder: None,
     shrink: false,
+    alt: None,
+    decorative: false,
   }
+}
+
+///|
+/// 图片的描述，读屏读它；图片放在按钮、链接里时它成为外层的名字的一部分。
+/// 没有描述又不是装饰的图片会被无障碍检查（`testing` 的
+/// `image_descriptions`）报告。
+pub fn Img::alt(self : Img, description : String) -> Img {
+  self.alt = Some(description)
+  self
+}
+
+///|
+/// 标记为纯装饰：读屏跳过，语义树里没有它。
+pub fn Img::decorative(self : Img) -> Img {
+  self.decorative = true
+  self
 }
 
 ///|
@@ -371,6 +393,9 @@ pub impl Element for Img with fn request_layout(self, window) {
 
 ///|
 pub impl Element for Img with fn prepaint(self, bounds, window) {
+  if window.a11y_on {
+    window.a11y_image(self.alt, self.decorative, bounds)
+  }
   let index = if window.inspecting {
     window.inspect_record(Image, bounds, enter=true)
   } else {

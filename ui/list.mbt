@@ -35,6 +35,8 @@ struct ListState {
   scroll : ScrollHandle
   /// 上一帧画出的滚动条偏移；拖动滚动条改了偏移时，按估计的高度跳过去
   mut shown_offset : Float
+  /// 上一帧排到了末尾，之后没有往回滚过
+  mut at_end : Bool
 }
 
 ///|
@@ -53,6 +55,7 @@ pub fn ListState::new(
     roots: LayoutRoots::new(),
     scroll: ScrollHandle::new(),
     shown_offset: 0.0,
+    at_end: false,
   }
 }
 
@@ -115,6 +118,7 @@ pub fn ListState::scroll_by(self : ListState, delta : Float) -> Bool {
     if self.top <= 0 && self.offset <= 0.0 {
       return false
     }
+    self.at_end = false
     self.follow_tail = false
   } else if self.follow_tail || self.count == 0 {
     return false
@@ -229,11 +233,13 @@ impl Element for List with fn prepaint(self, bounds, window) {
   if state.scroll.offset != state.shown_offset {
     state.jump_to(state.scroll.offset, estimate)
   }
+  state.at_end = false
   let built : @hashmap.HashMap[Int32, ListItem] = @hashmap.HashMap([])
   let measure = (i : Int32) => self.measure(i, bounds.width, built, window)
   let items : Array[ListItem] = []
   // 从最后一项往上排满一屏；内容不满一屏时按对齐方式贴在顶边或底边
   let fill_from_end = () => {
+    state.at_end = true
     items.clear()
     let mut used : Float = 0.0
     let mut i = state.count - 1
@@ -336,25 +342,12 @@ impl Element for List with fn paint(self, bounds, window) {
   guard self.hitbox is Some(hitbox) else { return }
   let state = self.state
   let scroll = state.scroll
-  if scrollbar_track(bounds) is Some(track) &&
-    scrollbar_thumb(track, bounds.height, scroll) is Some(thumb) {
-    window.paint_quad(
-      thumb,
-      background=@scene.rgba(
-        if scroll.is_dragging() {
-          0x0000007AU
-        } else {
-          0x00000047U
-        },
-      ),
-      corner_radii=@scene.Corners::all(scrollbar_width / 2.0),
-    )
-    register_scrollbar_drag(scroll, track, thumb, hitbox, window)
-  }
+  paint_scrollbars(scroll, bounds, bounds, hitbox, window, horizontal=false)
   // 滚轮：里面还能滚动的元素先处理；滚动只让列表所在的视图重画
   let view = window.painting_view
-  window.on_content_scroll(scroll, hitbox, Bubble, (e, momentum, window, _) => {
-    if momentum && e.delta_y < 0.0 && scroll.offset >= scroll.max_offset {
+  window.on_content_scroll(scroll, hitbox, Bubble, (e, _, window, _) => {
+    // 到底了就不拦，和滚动容器一样交给外层
+    if e.delta_y < 0.0 && state.at_end {
       return
     }
     if state.scroll_by(-e.delta_y) {

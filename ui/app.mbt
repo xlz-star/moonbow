@@ -43,8 +43,18 @@ struct App {
   window_requests : Array[WindowRequest]
   mut checking_quit : Bool
   bindings : Array[KeyBinding]
+  /// 挂起的按键序列最多等多久（毫秒），见 `App::set_pending_input_timeout`
+  mut pending_input_timeout : Double
+  /// 哪些挂起的序列会计时，见 `App::set_pending_input_timeout_policy`
+  mut pending_input_policy : PendingInputTimeout
+  /// 滚动条的显示方式，见 `App::set_scrollbar_visibility`
+  mut scrollbar_visibility : ScrollbarVisibility
   /// 剪贴板读写；默认只在进程内保存，平台层换成系统剪贴板
   mut clipboard : (() -> String?, (String) -> Unit)
+  /// 剪贴板里有没有文字，见 `App::clipboard_has_text`
+  mut clipboard_has_text : () -> Bool
+  /// 请系统授权一次粘贴，见 `App::set_paste_request`；没有为 `None`
+  mut paste_request : ((Window, Entity[TextInput]) -> Unit)?
   /// 读剪贴板里的图片（统一成 PNG 字节）；默认没有图片
   mut clipboard_image : () -> Bytes?
   /// 读剪贴板里的文件路径（访达里复制的文件）；默认没有
@@ -81,6 +91,10 @@ struct App {
   mut active_drag : AnyDrag?
   /// 输入框的光标是否闪烁，见 `App::set_caret_blink`
   mut caret_blink : Bool
+  /// 界面语言的状态：系统偏好、支持的语言、当前语言，见 `locale.mbt`
+  locale_state : LocaleState
+  /// 桌面外壳：应用名、菜单栏、托盘、通知回调，见 `desktop_shell.mbt`、`menu.mbt`
+  shell : DesktopShell
 }
 
 ///|
@@ -102,7 +116,12 @@ pub fn App::new() -> App {
     window_requests: [],
     checking_quit: false,
     bindings: [],
+    pending_input_timeout: default_pending_input_timeout,
+    pending_input_policy: Always,
+    scrollbar_visibility: WhenScrolling,
     clipboard: (() => memory.val, text => memory.val = Some(text)),
+    clipboard_has_text: () => memory.val is Some(text) && !text.is_empty(),
+    paste_request: None,
     clipboard_image: () => None,
     clipboard_files: () => [],
     notifier: (_, _) => (),
@@ -117,10 +136,12 @@ pub fn App::new() -> App {
     reduce_motion_owned: false,
     layout_direction: Ltr,
     layout_direction_owned: false,
+    locale_state: LocaleState::new(),
+    shell: DesktopShell::new(),
     active_drag: None,
     caret_blink: true,
   }
-  app.bind_keys(text_input_bindings())
+  app.bind_keys(text_input_bindings(), source=Framework)
   app
 }
 
@@ -136,13 +157,27 @@ pub fn App::set_caret_blink(self : App, blink : Bool) -> Unit {
 }
 
 ///|
-/// 换掉剪贴板的读写函数（平台层接入系统剪贴板时调用）。
+/// 换掉剪贴板的读写函数（平台层接入系统剪贴板时调用）。`has_text` 见
+/// `App::clipboard_has_text`，不给时读一次内容来判断。
 pub fn App::set_clipboard(
   self : App,
   read : () -> String?,
   write : (String) -> Unit,
+  has_text~ : () -> Bool = () => read() is Some(text) && !text.is_empty(),
 ) -> Unit {
   self.clipboard = (read, write)
+  self.clipboard_has_text = has_text
+}
+
+///|
+/// 系统不让应用直接读别的应用复制的内容、要用户每次点系统的粘贴按钮授权时（鸿蒙），由平台
+/// 层登记。输入框粘贴时读不到内容、剪贴板里又有文字，就调用 `request`；授权后平台把文字
+/// 交给 `TextInput::paste_text`。
+pub fn App::set_paste_request(
+  self : App,
+  request : (Window, Entity[TextInput]) -> Unit,
+) -> Unit {
+  self.paste_request = Some(request)
 }
 
 ///|
@@ -230,9 +265,17 @@ pub fn App::set_clock(self : App, clock : () -> Double) -> Unit {
 }
 
 ///|
-/// 读剪贴板里的文字；没有文字时返回 `None`。
+/// 读剪贴板里的文字；没有文字时返回 `None`。iOS 和 Android 会告诉用户应用读了剪贴板，iOS
+/// 还可能先弹窗征求同意，所以只在用户要粘贴时调用；只想知道能不能粘贴，用
+/// `App::clipboard_has_text`。
 pub fn App::read_clipboard(self : App) -> String? {
   (self.clipboard.0)()
+}
+
+///|
+/// 剪贴板里有没有文字。移动端不读内容，不会触发系统的提示和授权。
+pub fn App::clipboard_has_text(self : App) -> Bool {
+  (self.clipboard_has_text)()
 }
 
 ///|
@@ -366,9 +409,20 @@ fn App::notify(self : App, id : Int32) -> Unit {
 }
 
 ///|
-/// 登记按键绑定；后登记的绑定优先。
-pub fn App::bind_keys(self : App, bindings : Array[KeyBinding]) -> Unit {
-  self.bindings.append(bindings)
+/// 登记按键绑定；同一深度里后登记的优先，来源（`KeyBindingSource`）强的盖过弱的。
+/// 给了 `source` 时这批绑定都按它登记，不管绑定自己带的来源（框架或组件库登记自带
+/// 的键位用 `Framework`，应用的键位预设用 `Base`，不给时各绑定保持 `KeyBinding::new`
+/// 时的来源，默认 `User`）。
+pub fn App::bind_keys(
+  self : App,
+  bindings : Array[KeyBinding],
+  source? : KeyBindingSource,
+) -> Unit {
+  match source {
+    Some(source) =>
+      self.bindings.append(bindings.map(b => b.with_source(source)))
+    None => self.bindings.append(bindings)
+  }
 }
 
 ///|

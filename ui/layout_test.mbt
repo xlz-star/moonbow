@@ -411,14 +411,9 @@ test "纵向滚动：内容不撑大容器，偏移超出范围时收回到最�
     height: 100.0,
   })
   assert_eq(bounds_of(window, color(8)).y, 40.0)
-  // 完全滚出可视区域的第 0~5 项不进场景：容器 + 第 6~9 项 + 滚动条滑块
-  assert_eq(window.scene().quads().length(), 6)
-  // 滑块在右侧，长度为可视比例 100 / 300，滚到底时贴着轨道下端
-  let quads = window.scene().quads()
-  let thumb = quads[quads.length() - 1].bounds
-  assert_eq(thumb.x, 71.0)
-  assert_true((thumb.height - 94.0 / 3.0).abs() < 0.01)
-  assert_true((thumb.y + thumb.height - 97.0).abs() < 0.01)
+  // 完全滚出可视区域的第 0~5 项不进场景：容器 + 第 6~9 项；滚动条平时不显示，滑块的
+  // 位置和显隐见 `scrollbar_fade_test.mbt`
+  assert_eq(window.scene().quads().length(), 5)
 }
 
 ///|

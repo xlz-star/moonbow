@@ -110,21 +110,31 @@ test "list：底部对齐时内容不满一屏贴着底边，变多后跟着末�
 
 ///|
 test "list：没画过的项不留布局树；滚动条按估计的总高度画" {
-  let window = @ui.Window::new(@ui.App::new())
+  let now = Ref(0.0)
+  let app = @ui.App::new()
+  app.set_clock(() => now.val)
+  let window = @ui.Window::new(app)
   let heights : Array[Float] = Array::make(200, 25.0)
   let state = @ui.ListState::new(heights.length())
   assert_eq(draw_list(window, state, heights), [0, 1, 2, 3])
-  // 滚动条：长度约为可视高度 / 总高度（100 / 5000），至少 24
-  let thumb = window
+  let thumbs = () => {
+    window
     .scene()
     .quads()
     .iter()
     .filter(q => q.background == Solid(@scene.rgba(0x00000047U)))
     .to_array()
-  assert_eq(thumb.length(), 1)
-  assert_eq(thumb[0].bounds.height, 24.0)
+  }
+  // 滚动条平时不显示
+  assert_eq(thumbs().length(), 0)
   // 滚到第 100 项
   state.scroll_to_item(100)
   assert_eq(draw_list(window, state, heights), [100, 101, 102, 103])
   assert_eq(item_y(window, 100), 0.0)
+  // 滚动后滚动条淡入；淡入完成后长度约为可视高度 / 总高度（100 / 5000），至少 24
+  now.val = 200.0
+  draw_list(window, state, heights) |> ignore
+  let thumb = thumbs()
+  assert_eq(thumb.length(), 1)
+  assert_eq(thumb[0].bounds.height, 24.0)
 }

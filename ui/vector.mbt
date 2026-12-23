@@ -7,6 +7,10 @@ struct Svg {
   style : Style
   mut color : @scene.Rgba?
   mut resolved_color : @scene.Rgba
+  /// 给读屏读的描述，见 `Svg::alt`
+  mut alt : String?
+  /// 纯装饰，读屏跳过，见 `Svg::decorative`
+  mut decorative : Bool
 }
 
 ///|
@@ -17,7 +21,23 @@ pub fn svg(source : String) -> Svg {
     style: Style::new(),
     color: None,
     resolved_color: default_text.color,
+    alt: None,
+    decorative: false,
   }
+}
+
+///|
+/// 图标的描述，读屏读它；放在按钮里时成为按钮名字的一部分（图标按钮的名字）。
+pub fn Svg::alt(self : Svg, description : String) -> Svg {
+  self.alt = Some(description)
+  self
+}
+
+///|
+/// 标记为纯装饰：读屏跳过，语义树里没有它。
+pub fn Svg::decorative(self : Svg) -> Svg {
+  self.decorative = true
+  self
 }
 
 ///|
@@ -70,6 +90,9 @@ pub impl Element for Svg with fn request_layout(self, window) {
 
 ///|
 pub impl Element for Svg with fn prepaint(self, bounds, window) {
+  if window.a11y_on {
+    window.a11y_image(self.alt, self.decorative, bounds)
+  }
   if window.inspecting {
     window.inspect_record(Svg, bounds, color=self.resolved_color) |> ignore
   }

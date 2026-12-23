@@ -1,5 +1,7 @@
 import {
+  "Milky2018/moon_accesskit" @accesskit,
   "xlz-star/moonbow/background",
+  "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/image",
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
@@ -21,4 +23,8 @@ import {
   "moonbitlang/core/encoding/utf8",
 } for "test"
 
-supported_targets = "native"
+// 消息流测试用 C 线程产生消息，只有原生后端有。
+
+options(
+  targets: { "stream_test.mbt": [ "native" ] },
+)

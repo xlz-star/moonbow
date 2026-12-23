@@ -17,8 +17,14 @@ priv struct Hitbox {
   occlude : Bool
   cursor : CursorStyle?
   mut touch : TouchTarget?
+  /// 多指手势的处理器，见 `multitouch.mbt`
+  mut multi : MultiTarget?
   /// 登记它的元素所在的视图，悬停状态变了时重画；-1 表示不在任何视图里
   view : Int32
+  /// 元素跟踪的焦点句柄编号，没有为 -1，见 `Window::text_input_contains`
+  mut focus : Int32
+  /// 元素能点，见 `Window::clickable_contains`
+  mut clickable : Bool
 }
 
 ///|
@@ -62,6 +68,7 @@ fn root_dispatch_node() -> DispatchNode {
 fn Window::begin_interaction_frame(self : Window) -> Unit {
   self.hitboxes.clear()
   self.mouse_listeners.clear()
+  self.hover_checks.clear()
   // 本帧的分发树建在 `next_dispatch_nodes` 里，上一次画出来的 `dispatch_nodes`
   // 一直可读，画完才交换
   self.next_dispatch_nodes.clear()
@@ -89,6 +96,7 @@ fn Window::end_interaction_frame(self : Window) -> Unit {
   self.next_rendered_views = rendered
   self.input_handler = self.next_input_handler
   self.refresh_touch()
+  self.refresh_multi()
   self.caches.end_frame()
   // 本帧没用到的元素状态随之丢弃
   let states = self.element_states
@@ -120,6 +128,7 @@ pub fn Window::refresh(self : Window) -> Unit {
 ///|
 /// 请求重绘，但不让缓存视图失效：实体通知和定时重绘只让相关的视图重画。
 fn Window::request_redraw(self : Window) -> Unit {
+  self.redraw_requests += 1
   if !self.dirty {
     self.dirty = true
     if self.on_invalidate is Some(f) {
@@ -258,6 +267,9 @@ pub fn Window::insert_hitbox(
   let id = self.next_hitbox_id
   self.next_hitbox_id += 1
   let bounds = bounds.intersect(self.content_mask().bounds)
+  if occlude && self.a11y_on {
+    self.a11y_occluder(bounds)
+  }
   let (bounds, inverse, clip) : (
     @scene.Bounds,
     @scene.Transform?,
@@ -279,7 +291,10 @@ pub fn Window::insert_hitbox(
     occlude,
     cursor,
     touch: None,
+    multi: None,
     view: self.painting_view,
+    focus: -1,
+    clickable: false,
   })
   HitboxId(id)
 }
@@ -383,9 +398,30 @@ pub fn Window::on_mouse_event(self : Window, listener : MouseListener) -> Unit {
 }
 
 ///|
+/// 登记悬停检查，在绘制阶段调用（`Div::on_hover` 用）：鼠标离开窗口（`mouse_exited`、
+/// 文件拖动 `Exited`）时在悬停状态更新之后调用，检查元素是不是从悬停变成了没悬停。
+/// 这条路径补上了“没有最后一次移动事件”的离开：重画会重置监听者记录的“是否悬停”，
+/// 所以离开必须在重画之前同步送出。
+fn Window::on_hover_check(self : Window, check : (Window, App) -> Unit) -> Unit {
+  if self.inert ||
+    (!self.transform.is_identity() && self.transform.inverse() is None) {
+    return
+  }
+  self.hover_checks.push(check)
+}
+
+///|
 /// 停止当前事件继续向外（或向后）传递。
 pub fn Window::stop_propagation(self : Window) -> Unit {
   self.propagate = false
+}
+
+///|
+/// 这次按下只用来关闭弹层：在 `Div::on_mouse_down_out` 里调用后，其余弹层的“点外面”
+/// 照常收到（嵌套的弹层一起关），下面的元素收不到按下，也就没有点击和获得焦点。
+/// `stop_propagation` 会连后面的弹层一起截断：外层先收到，里面的就不关了。
+pub fn Window::consume_press(self : Window) -> Unit {
+  self.press_consumed = true
 }
 
 ///|
@@ -405,7 +441,16 @@ pub fn Window::mouse_position(self : Window) -> Point? {
 
 ///|
 /// 分发鼠标事件：先按绘制顺序走捕获阶段，再按相反顺序走冒泡阶段。
+///
+/// 松开之前先投递按下引起的焦点变化：触屏轻点和很快的点击在同一帧里按下又松开，
+/// 等到帧末再投递，失去焦点的回调会晚于按钮的点击。
 pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
+  if event is Up(_) {
+    self.app.update(() => {
+      self.update_focus_traps()
+      self.dispatch_focus_events()
+    })
+  }
   self.app.update(() => {
     if self.gestures.tracking_back || self.pointer_pan(event) {
       return
@@ -413,10 +458,14 @@ pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
     self.mouse_position = Some(event.position())
     self.update_hover()
     self.propagate = true
+    self.press_consumed = false
     self.default_prevented = false
     if event is Down(e) {
       self.count_click(e)
       self.set_input_modality(false)
+    }
+    if event is ScrollWheel(e) {
+      self.input_reveal.track_scroll(e)
     }
     // 分发过程中不会重绘，监听者列表不会变；拷贝一份以防监听者自己调用 draw
     let listeners = self.mouse_listeners.copy()
@@ -426,8 +475,10 @@ pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
       }
       listener(event, Capture, self, self.app)
     }
-    for i = listeners.length() - 1; i >= 0 && self.propagate; i = i - 1 {
-      listeners[i](event, Bubble, self, self.app)
+    if !self.press_consumed {
+      for i = listeners.length() - 1; i >= 0 && self.propagate; i = i - 1 {
+        listeners[i](event, Bubble, self, self.app)
+      }
     }
     // 松开时按下的元素都离开按下状态，所在的视图重画（按下时在 `press` 里重画）
     if event is Up(e) {
@@ -455,6 +506,14 @@ pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
 pub fn Window::mouse_exited(self : Window) -> Unit {
   self.mouse_position = None
   self.update_hover()
+  // 没有“移出”的移动事件：悬停监听者在这里收到离开，赶在下一帧重置它们的记录之前
+  if !self.hover_checks.is_empty() {
+    self.app.update(() => {
+      for check in self.hover_checks.copy() {
+        check(self, self.app)
+      }
+    })
+  }
 }
 
 // ---- 文件拖放 ----
@@ -513,8 +572,8 @@ pub fn Window::dispatch_file_drop(self : Window, event : FileDropEvent) -> Unit 
       }
       Exited => {
         let was_dragging = self.app.end_active_drag()
-        self.mouse_position = None
-        self.update_hover()
+        // 鼠标留在窗口外，悬停一并清掉（悬停监听者收到离开）
+        self.mouse_exited()
         if was_dragging {
           self.refresh()
         }
@@ -539,6 +598,8 @@ pub fn Window::set_active(self : Window, active : Bool) -> Unit {
   self.app.update(() => {
     if !active {
       self.cancel_touch()
+      self.cancel_pointers()
+      self.end_touch_selection()
       self.cancel_gestures(self.gestures.target)
     }
     self.active = active
@@ -571,6 +632,7 @@ pub fn Window::focus(self : Window, id : Int32) -> Unit {
   if self.focused != Some(id) {
     self.focused = Some(id)
     self.focus_revision += 1
+    self.clear_pending_keystrokes()
     self.refresh()
   }
 }
@@ -583,6 +645,7 @@ pub fn Window::blur(self : Window) -> Unit {
   if self.focused is Some(_) {
     self.focused = None
     self.focus_revision += 1
+    self.clear_pending_keystrokes()
     self.refresh()
   }
 }
@@ -732,22 +795,6 @@ fn binding_depth(binding : KeyBinding, stack : Array[KeyContext]) -> Int32 {
 }
 
 ///|
-/// 与按键匹配的绑定的动作，按优先级排好：深度（`binding_depth`）大的优先，同等时
-/// 后登记的优先，没有上下文的绑定算在最深处；上下文不在焦点路径上的绑定不算。
-/// 绑到 `no_action()` 的绑定不分发，还盖住优先级排在它后面的绑定，见
-/// `resolve_bindings`。
-fn Window::matching_actions(
-  self : Window,
-  keystroke : Keystroke,
-  path : Array[Int32],
-) -> Array[Action] {
-  let stack = self.context_stack(path)
-  resolve_bindings(self.app.bindings, keystroke, binding => {
-    binding_depth(binding, stack)
-  }).map(binding => binding.action)
-}
-
-///|
 /// 在焦点路径（从焦点到根）上分发动作：先从外向内调用 `capture_action`，有人
 /// 停止传递就算处理掉；再从内向外调用用 `on_action` 注册了它的元素，默认第一个
 /// 处理就停；处理函数里调用 `Window::propagate` 则继续交给更外层（同一个元素上
@@ -801,9 +848,10 @@ pub fn Window::dispatch_action(self : Window, action : Action) -> Bool {
 }
 
 ///|
-/// 分发按键：先按优先级依次分发匹配的绑定的动作，有人处理就停（与 GPUI 一致：
-/// 优先的动作没人注册时轮到下一个）；都没人处理时，从焦点元素向外调用
-/// `on_key_down` 监听者。随后 Tab 切换焦点，单按 Escape 交给顶层返回处理器。
+/// 分发按键：先把它和挂起的按键序列一起匹配（`key_sequence.mbt`），序列还没走完就
+/// 挂起、吃掉这次按键；整体匹配到绑定时按优先级依次分发它们的动作，有人处理就停
+/// （与 GPUI 一致：优先的动作没人注册时轮到下一个）；都没人处理时，从焦点元素向外
+/// 调用 `on_key_down` 监听者。随后 Tab 切换焦点，单按 Escape 交给顶层返回处理器。
 /// 返回事件是否被处理。
 pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
   self.app.update(() => {
@@ -823,23 +871,20 @@ pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
       return true
     }
     let path = self.focus_path()
-    for action in self.matching_actions(event.keystroke, path) {
-      if self.dispatch_action_on_path(action, path) {
-        return true
-      }
-    }
-    self.propagate = true
-    for node in path {
-      for listener in self.dispatch_nodes[node].key_down {
-        if !self.propagate {
-          break
+    let matched = self.advance_key_sequence(event.keystroke, path)
+    // 序列走不通时，挂起的按键已经重放过，重放可能移动了焦点
+    let path = self.focus_path()
+    match matched {
+      Pending(..) => return true
+      Bound(bindings) =>
+        for binding in bindings {
+          if self.dispatch_action_on_path(binding.action, path) {
+            return true
+          }
         }
-        listener(event, self, self.app)
-      }
-      if !self.propagate {
-        break
-      }
+      Unmatched => ()
     }
+    self.run_key_down_listeners(event, path)
     if self.propagate && return_key is Next {
       // 监听者也可以自行移交焦点或阻止默认动作。
       if !self.default_prevented && self.accepts_text_input() {
@@ -869,6 +914,7 @@ pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
       event.keystroke.key_char is Some(text) &&
       is_printable(text) &&
       self.active_input_handler() is Some(handler) {
+      self.input_reveal.typed = true
       (handler.replace_text)(None, text)
       return true
     }

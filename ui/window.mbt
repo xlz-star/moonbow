@@ -70,6 +70,8 @@ struct Window {
   mut last_mask : @scene.ContentMask
   mut scaled_mask : @scene.ContentMask
   text_styles : Array[ResolvedText]
+  /// 祖先 `Div::locale` 覆盖的语言，最里面的在末尾，见 `Window::locale`
+  locale_stack : Array[@i18n.Locale]
   /// 当前局部坐标（逻辑像素）到窗口坐标的变换，见 `Window::with_transform`
   mut transform : @scene.Transform
   /// 变换之后按窗口坐标（逻辑像素）再做的裁剪：进入变换前外层的裁剪区域
@@ -84,7 +86,16 @@ struct Window {
   /// 下一个命中区域的编号：跨帧递增，缓存视图重放的监听者拿着的编号仍然有效
   mut next_hitbox_id : Int32
   mouse_listeners : Array[MouseListener]
+  /// 悬停检查：鼠标直接离开窗口时没有最后一次“移出”的移动事件，`mouse_exited` 逐个调用它们，
+  /// 让 `Div::on_hover` 的监听者收到离开。和 `mouse_listeners` 一样每帧重建，缓存视图重放
+  hover_checks : Array[(Window, App) -> Unit]
   gestures : Gestures
+  /// 多指触点和手势识别，见 `multitouch.mbt`
+  multi : MultiTouchState
+  /// 原生视图的登记和同步状态，见 `platform_view.mbt`
+  platform_views : PlatformViews
+  /// 触屏文字选择：手柄、编辑菜单和放大镜，见 `touch_selection.mbt`
+  touch_sel : TouchSelection
   // 首次录制转场页时，子树只输出图元。
   mut inert : Bool
   /// 上一次画出来的键盘分发树：两帧之间的按键、动作分发，以及渲染、预绘制、
@@ -104,18 +115,23 @@ struct Window {
   deferred_order : Array[Int32]
   /// 正在预绘制的推迟元素的有效优先级：它里面再推迟的元素至少取这个值
   mut deferred_floor : Int32?
+  /// 正在预绘制的推迟元素的下标，主树里为 -1
+  mut deferred_current : Int32
   /// 预绘制时外层的父元素：从外到内每个容器的范围（边框盒，局部坐标），
   /// `Positioner` 取栈顶作默认锚点
   parent_bounds : Array[@scene.Bounds]
   /// 布局时外层的父元素的边框宽度：`Positioner` 的宽度跟锚点一致时，用它把
   /// 内边距盒撑到边框盒
   parent_borders : Array[@scene.Edges]
+  /// 绘制时外层的滚动容器，从外到内
+  scroll_frames : Array[ScrollFrame]
   /// 本帧渲染过的视图实体；它们 `notify` 时窗口需要重绘
   mut rendered_views : @hashset.HashSet[Int32]
   mut next_rendered_views : @hashset.HashSet[Int32]
   /// 获得焦点的文字输入元素登记的输入处理器。
   mut input_handler : RegisteredInput?
   mut next_input_handler : RegisteredInput?
+  input_reveal : InputReveal
   /// 正在预绘制或绘制的元素所在的视图（实体编号），不在任何视图里时是 -1。
   /// 命中区域、按下和滚动按它记，这些状态变了只让这个视图重画
   mut painting_view : Int32
@@ -141,7 +157,11 @@ struct Window {
   mut focus_traps : @hashmap.HashMap[Int32, TrapRecord]
   /// 焦点变化事件的订阅和上一帧的焦点路径，见 `focus_events.mbt`
   focus_events : FocusEvents
+  /// 多键序列的挂起状态和观察者，见 `key_sequence.mbt`
+  key_sequence : KeySequenceState
   mut propagate : Bool
+  /// 正在分发的按下只用来关闭弹层，见 `Window::consume_press`；每个事件开始分发时清掉
+  mut press_consumed : Bool
   /// 正在分发的事件的默认动作被阻止了，见 `Window::prevent_default`；每个事件开始
   /// 分发时清掉
   mut default_prevented : Bool
@@ -166,9 +186,13 @@ struct Window {
   mut disposed : Bool
   closed : Array[() -> Unit]
   mut pending_title : (String, Bool)?
+  /// 应用设置的底色，见 `Window::set_background`
+  mut background : @scene.Rgba?
   mut raise_window : Bool
   // ---- 重绘调度 ----
   mut dirty : Bool
+  /// 请求过多少次重绘，见 `Window::dispatch_scroll`
+  mut redraw_requests : Int32
   mut on_invalidate : (() -> Unit)?
   mut root : (() -> AnyElement)?
   mut last_frame : (Float, Float, Float)
@@ -185,6 +209,10 @@ struct Window {
   inspect_records : Array[InspectRecord]
   /// 正在预绘制的元素的检查记录（`inspect_records` 的下标），没有时是 -1
   mut inspect_parent : Int32
+  /// 本帧正在生成无障碍语义：有订阅者（或占用者）时从帧开始到帧末为真，其余
+  /// 时候为假。元素预绘制时只看这一个布尔值，见 `accessibility.mbt`
+  mut a11y_on : Bool
+  a11y : A11yState
 }
 
 ///|
@@ -216,14 +244,19 @@ pub fn Window::new(app : App) -> Window {
     last_mask: @scene.unmasked,
     scaled_mask: @scene.unmasked,
     text_styles: [],
+    locale_stack: [],
     hitboxes: [],
     transform: @scene.Transform::identity(),
     clip: @scene.unmasked,
     paint_text_colors: [],
     groups: @hashmap.HashMap([]),
     next_hitbox_id: 0,
+    hover_checks: [],
     mouse_listeners: [],
     gestures: Gestures::new(),
+    multi: MultiTouchState::new(),
+    platform_views: PlatformViews::new(),
+    touch_sel: TouchSelection::new(),
     inert: false,
     dispatch_nodes: [root_dispatch_node()],
     next_dispatch_nodes: [],
@@ -233,12 +266,15 @@ pub fn Window::new(app : App) -> Window {
     deferred_draws: [],
     deferred_order: [],
     deferred_floor: None,
+    deferred_current: -1,
     parent_bounds: [],
     parent_borders: [],
+    scroll_frames: [],
     rendered_views: @hashset.HashSet([]),
     next_rendered_views: @hashset.HashSet([]),
     input_handler: None,
     next_input_handler: None,
+    input_reveal: InputReveal::new(),
     painting_view: -1,
     mouse_position: None,
     scroll_motion: None,
@@ -252,7 +288,9 @@ pub fn Window::new(app : App) -> Window {
     focus_revision: 0,
     focus_traps: @hashmap.HashMap([]),
     focus_events: FocusEvents::new(),
+    key_sequence: KeySequenceState::new(),
     propagate: true,
+    press_consumed: false,
     default_prevented: false,
     last_down: None,
     click_count: 0,
@@ -267,8 +305,10 @@ pub fn Window::new(app : App) -> Window {
     disposed: false,
     closed: [],
     pending_title: None,
+    background: None,
     raise_window: false,
     dirty: true,
+    redraw_requests: 0,
     on_invalidate: None,
     root: None,
     last_frame: (0.0, 0.0, 0.0),
@@ -279,6 +319,8 @@ pub fn Window::new(app : App) -> Window {
     inspecting: false,
     inspect_records: [],
     inspect_parent: -1,
+    a11y_on: false,
+    a11y: A11yState::new(),
   }
   app.windows.push(window)
   window
@@ -543,33 +585,44 @@ fn Window::draw_frame(
   self.last_mask = @scene.unmasked
   self.scaled_mask = @scene.unmasked.scale(scale)
   self.begin_layout_frame()
+  self.a11y_begin_frame()
   self.content_masks.clear()
   self.content_masks.push(
     @scene.ContentMask::new(@scene.Bounds::new(0.0, 0.0, width, height)),
   )
   self.text_styles.clear()
+  self.locale_stack.clear()
   self.paint_text_colors.clear()
   self.groups.clear()
   self.text_styles.push(default_text)
   self.begin_interaction_frame()
+  self.platform_views.entries.clear()
+  self.begin_selection_frame()
   let previous = self.gestures.target
   self.gestures.target = None
   self.deferred_draws.clear()
   let child = root.request_layout(self)
   // 正在拖动的东西的预览：布局和根元素一起算，预绘制、绘制在推迟的元素之后
   let preview = self.request_drag_preview()
+  // 触屏选择的手柄层：画在推迟的元素之上、拖动预览之下
+  let selection = self.request_selection_layer()
+  let layers = [child]
+  if selection is Some((_, id)) {
+    layers.push(id)
+  }
+  if preview is Some((_, wrapper)) {
+    layers.push(wrapper)
+  }
   // 根元素放在与窗口等大的块级容器里
   let viewport = self.request_layout(
     { ..Style::new(), width: Px(width), height: Px(height), },
-    match preview {
-      Some((_, wrapper)) => [child, wrapper]
-      None => [child]
-    },
+    layers,
   )
   self.commit_layout()
   self.compute_layout(viewport, Definite(width), Definite(height))
   root.prepaint_at(0.0, 0.0, self)
   self.prepaint_deferred()
+  self.prepaint_selection_layer(selection)
   self.prepaint_drag_preview(preview)
   // 命中区域已登记完，绘制阶段据此判断悬停
   let hovered = self.hit_test(self.mouse_position)
@@ -577,8 +630,12 @@ fn Window::draw_frame(
   self.hovered = hovered
   root.paint(self)
   self.paint_deferred()
+  self.paint_selection_layer(selection)
   self.paint_drag_preview(preview)
+  self.finish_platform_views()
+  self.finish_selection_ui()
   self.end_interaction_frame()
+  self.reveal_input()
   if previous is Some(target) {
     let same = self.gestures.target is Some(next) &&
       next.id == target.id &&
@@ -588,6 +645,7 @@ fn Window::draw_frame(
     }
   }
   self.app.text_system.finish_frame()
+  self.a11y_end_frame()
 }
 
 ///|

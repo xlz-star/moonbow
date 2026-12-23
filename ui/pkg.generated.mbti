@@ -2,14 +2,19 @@
 package "xlz-star/moonbow/ui"
 
 import {
+  "Milky2018/moon_accesskit",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "xlz-star/moonbow/background",
+  "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/text",
   "xlz-star/moonbow/vector",
 }
 
 // Values
+pub let access_dismiss_action_id : Int32
+
 pub fn action(String) -> Action
 
 pub fn anchor_position(Anchor, @scene.Bounds, Float) -> Point
@@ -118,19 +123,39 @@ pub fn[E : IntoElement] list(ListState, Style, (Int32) -> E) -> AnyElement
 
 pub fn logical_anchor(Anchor, LayoutDirection) -> Anchor
 
+pub let max_covers : Int32
+
 pub fn motion_reveal(String, Float, AnyElement) -> AnyElement
 
 pub fn no_action() -> Action
+
+pub fn node_actions(@moon_accesskit.Node) -> Array[@moon_accesskit.Action]
+
+pub let pan_slop : Float
+
+pub let pinch_slop : Float
+
+pub fn platform_view(String, String, params? : @json.Json, interactive? : Bool, on_event? : (PlatformViewEvent, Window, App) -> Unit) -> Div
+
+pub fn platform_view_channel(String, String) -> String
 
 pub fn pulsating_between(Float, Float) -> (Float) -> Float
 
 pub fn quadratic(Float) -> Float
 
+pub let rotate_slop : Float
+
 pub fn styled_text(String) -> StyledText
 
 pub fn svg(String) -> Svg
 
+pub let tap_slop : Float
+
 pub fn text(String) -> Text
+
+pub let two_finger_tap_timeout : Double
+
+pub fn unbind(Action) -> Action
 
 pub fn[E : IntoElement] uniform_list(Div, ScrollHandle, Int32, Float, (Int32, Int32) -> Array[E]) -> AnyElement
 
@@ -175,11 +200,26 @@ pub(all) suberror SpringError {
 }
 
 // Types and methods
+pub(all) enum AccessibilityEvent {
+  Tree(@moon_accesskit.TreeUpdate)
+  Announcement(String, Politeness)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AccessibilityStats {
+  frames : Int32
+  recorded : Int32
+  nodes_built : Int32
+  updates : Int32
+}
+
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct Action {
   name : String
 }
 pub fn Action::is_no_action(Self) -> Bool
+pub fn Action::is_unbind(Self) -> Bool
+pub fn Action::unbound_action(Self) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Align {
@@ -218,52 +258,89 @@ pub fn AnyElement::request_layout(Self, Window) -> LayoutId
 pub impl IntoElement for AnyElement
 
 type App
+pub fn App::activate_menu_item(Self, String, window? : Window) -> Bool
+pub fn App::activate_tray_item(Self, String) -> Bool
 pub fn App::active_drag_cursor_style(Self) -> CursorStyle?
 pub fn App::active_window(Self) -> Window?
 pub fn App::after(Self, Double, (Self) -> Unit) -> Timer
 pub fn App::after_update(Self, () -> Unit) -> Unit
-pub fn App::bind_keys(Self, Array[KeyBinding]) -> Unit
+pub fn App::app_name(Self) -> String
+pub fn App::bind_keys(Self, Array[KeyBinding], source? : KeyBindingSource) -> Unit
 pub fn App::binding_for_action_in_context(Self, Action, String?) -> KeyBinding?
 pub fn App::bindings_for_action(Self, Action) -> Array[KeyBinding]
 pub fn App::choose_files(Self, FileDialog, title? : String) -> FileSelection
+pub fn App::clear_menu_bar(Self) -> Unit
+pub fn App::clipboard_has_text(Self) -> Bool
 pub fn[E] App::emit(Self, EventEmitter[E], E) -> Unit
 pub fn App::focus_handle(Self) -> FocusHandle
 pub fn App::has_active_drag(Self) -> Bool
 pub fn App::is_quit_request(Self) -> Bool
 pub fn App::listen(Self, @background.Stream, (Bytes, Self) -> Unit, on_finished? : (Int32, Self) -> Unit) -> Unit
+pub fn App::locale(Self) -> @i18n.Locale
+pub fn App::menu_bar(Self) -> Array[MenuItem]?
+pub fn App::menu_token(Self) -> MenuToken
 pub fn App::new() -> Self
 pub fn[T] App::new_entity(Self, (Context[T]) -> T) -> Entity[T]
 pub fn App::next_timer_at(Self) -> Double?
 pub fn App::next_window_request(Self) -> WindowRequest?
+pub fn App::notification_clicked(Self, String) -> Bool
 pub fn App::now(Self) -> Double
 pub fn[T] App::observe(Self, Entity[T], (Entity[T], Self) -> Unit) -> Subscription
-pub fn App::open_window(Self, (Window, Self) -> Unit, title? : String, width? : Float, height? : Float, minimum? : (Float, Float), background? : @scene.Rgba, on_error? : (String) -> Unit) -> Unit
+pub fn App::observe_locale(Self, (@i18n.Locale, Self) -> Unit) -> Subscription
+pub fn App::on_notification_click(Self, (String, Self) -> Unit) -> Unit
+pub fn App::open_window(Self, (Window, Self) -> Unit, title? : String, width? : Float, height? : Float, minimum? : (Float, Float), titlebar? : TitlebarStyle, background? : @scene.Rgba, on_error? : (String) -> Unit) -> Unit
+pub fn App::pending_input_timeout(Self) -> Double
+pub fn App::pending_input_timeout_policy(Self) -> PendingInputTimeout
 pub fn App::pending_work(Self) -> PendingWork
 pub fn App::poll_background(Self) -> Int32
+pub fn App::post_notification(Self, Notification) -> String
 pub fn App::read_clipboard(Self) -> String?
 pub fn App::read_clipboard_files(Self) -> Array[String]
 pub fn App::read_clipboard_image(Self) -> Bytes?
 pub fn App::reduce_motion(Self) -> Bool
+pub fn App::refresh_menus(Self) -> Unit
 pub fn App::refresh_windows(Self) -> Unit
 pub fn[T] App::release(Self, Entity[T]) -> Unit
+pub fn App::remove_tray(Self) -> Unit
 pub fn App::request_attention(Self, critical? : Bool) -> Unit
 pub fn App::request_quit(Self) -> Bool
+pub fn App::reset_locale(Self) -> Unit
+pub fn App::resolve_menu_bar(Self) -> Array[ResolvedMenuItem]
+pub fn App::resolve_tray(Self) -> ResolvedTray?
+pub fn App::scrollbar_visibility(Self) -> ScrollbarVisibility
 pub fn App::set_active_drag_cursor_style(Self, CursorStyle, Window) -> Bool
+pub fn App::set_app_name(Self, String) -> Unit
 pub fn App::set_caret_blink(Self, Bool) -> Unit
-pub fn App::set_clipboard(Self, () -> String?, (String) -> Unit) -> Unit
+pub fn App::set_clipboard(Self, () -> String?, (String) -> Unit, has_text? : () -> Bool) -> Unit
 pub fn App::set_clipboard_media(Self, image? : () -> Bytes?, files? : () -> Array[String]) -> Unit
 pub fn App::set_clock(Self, () -> Double) -> Unit
 pub fn App::set_desktop(Self, notify? : (String, String) -> Unit, badge? : (String) -> Unit, attention? : (Bool) -> Unit) -> Unit
 pub fn App::set_deterministic_background(Self, UInt64) -> Unit
 pub fn App::set_dock_badge(Self, String) -> Unit
+pub fn App::set_fallback_locale(Self, @i18n.Locale) -> Unit
 pub fn App::set_file_picker(Self, (FileDialog, String) -> FileSelection) -> Unit
+pub fn App::set_locale(Self, @i18n.Locale) -> Unit
+pub fn App::set_menu_bar(Self, Array[MenuItem]) -> Unit
+pub fn App::set_notification_sink(Self, (Notification) -> Unit) -> Unit
+pub fn App::set_paste_request(Self, (Window, Entity[TextInput]) -> Unit) -> Unit
+pub fn App::set_pending_input_timeout(Self, Double) -> Unit
+pub fn App::set_pending_input_timeout_policy(Self, PendingInputTimeout) -> Unit
 pub fn App::set_reduce_motion(Self, Bool) -> Unit
+pub fn App::set_scrollbar_visibility(Self, ScrollbarVisibility) -> Unit
+pub fn App::set_supported_locales(Self, Array[@i18n.Locale]) -> Unit
 pub fn App::set_system_layout_direction(Self, LayoutDirection) -> Unit
+pub fn App::set_system_locale_tags(Self, Array[String]) -> Unit
+pub fn App::set_system_locales(Self, Array[@i18n.Locale]) -> Unit
 pub fn App::set_system_reduce_motion(Self, Bool) -> Unit
+pub fn App::set_tray(Self, Tray) -> Unit
 pub fn App::show_notification(Self, String, String) -> Unit
 pub fn App::spawn_background(Self, @background.Job, (@background.Job, Self) -> Unit) -> BackgroundTask
 pub fn App::stop_active_drag(Self, Window) -> Bool
+pub fn App::supported_locales(Self) -> Array[@i18n.Locale]
+pub fn App::system_locales(Self) -> Array[@i18n.Locale]
 pub fn App::text_system(Self) -> @text.TextSystem
+pub fn App::tray(Self) -> Tray?
+pub fn App::tray_clicked(Self, TrayClick) -> Bool
 pub fn[R] App::update(Self, () -> R) -> R
 pub fn App::wait_background(Self) -> Unit
 pub fn App::write_clipboard(Self, String) -> Unit
@@ -392,6 +469,59 @@ pub(all) enum Display {
 }
 
 type Div
+pub fn Div::a11y_busy(Self) -> Self
+pub fn Div::a11y_cell(Self, Int32, Int32) -> Self
+pub fn Div::a11y_checked(Self, Bool) -> Self
+pub fn Div::a11y_column_count(Self, Int32) -> Self
+pub fn Div::a11y_column_index(Self, Int32) -> Self
+pub fn Div::a11y_controls(Self, Array[String]) -> Self
+pub fn Div::a11y_current(Self, @moon_accesskit.AriaCurrent) -> Self
+pub fn Div::a11y_described_by(Self, Array[String]) -> Self
+pub fn Div::a11y_description(Self, String) -> Self
+pub fn Div::a11y_disabled(Self) -> Self
+pub fn Div::a11y_exclude(Self) -> Self
+pub fn Div::a11y_expanded(Self, Bool) -> Self
+pub fn Div::a11y_field(Self) -> Self
+pub fn Div::a11y_has_popup(Self, @moon_accesskit.HasPopup) -> Self
+pub fn Div::a11y_heading(Self, Int32) -> Self
+pub fn Div::a11y_hidden(Self) -> Self
+pub fn Div::a11y_hint(Self, String) -> Self
+pub fn Div::a11y_ignore_click(Self) -> Self
+pub fn Div::a11y_invalid(Self) -> Self
+pub fn Div::a11y_label(Self, String) -> Self
+pub fn Div::a11y_labelled_by(Self, Array[String]) -> Self
+pub fn Div::a11y_level(Self, Int32) -> Self
+pub fn Div::a11y_live(Self, @moon_accesskit.Live) -> Self
+pub fn Div::a11y_live_atomic(Self) -> Self
+pub fn Div::a11y_merge_descendants(Self) -> Self
+pub fn Div::a11y_modal(Self) -> Self
+pub fn Div::a11y_multiselectable(Self) -> Self
+pub fn Div::a11y_on_action(Self, @moon_accesskit.Action, (@moon_accesskit.ActionRequest, Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_collapse(Self, (Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_custom_action(Self, Int32, String, (@moon_accesskit.ActionRequest, Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_decrement(Self, (Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_dismiss(Self, (Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_expand(Self, (Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_increment(Self, (Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_set_numeric_value(Self, (Double, Window, App) -> Unit) -> Self
+pub fn Div::a11y_on_set_value(Self, (String, Window, App) -> Unit) -> Self
+pub fn Div::a11y_orientation(Self, @moon_accesskit.Orientation) -> Self
+pub fn Div::a11y_placeholder(Self, String) -> Self
+pub fn Div::a11y_position(Self, Int32, Int32) -> Self
+pub fn Div::a11y_range(Self, Double, min? : Double, max? : Double, step? : Double, jump? : Double) -> Self
+pub fn Div::a11y_read_only(Self) -> Self
+pub fn Div::a11y_required(Self) -> Self
+pub fn Div::a11y_role(Self, @moon_accesskit.Role) -> Self
+pub fn Div::a11y_row_count(Self, Int32) -> Self
+pub fn Div::a11y_row_index(Self, Int32) -> Self
+pub fn Div::a11y_selected(Self, Bool) -> Self
+pub fn Div::a11y_sort(Self, @moon_accesskit.SortDirection) -> Self
+pub fn Div::a11y_span(Self, Int32, Int32) -> Self
+pub fn Div::a11y_table_size(Self, Int32, Int32) -> Self
+pub fn Div::a11y_text_area(Self, String, Int32, Int32, multiline? : Bool, placeholder? : String, on_set_value~ : (String, Window, App) -> Unit, on_replace_selection~ : (String, Window, App) -> Unit, on_select~ : (Int32, Int32, Window, App) -> Unit) -> Self
+pub fn Div::a11y_toggled(Self, @moon_accesskit.Toggled) -> Self
+pub fn Div::a11y_url(Self, String) -> Self
+pub fn Div::a11y_value(Self, String) -> Self
 pub fn Div::absolute(Self) -> Self
 pub fn Div::active(Self, (StyleRefinement) -> StyleRefinement) -> Self
 pub fn Div::backdrop_blur(Self, Float, color_matrix? : @scene.ColorMatrix) -> Self
@@ -469,6 +599,7 @@ pub fn Div::letter_spacing(Self, Float) -> Self
 pub fn Div::line_height(Self, Float) -> Self
 pub fn Div::line_through(Self) -> Self
 pub fn Div::liquid_glass(Self, blur? : Float, refraction? : Float, depth? : Float, highlight? : Float, light_x? : Float, light_y? : Float, tint? : @scene.Rgba) -> Self
+pub fn Div::locale(Self, @i18n.Locale) -> Self
 pub fn Div::m(Self, Float) -> Self
 pub fn Div::max_h(Self, Float) -> Self
 pub fn Div::max_w(Self, Float) -> Self
@@ -501,8 +632,12 @@ pub fn Div::on_mouse_down(Self, MouseButton, (MouseDownEvent, Window, App) -> Un
 pub fn Div::on_mouse_down_out(Self, (MouseDownEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_mouse_move(Self, (MouseMoveEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_mouse_up(Self, MouseButton, (MouseUpEvent, Window, App) -> Unit) -> Self
+pub fn Div::on_pan(Self, (PanEvent, Window, App) -> Unit, min_pointers? : Int32, max_pointers? : Int32, axis? : Axis) -> Self
+pub fn Div::on_pinch(Self, (PinchEvent, Window, App) -> Unit) -> Self
+pub fn Div::on_rotate(Self, (RotateEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_scroll_wheel(Self, (ScrollWheelEvent, Window, App) -> Unit) -> Self
 pub fn Div::on_touch(Self, (TouchEvent, Window, App) -> Unit, horizontal? : Bool) -> Self
+pub fn Div::on_two_finger_tap(Self, (Point, Window, App) -> Unit) -> Self
 pub fn Div::opacity(Self, Float) -> Self
 pub fn Div::overflow_hidden(Self) -> Self
 pub fn Div::overflow_scroll(Self, ScrollHandle) -> Self
@@ -593,6 +728,32 @@ pub fn Easing::steps(Int32, StepPosition) -> Self raise EasingError
 pub impl Default for Easing
 
 #derive(Eq, @debug.Debug)
+pub(all) enum EditAction {
+  Cut
+  Copy
+  Paste
+  Select
+  SelectAll
+}
+pub fn EditAction::code(Self) -> Int32
+pub fn EditAction::from_code(Int32) -> Self?
+pub fn EditAction::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EditMenuItem {
+  action : EditAction
+  enabled : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EditMenuRequest {
+  token : Int32
+  anchor : @scene.Bounds
+  items : Array[EditMenuItem]
+}
+pub fn EditMenuRequest::available_mask(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
 pub(all) struct EditorSync {
   focus : Int32
   text : String
@@ -678,6 +839,12 @@ pub fn FocusHandle::tab_index(Self, Int32) -> Self
 pub fn FocusHandle::tab_stop(Self, Bool) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum HandleRole {
+  RangeStart
+  RangeEnd
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct HighlightStyle {
   color : @scene.Rgba?
   background : @scene.Rgba?
@@ -700,6 +867,8 @@ pub(all) enum ImageSource {
 pub fn ImageSource::cache_key(Self) -> String
 
 type Img
+pub fn Img::alt(Self, String) -> Self
+pub fn Img::decorative(Self) -> Self
 pub fn[E : IntoElement] Img::fallback(Self, E) -> Self
 pub fn Img::flex_none(Self) -> Self
 pub fn Img::h(Self, Float) -> Self
@@ -771,12 +940,17 @@ pub(all) enum Justify {
 #derive(Eq, @debug.Debug)
 pub(all) struct KeyBinding {
   keystroke : Keystroke
+  follow_up : Array[Keystroke]
   action : Action
   context : String?
   context_predicate : KeyBindingContextPredicate?
+  source : KeyBindingSource
 }
-pub fn KeyBinding::load(String, Action, context? : String) -> Self raise KeyContextError
-pub fn KeyBinding::new(String, Action, context? : String) -> Self
+pub fn KeyBinding::is_sequence(Self) -> Bool
+pub fn KeyBinding::keystrokes(Self) -> Array[Keystroke]
+pub fn KeyBinding::load(String, Action, context? : String, source? : KeyBindingSource) -> Self raise KeyContextError
+pub fn KeyBinding::new(String, Action, context? : String, source? : KeyBindingSource) -> Self
+pub fn KeyBinding::with_source(Self, KeyBindingSource) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum KeyBindingContextPredicate {
@@ -795,6 +969,13 @@ pub fn KeyBindingContextPredicate::is_superset(Self, Self) -> Bool
 pub fn KeyBindingContextPredicate::parse(String) -> Self raise KeyContextError
 pub fn KeyBindingContextPredicate::to_string(Self) -> String
 pub impl Show for KeyBindingContextPredicate
+
+#derive(Eq, @debug.Debug)
+pub(all) enum KeyBindingSource {
+  Framework
+  Base
+  User
+}
 
 #derive(Eq, @debug.Debug)
 pub struct KeyContext {
@@ -866,6 +1047,7 @@ pub(all) struct Keystroke {
 }
 pub fn Keystroke::matches(Self, Self) -> Bool
 pub fn Keystroke::parse(String) -> Self
+pub fn Keystroke::parse_sequence(String) -> Array[Self]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LayoutDirection {
@@ -919,6 +1101,57 @@ pub fn ListState::scroll_by(Self, Float) -> Bool
 pub fn ListState::scroll_to_end(Self) -> Unit
 pub fn ListState::scroll_to_item(Self, Int32) -> Unit
 pub fn ListState::set_count(Self, Int32) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Magnifier {
+  focus : Point
+  finger : Point
+  center : Point
+  scale : Float
+}
+
+pub(all) struct MenuItem {
+  id : String
+  kind : MenuItemKind
+  label : String
+  action : Action?
+  on_select : ((App) -> Unit)?
+  standard : StandardMenuItem?
+  shortcut : Keystroke?
+  enabled : ((App) -> Bool)?
+  checked : ((App) -> Bool)?
+  children : Array[MenuItem]
+}
+pub fn MenuItem::app_menu(title? : String, first? : Array[Self]) -> Self
+pub fn MenuItem::edit_menu(title? : String) -> Self
+pub fn MenuItem::item(String, action? : Action, on_select? : (App) -> Unit) -> Self
+pub fn MenuItem::menu(String, Array[Self]) -> Self
+pub fn MenuItem::separator() -> Self
+pub fn MenuItem::standard(StandardMenuItem, label? : String) -> Self
+pub fn MenuItem::window_menu(title? : String) -> Self
+pub fn MenuItem::with_action(Self, Action) -> Self
+pub fn MenuItem::with_checked(Self, (App) -> Bool) -> Self
+pub fn MenuItem::with_enabled(Self, (App) -> Bool) -> Self
+pub fn MenuItem::with_id(Self, String) -> Self
+pub fn MenuItem::with_label(Self, String) -> Self
+pub fn MenuItem::with_on_select(Self, (App) -> Unit) -> Self
+pub fn MenuItem::with_shortcut(Self, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MenuItemKind {
+  Normal
+  Separator
+  Submenu
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MenuToken {
+  epoch : Int32
+  bindings : Int32
+  windows : Int32
+  frame : Int32
+  tray : Bool
+}
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct Modifiers {
@@ -1001,6 +1234,16 @@ pub(all) struct MouseUpEvent {
   modifiers : Modifiers
 }
 
+pub(all) struct Notification {
+  id : String
+  title : String
+  subtitle : String
+  body : String
+  silent : Bool
+  on_click : ((App) -> Unit)?
+}
+pub fn Notification::new(String, String, id? : String, subtitle? : String, silent? : Bool, on_click? : (App) -> Unit) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ObjectFit {
   Fill
@@ -1029,10 +1272,32 @@ pub(all) enum Overflow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PanEvent {
+  Begin(position~ : Point, pointers~ : Int32)
+  Update(position~ : Point, delta~ : Point, total~ : Point, pointers~ : Int32)
+  End(velocity~ : Point, pointers~ : Int32)
+  Cancel
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PendingInputTimeout {
+  Always
+  WhenNeeded
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PendingWork {
   background : Int32
   timers : Int32
   streams : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PinchEvent {
+  Begin(focal~ : Point)
+  Update(scale~ : Float, step~ : Float, focal~ : Point)
+  End(scale~ : Float, velocity~ : Float)
+  Cancel
 }
 
 #derive(Eq, @debug.Debug)
@@ -1055,6 +1320,45 @@ pub fn PlatformEditor::new(Window) -> Self
 pub fn PlatformEditor::sync(Self) -> EditorSync?
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PlatformViewCreate {
+  id : String
+  kind : String
+  params : @json.Json
+  channel : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PlatformViewEvent {
+  Created
+  Failed(String)
+  Destroyed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlatformViewLayout {
+  id : String
+  frame : @scene.Bounds
+  clip : @scene.Bounds
+  clip_rounded : Bool
+  clip_radii : @scene.Corners
+  covers : Array[@scene.Bounds]
+  opacity : Float
+  visible : Bool
+  interactive : Bool
+  z : Int32
+  rotated : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlatformViewSync {
+  destroy : Array[String]
+  create : Array[PlatformViewCreate]
+  params : Array[(String, @json.Json)]
+  layout : Array[PlatformViewLayout]
+}
+pub fn PlatformViewSync::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum PlaybackDirection {
   Normal
   Reverse
@@ -1068,6 +1372,29 @@ pub(all) struct Point {
   y : Float
 }
 pub impl Animatable for Point
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PointerEvent {
+  id : Int32
+  phase : PointerPhase
+  position : Point
+  time : Double
+  more : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PointerPhase {
+  Down
+  Move
+  Up
+  Cancel
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Politeness {
+  Polite
+  Assertive
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PopupAlign {
@@ -1140,6 +1467,19 @@ pub(all) enum ReducedMotion {
   Continue
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct ResolvedMenuItem {
+  id : String
+  kind : MenuItemKind
+  label : String
+  shortcut : Keystroke?
+  enabled : Bool
+  checked : Bool
+  standard : StandardMenuItem?
+  native : Bool
+  children : Array[ResolvedMenuItem]
+}
+
 pub(all) struct ResolvedPosition {
   bounds : @scene.Bounds
   placement : Placement?
@@ -1159,11 +1499,29 @@ pub(all) struct ResolvedText {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ResolvedTray {
+  id : String
+  icon : TrayIcon
+  tooltip : String
+  title : String
+  menu : Array[ResolvedMenuItem]
+  clickable : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ReturnKey {
   Default
   Done
   Next
   Newline
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RotateEvent {
+  Begin(focal~ : Point)
+  Update(angle~ : Float, step~ : Float, focal~ : Point)
+  End(angle~ : Float, velocity~ : Float)
+  Cancel
 }
 
 pub(all) enum SaveDecision {
@@ -1193,6 +1551,29 @@ pub(all) struct ScrollWheelEvent {
   modifiers : Modifiers
   precise : Bool
   touch_phase : TouchPhase
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScrollbarVisibility {
+  WhenScrolling
+  Always
+}
+
+type SelectableText
+pub impl IntoElement for SelectableText
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SelectionHandle {
+  role : HandleRole
+  caret : @scene.Bounds
+  knob : Point
+  hit : @scene.Bounds
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SelectionUiSync {
+  menu : EditMenuRequest?
+  magnifier : Magnifier?
 }
 
 pub struct Sequence[T] {
@@ -1278,6 +1659,29 @@ pub(all) enum StaggerOrigin {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum StandardMenuItem {
+  About
+  Services
+  Hide
+  HideOthers
+  ShowAll
+  Quit
+  Undo
+  Redo
+  Cut
+  Copy
+  Paste
+  SelectAll
+  Minimize
+  Zoom
+  Fullscreen
+  CloseWindow
+  BringAllToFront
+}
+pub fn StandardMenuItem::action(Self) -> Action?
+pub fn StandardMenuItem::default_label(Self, @i18n.Locale, String) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) enum StepPosition {
   JumpStart
   JumpEnd
@@ -1349,6 +1753,8 @@ type Subscription
 pub fn Subscription::unsubscribe(Self) -> Unit
 
 type Svg
+pub fn Svg::alt(Self, String) -> Self
+pub fn Svg::decorative(Self) -> Self
 pub fn Svg::flex_none(Self) -> Self
 pub fn Svg::h(Self, Float) -> Self
 pub fn Svg::into_any(Self) -> AnyElement
@@ -1360,6 +1766,7 @@ pub impl IntoElement for Svg
 
 type Text
 pub fn Text::into_any(Self) -> AnyElement
+pub fn Text::selectable(Self, id? : String) -> SelectableText
 pub impl Element for Text
 pub impl IntoElement for Text
 
@@ -1367,16 +1774,19 @@ type TextInput
 pub fn TextInput::edit_revision(Self, Window) -> (Int32, Int32)
 pub fn TextInput::focus_handle(Self) -> FocusHandle
 pub fn TextInput::marked_range(Self) -> (Int32, Int32)?
-pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, multiline? : Bool, min_lines? : Int32, max_lines? : Int32, auto_line_height? : Bool, align_placeholder_baseline? : Bool, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
+pub fn TextInput::new(Context[Self], placeholder? : String, style? : TextInputStyle, style_fn? : () -> TextInputStyle, multiline? : Bool, min_lines? : Int32, max_lines? : Int32, auto_line_height? : Bool, align_placeholder_baseline? : Bool, code_editor? : Bool, keyboard_type? : KeyboardType, return_key? : ReturnKey, one_time_code? : Bool) -> Self
 pub fn TextInput::paste_text(Self, String, Context[Self]) -> Unit
 pub fn TextInput::placeholder(Self) -> String
 pub fn TextInput::redo(Self, Context[Self]) -> Unit
 pub fn TextInput::replace_and_mark_text_in_range(Self, (Int32, Int32)?, String, (Int32, Int32)?, Context[Self]) -> Unit
 pub fn TextInput::replace_text_in_range(Self, (Int32, Int32)?, String, Context[Self]) -> Unit
 pub fn TextInput::selected_range(Self) -> (Int32, Int32)
+pub fn TextInput::set_a11y_label(Self, String?, Context[Self]) -> Unit
+pub fn TextInput::set_a11y_labelled_by(Self, Array[String], Context[Self]) -> Unit
 pub fn TextInput::set_key_context(Self, String, Context[Self]) -> Unit
 pub fn TextInput::set_placeholder(Self, String, Context[Self]) -> Unit
 pub fn TextInput::set_style(Self, TextInputStyle, Context[Self]) -> Unit
+pub fn TextInput::set_style_fn(Self, () -> TextInputStyle, Context[Self]) -> Unit
 pub fn TextInput::set_text(Self, String, Context[Self]) -> Unit
 pub fn TextInput::style(Self) -> TextInputStyle
 pub fn TextInput::text(Self) -> String
@@ -1446,6 +1856,12 @@ pub(all) struct TimingSample {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum TitlebarStyle {
+  Standard
+  Custom
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum TouchEvent {
   Down(Point)
   Move(Point)
@@ -1458,6 +1874,21 @@ pub(all) enum TouchPhase {
   Started
   Moved
   Ended
+}
+
+pub struct TrackpadGestures {
+  // private fields
+}
+pub fn TrackpadGestures::new() -> Self
+pub fn TrackpadGestures::pinch(Self, Window, TrackpadPhase, Double, Point, Double) -> Unit
+pub fn TrackpadGestures::rotate(Self, Window, TrackpadPhase, Double, Point, Double) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrackpadPhase {
+  Begin
+  Update
+  End
+  Cancel
 }
 
 pub struct Transition {
@@ -1478,6 +1909,29 @@ pub struct TransitionState {
 pub fn TransitionState::new() -> Self
 pub fn[T : Animatable] TransitionState::sample(Self, T, Transition, Window) -> MotionValue[T]
 
+pub(all) struct Tray {
+  id : String
+  icon : TrayIcon
+  tooltip : String
+  title : String
+  menu : Array[MenuItem]
+  on_click : ((TrayClick, App) -> Unit)?
+}
+pub fn Tray::new(TrayIcon, id? : String, tooltip? : String, title? : String, menu? : Array[MenuItem], on_click? : (TrayClick, App) -> Unit) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrayClick {
+  Left
+  Right
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrayIcon {
+  Image(Bytes, template~ : Bool)
+  Symbol(String)
+  Text(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum VerticalPan {
   Begin(Point, Float)
@@ -1491,22 +1945,40 @@ pub fn[T] WeakEntity::upgrade(Self[T]) -> Entity[T]?
 
 type Window
 pub fn Window::accepts_text_input(Self) -> Bool
+pub fn Window::accessibility_active(Self) -> Bool
+pub fn Window::accessibility_focus(Self) -> @moon_accesskit.NodeId
+pub fn Window::accessibility_is_reachable(Self, @moon_accesskit.NodeId) -> Bool
+pub fn Window::accessibility_node(Self, @moon_accesskit.NodeId) -> @moon_accesskit.Node?
+pub fn Window::accessibility_nodes(Self) -> Array[(@moon_accesskit.NodeId, @moon_accesskit.Node)]
+pub fn Window::accessibility_recording(Self) -> Bool
+pub fn Window::accessibility_root(Self) -> @moon_accesskit.NodeId
+pub fn Window::accessibility_stats(Self) -> AccessibilityStats
+pub fn Window::accessibility_tree(Self) -> @moon_accesskit.TreeUpdate
+pub fn Window::action_available(Self, Action) -> Bool
 pub fn Window::active_focus_trap(Self) -> FocusHandle?
 pub fn Window::active_input_handler(Self) -> InputHandler?
 pub fn Window::advance_time(Self) -> Bool
 pub fn[T : Animatable] Window::animate_keyframes(Self, String, Keyframes[T], Timing) -> MotionValue[T]
+pub fn Window::announce(Self, String, politeness? : Politeness) -> Unit
 pub fn Window::app(Self) -> App
 pub fn Window::appearance(Self) -> WindowAppearance
 pub fn Window::atlas(Self) -> @scene.Atlas
+pub fn Window::background(Self) -> @scene.Rgba?
 pub fn Window::binding_for_action(Self, Action) -> KeyBinding?
 pub fn Window::binding_for_action_in(Self, Action, FocusHandle) -> KeyBinding?
 pub fn Window::blur(Self) -> Unit
 pub fn Window::can_close(Self) -> Bool
+pub fn Window::cancel_pointers(Self) -> Unit
+pub fn Window::clear_pending_keystrokes(Self) -> Unit
 pub fn Window::click_count(Self) -> Int32
+pub fn Window::clickable_contains(Self, Point) -> Bool
+pub fn Window::consume_press(Self) -> Unit
 pub fn Window::content_mask(Self) -> @scene.ContentMask
 pub fn Window::current_view(Self) -> Int32
 pub fn Window::cursor_style(Self) -> CursorStyle
 pub fn Window::default_prevented(Self) -> Bool
+pub fn Window::dismiss_accessibility(Self) -> Bool
+pub fn Window::dismiss_edit_menu(Self, Int32) -> Unit
 pub fn Window::dispatch_action(Self, Action) -> Bool
 pub fn Window::dispatch_back(Self, BackEvent) -> Bool
 pub fn Window::dispatch_file_drop(Self, FileDropEvent) -> Unit
@@ -1515,14 +1987,23 @@ pub fn Window::dispatch_ime_delete_surrounding(Self, Int32, Int32) -> Unit
 pub fn Window::dispatch_ime_preedit(Self, String, (Int32, Int32)?) -> Unit
 pub fn Window::dispatch_ime_selection(Self, (Int32, Int32)) -> Unit
 pub fn Window::dispatch_key_down(Self, KeyDownEvent) -> Bool
+pub fn Window::dispatch_long_press(Self, Point) -> Unit
 pub fn Window::dispatch_mouse_event(Self, MouseEvent) -> Unit
+pub fn Window::dispatch_platform_view_event(Self, String, PlatformViewEvent) -> Unit
+pub fn Window::dispatch_pointer(Self, PointerEvent) -> Bool
+pub fn Window::dispatch_scroll(Self, ScrollWheelEvent) -> Bool
 pub fn Window::dispatch_soft_key(Self, String, Modifiers) -> Bool
+pub fn Window::dispatch_tap(Self, Point) -> Unit
 pub fn Window::dispatch_touch(Self, TouchEvent) -> Bool
 pub fn Window::dispatch_touch_scroll(Self, ScrollWheelEvent, momentum? : Bool) -> Bool
 pub fn Window::dispatch_vertical_pan(Self, VerticalPan) -> Bool
 pub fn Window::dispose(Self) -> Unit
 pub fn Window::draw(Self, AnyElement, Float, Float, Float) -> Unit
+pub fn Window::edit_action_enabled(Self, EditAction) -> Bool
+pub fn Window::edit_menu_buttons(Self) -> Array[(EditAction, @scene.Bounds)]
+pub fn Window::edit_menu_token(Self) -> Int32
 pub fn Window::end_page_input(Self) -> Unit
+pub fn Window::end_touch_selection(Self) -> Unit
 pub fn Window::focus(Self, Int32) -> Unit
 pub fn Window::focus_lost_restore_target(Self) -> FocusHandle?
 pub fn Window::focus_next(Self, reverse? : Bool) -> Unit
@@ -1532,6 +2013,7 @@ pub fn Window::frame_count(Self) -> Int32
 pub fn Window::global_element_id(Self) -> String
 pub fn Window::handle_input(Self, FocusHandle, InputHandler, set_selection? : ((Int32, Int32)) -> Unit, keyboard? : KeyboardOptions) -> Unit
 pub fn Window::handles_back(Self) -> Bool
+pub fn Window::has_pending_keystrokes(Self) -> Bool
 pub fn Window::hitboxes_at(Self, Point) -> Array[HitboxId]
 pub fn Window::image_error(Self, ImageSource) -> String?
 pub fn Window::image_size(Self, ImageSource) -> (Int32, Int32)?
@@ -1550,13 +2032,17 @@ pub fn Window::is_hovered(Self, HitboxId) -> Bool
 pub fn Window::is_inspecting(Self) -> Bool
 pub fn Window::keyboard_options(Self) -> KeyboardOptions?
 pub fn Window::last_input_was_keyboard(Self) -> Bool
+pub fn Window::locale(Self) -> @i18n.Locale
 pub fn Window::modifiers(Self) -> Modifiers
 pub fn Window::mouse_exited(Self) -> Unit
 pub fn Window::mouse_position(Self) -> Point?
 pub fn Window::new(App) -> Self
 pub fn Window::next_frame_at(Self) -> Double?
+pub fn Window::observe_accessibility(Self, (AccessibilityEvent) -> Unit) -> Subscription
 pub fn Window::observe_active(Self, (Bool, Self, App) -> Unit) -> Subscription
 pub fn Window::observe_appearance(Self, (WindowAppearance, Self, App) -> Unit) -> Subscription
+pub fn Window::observe_locale(Self, (@i18n.Locale, Self, App) -> Unit) -> Subscription
+pub fn Window::observe_pending_input(Self, (Self, App) -> Unit) -> Subscription
 pub fn Window::on_back(Self, String, (BackEvent, Self, App) -> Bool, pan? : (VerticalPan, Self, App) -> Bool) -> Unit
 pub fn Window::on_blur(Self, FocusHandle, (FocusEvent, Self, App) -> Unit) -> Subscription
 pub fn Window::on_close_requested(Self, () -> Bool) -> Unit
@@ -1576,6 +2062,15 @@ pub fn Window::paint_shadow(Self, @scene.Bounds, @scene.Corners, BoxShadow, corn
 pub fn Window::paint_svg(Self, String, @scene.Bounds, @scene.Rgba) -> Unit
 pub fn Window::paint_text(Self, @text.TextLayout, Float, Float, @scene.Rgba, run_colors? : Array[@scene.Rgba], align? : @text.TextAlign, box_width? : Float) -> Unit
 pub fn Window::paint_underline(Self, Float, Float, Float, @scene.Rgba, thickness? : Float, wavy? : Bool) -> Unit
+pub fn Window::pending_keystrokes(Self) -> Array[Keystroke]
+pub fn Window::perform_accessibility(Self, @moon_accesskit.ActionRequest) -> Bool
+pub fn Window::perform_accessibility_action(Self, @moon_accesskit.NodeId, @moon_accesskit.Action, data? : @moon_accesskit.ActionData) -> Bool
+pub fn Window::perform_edit_action(Self, EditAction) -> Bool
+pub fn Window::platform_view_at(Self, Point) -> String?
+pub fn Window::platform_view_layouts(Self) -> Array[PlatformViewLayout]
+pub fn Window::pointer_claimed(Self) -> Bool
+pub fn Window::pointer_count(Self) -> Int32
+pub fn Window::possible_next_bindings(Self) -> Array[KeyBinding]
 pub fn Window::prevent_default(Self) -> Unit
 pub fn Window::propagate(Self) -> Unit
 pub fn Window::redraw_view(Self, Int32) -> Unit
@@ -1588,25 +2083,37 @@ pub fn Window::request_frame_at(Self, Double) -> Unit
 pub fn Window::request_layout(Self, Style, Array[LayoutId]) -> LayoutId
 pub fn Window::request_measured_layout(Self, Style, (Float?, Float?, AvailableSpace, AvailableSpace) -> (Float, Float), key? : String) -> LayoutId
 pub fn Window::reset_ime(Self) -> Unit
+pub fn Window::reset_platform_views(Self) -> Unit
+pub fn Window::retain_accessibility(Self) -> Subscription
 pub fn Window::scale(Self) -> Float
 pub fn Window::scene(Self) -> @scene.Scene
+pub fn Window::selection_handles(Self) -> Array[SelectionHandle]
 pub fn Window::set_active(Self, Bool) -> Unit
+pub fn Window::set_announce_live_regions(Self, Bool) -> Unit
 pub fn Window::set_appearance(Self, WindowAppearance) -> Unit
+pub fn Window::set_background(Self, @scene.Rgba) -> Unit
 pub fn Window::set_inspect(Self, Bool) -> Unit
 pub fn[T] Window::set_keyed_state(Self, KeyedState[T], String, T) -> Unit
 pub fn Window::set_layout_rounding(Self, Bool) -> Unit
 pub fn Window::set_modifiers(Self, Modifiers) -> Unit
 pub fn[V : Render] Window::set_root(Self, Entity[V]) -> Unit
+pub fn Window::set_system_edit_menu(Self, Bool) -> Unit
 pub fn Window::set_text_baseline_rounding(Self, Bool) -> Unit
 pub fn Window::set_title(Self, String, edited? : Bool) -> Unit
 pub fn[T : Animatable] Window::spring(Self, String, T, Spring) -> T
 pub fn Window::stop_propagation(Self) -> Unit
+pub fn Window::take_accessibility_announcements(Self) -> Array[(String, Politeness)]
 pub fn Window::take_activation_request(Self) -> Bool
 pub fn Window::take_ime_reset(Self) -> Bool
+pub fn Window::take_platform_view_sync(Self) -> PlatformViewSync?
+pub fn Window::take_selection_sync(Self) -> SelectionUiSync?
 pub fn Window::take_title(Self) -> (String, Bool)?
+pub fn Window::text_input_contains(Self, Point) -> Bool
 pub fn Window::text_style(Self) -> ResolvedText
 pub fn Window::text_system(Self) -> @text.TextSystem
 pub fn Window::to_local(Self, Point) -> Point
+pub fn Window::touch_input(Self) -> Bool
+pub fn Window::touch_selection_active(Self) -> Bool
 pub fn Window::transform(Self) -> @scene.Transform
 pub fn[T : Animatable] Window::transition(Self, String, T, Transition) -> T
 pub fn[T : Animatable] Window::transition_with_status(Self, String, T, Transition) -> MotionValue[T]
@@ -1616,6 +2123,7 @@ pub fn Window::viewport_size(Self) -> (Float, Float)
 pub fn Window::with_content_mask(Self, @scene.Bounds, () -> Unit, corner_radii? : @scene.Corners, corner_shape? : @scene.CornerShape) -> Unit
 pub fn[T] Window::with_element_id(Self, String?, () -> T) -> T
 pub fn Window::with_group_opacity(Self, Float, () -> Unit) -> Unit
+pub fn Window::with_locale(Self, @i18n.Locale, () -> Unit) -> Unit
 pub fn Window::with_opacity(Self, Float, () -> Unit) -> Unit
 pub fn Window::with_text_style(Self, TextRefinement, () -> Unit) -> Unit
 pub fn Window::with_transform(Self, @scene.Transform, () -> Unit) -> Unit
@@ -1626,22 +2134,77 @@ pub(all) enum WindowAppearance {
   Dark
 }
 
+pub(all) struct WindowChrome {
+  mut traffic_light_inset : Float
+  mut start_move : (Window, App) -> Unit
+  mut minimize : (Window, App) -> Unit
+  mut toggle_maximize : (Window, App) -> Unit
+  mut double_click : (Window, App) -> Unit
+  mut close : (Window, App) -> Unit
+  mut is_maximized : (Window) -> Bool
+  mut is_fullscreen : (Window) -> Bool
+  mut can_minimize : Bool
+  mut can_maximize : Bool
+}
+pub fn WindowChrome::global() -> Self
+
 pub struct WindowRequest {
   title : String
   width : Float
   height : Float
   minimum : (Float, Float)?
+  titlebar : TitlebarStyle
   background : @scene.Rgba
   init : (Window, App) -> Unit
   on_error : (String) -> Unit
 }
 
 // Type aliases
+pub using @moon_accesskit {type Action as AccessAction}
+
+pub type AccessActionHandler = (@moon_accesskit.ActionRequest, Window, App) -> Unit
+
+pub using @moon_accesskit {type ActionData}
+
+pub using @moon_accesskit {type ActionRequest}
+
+pub using @moon_accesskit {type AriaCurrent}
+
+pub using @moon_accesskit {type CustomAction}
+
+pub using @moon_accesskit {type HasPopup}
+
+pub using @moon_accesskit {type Live}
+
 pub type MeasureFn = (Float?, Float?, AvailableSpace, AvailableSpace) -> (Float, Float)
 
 pub type MouseListener = (MouseEvent, DispatchPhase, Window, App) -> Unit
 
+pub using @moon_accesskit {type Node}
+
+pub using @moon_accesskit {type NodeId}
+
+pub using @moon_accesskit {type Orientation}
+
+pub using @moon_accesskit {type Rect}
+
+pub using @moon_accesskit {type Role}
+
+pub using @moon_accesskit {type ScrollHint}
+
+pub using @moon_accesskit {type ScrollUnit}
+
+pub using @moon_accesskit {type SortDirection}
+
 pub using @text {type TextAlign}
+
+pub using @moon_accesskit {type TextPosition}
+
+pub using @moon_accesskit {type TextSelection}
+
+pub using @moon_accesskit {type Toggled}
+
+pub using @moon_accesskit {type TreeUpdate}
 
 // Traits
 pub(open) trait Animatable {

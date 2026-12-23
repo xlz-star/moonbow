@@ -58,6 +58,96 @@ test "手指离开后只推进原列表，跨帧到顶不下拉刷新、不滚�
 }
 
 ///|
+test "滚动返回画面有没有动：到头、只被拦下、没有能滚的东西时是 false，不受已有的重画请求影响" {
+  let window = @ui.Window::new(@ui.App::new())
+  let scroll = @ui.ScrollHandle::new()
+  let by = (dy : Float) => {
+    window.dispatch_scroll({
+      position: pt(20.0, 20.0),
+      delta_x: 0.0,
+      delta_y: dy,
+      modifiers: @ui.Modifiers::none(),
+      precise: true,
+      touch_phase: Moved,
+    })
+  }
+  let page = () => {
+    @ui.div()
+    .size(100.0)
+    .overflow_y_scroll(scroll)
+    .child(@ui.div().h(130.0).flex_none())
+  }
+  frame(window, page())
+  assert_true(by(-20.0))
+  assert_true(window.is_dirty())
+  assert_true(by(-20.0))
+  assert_eq(scroll.offset(), 30.0)
+  assert_true(window.is_dirty())
+  assert_false(by(-20.0))
+  assert_true(by(5.0))
+  // 背景层拦下滚动，但什么也没动
+  frame(
+    window,
+    page().child(
+      @ui.div()
+      .absolute()
+      .top(0.0)
+      .left(0.0)
+      .size(100.0)
+      .on_scroll_wheel((_, win, _) => win.stop_propagation()),
+    ),
+  )
+  assert_false(by(20.0))
+  // 自己处理滚动、没有拦下的元素
+  frame(
+    window,
+    @ui.div().size(100.0).on_scroll_wheel((_, win, _) => win.refresh()),
+  )
+  assert_true(by(20.0))
+  frame(window, @ui.div().size(100.0))
+  assert_false(by(20.0))
+}
+
+///|
+test "变高列表滚到底以后往下滚不再重画，交给外层；往回滚一点又能往下" {
+  let window = @ui.Window::new(@ui.App::new())
+  let by = (dy : Float) => {
+    window.dispatch_scroll({
+      position: pt(20.0, 20.0),
+      delta_x: 0.0,
+      delta_y: dy,
+      modifiers: @ui.Modifiers::none(),
+      precise: true,
+      touch_phase: Moved,
+    })
+  }
+  // 高度取不整的数：总高度和偏移按不同顺序累加，舍入不同
+  let heights : Array[Float] = Array::makei(30, i => {
+    20.1 + Float::from_int(i % 7) * 3.3
+  })
+  let state = @ui.ListState::new(heights.length())
+  draw_list(window, state, heights) |> ignore
+  let mut frames = 0
+  while by(-90.0) && frames < 50 {
+    frames += 1
+    draw_list(window, state, heights) |> ignore
+  }
+  assert_true(frames > 5 && frames < 50)
+  let last = heights.length() - 1
+  let bottom = item_y(window, last)
+  assert_true(by(15.0))
+  assert_true(by(-5.0))
+  draw_list(window, state, heights) |> ignore
+  assert_true((item_y(window, last) - bottom - 10.0).abs() < 0.01)
+  // 内容不满一屏
+  let short : Array[Float] = [30.0, 20.0]
+  let state = @ui.ListState::new(short.length())
+  draw_list(window, state, short) |> ignore
+  assert_false(by(-10.0))
+  assert_false(by(10.0))
+}
+
+///|
 test "横向拖动被侧滑手势接管时，不复用之前的滚动目标或重复触发侧滑" {
   let window = @ui.Window::new(@ui.App::new())
   let scroll = @ui.ScrollHandle::new()

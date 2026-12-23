@@ -98,6 +98,8 @@ priv struct LayoutState {
   mut changed : Bool
   /// 上一次计算的根节点（chicle 编号）和两个方向的可用空间
   mut computed : (Int32, AvailableSpace, AvailableSpace)?
+  /// 上次提交时文字按哪个地区挑字形（`TextSystem::locale`）；变了的话文字要重新测量
+  mut text_locale : String
 }
 
 ///|
@@ -113,6 +115,7 @@ fn LayoutState::new() -> LayoutState {
     spare_keys: @hashmap.HashMap([]),
     removed: 0,
     changed: true,
+    text_locale: "",
     computed: None,
   }
 }
@@ -466,6 +469,10 @@ fn Window::commit_layout(self : Window) -> Unit {
   let previous = state.nodes
   let next = state.next_nodes
   let tree = state.tree
+  // 换了语言地区后文字的字形和尺寸都可能变，已经排好的和量过的都不能沿用
+  let text_locale = self.text_system().locale()
+  let relocalized = text_locale != state.text_locale
+  state.text_locale = text_locale
   layout_call(() => {
     let same = state.same_structure()
     if !same {
@@ -545,7 +552,10 @@ fn Window::commit_layout(self : Window) -> Unit {
             let index = tree.node_context(node.id).unwrap()
             index.val = i
           }
-          if !measure.reusable(old_measure) {
+          if relocalized {
+            tree.mark_dirty(node.id)
+            state.changed = true
+          } else if !measure.reusable(old_measure) {
             // 只有此前所有尺寸请求都只用过固有尺寸，才能凭它判断文字变化
             // 是否影响祖先。新的排版仍用于绘制，不继承旧字形和图元。
             if !old.measured &&

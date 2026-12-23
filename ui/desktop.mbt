@@ -5,6 +5,8 @@ pub struct WindowRequest {
   width : Float
   height : Float
   minimum : (Float, Float)?
+  /// 标题栏样式；`Custom` 时应用自己画标题栏，见 `TitlebarStyle`
+  titlebar : TitlebarStyle
   background : @scene.Rgba
   init : (Window, App) -> Unit
   on_error : (String) -> Unit
@@ -18,6 +20,7 @@ pub fn App::open_window(
   width~ : Float = 800,
   height~ : Float = 600,
   minimum? : (Float, Float),
+  titlebar~ : TitlebarStyle = Standard,
   background~ : @scene.Rgba = @scene.rgb(0xffffffU),
   on_error~ : (String) -> Unit = message => println("Moonbow: " + message),
 ) -> Unit {
@@ -25,6 +28,7 @@ pub fn App::open_window(
     title,
     width,
     height,
+    titlebar,
     minimum,
     background,
     init,
@@ -93,6 +97,7 @@ pub fn Window::set_title(
   edited~ : Bool = false,
 ) -> Unit {
   self.pending_title = Some((title, edited))
+  self.a11y_set_title(title)
 }
 
 ///|
@@ -100,6 +105,24 @@ pub fn Window::take_title(self : Window) -> (String, Bool)? {
   let title = self.pending_title
   self.pending_title = None
   title
+}
+
+///|
+/// 换窗口的底色：界面没有画到的地方露出它，比如移动端状态栏和键盘后面、改窗口尺寸时
+/// 刚露出来的边。没设过时是启动时传给 `run` 的 `background`。
+///
+/// 界面会切换深浅色时，在根视图的 `render` 里按当前主题设一次；颜色没变时什么也不做。
+pub fn Window::set_background(self : Window, color : @scene.Rgba) -> Unit {
+  if self.background != Some(color) {
+    self.background = Some(color)
+    self.request_redraw()
+  }
+}
+
+///|
+/// `set_background` 设置的底色，没设过时是 `None`。宿主每次呈现时读它。
+pub fn Window::background(self : Window) -> @scene.Rgba? {
+  self.background
 }
 
 ///|
@@ -144,6 +167,9 @@ pub fn Window::dispose(self : Window) -> Unit {
   self.deferred_draws.clear()
   self.active_observers.clear()
   self.appearance_observers.clear()
+  self.a11y.observers.clear()
+  self.a11y.holds = 0
+  self.a11y_update_demand()
   self.focus_events.listeners.clear()
   self.focus_events.lost_listeners.clear()
   self.layout_state.nodes.clear()
