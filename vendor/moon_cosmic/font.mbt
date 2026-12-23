@@ -164,9 +164,14 @@ pub fn FontEntry::not_emoji(self : FontEntry) -> Bool {
 
 ///|
 pub struct FontSystem {
-  locale : String
+  /// 汉字按哪个地区的字形选回退字体，见 `FontSystem::set_locale`
+  mut locale : String
+  /// Moonbow 补丁：系统匹配器为 `locale` 给出的中日韩字体族，空串表示没有
+  priv mut han_family : String
   fonts : Array[FontEntry]
   priv mut fallback_profile_opt : FallbackProfile?
+  /// Moonbow 补丁：已加载字体都画不出的字素簇由宿主提供字形，见 `external_glyphs.mbt`
+  priv mut external_glyphs : ((String, Int32, Bool) -> ExternalGlyph?)?
   priv fallback_warning_handler_opt : ((String) -> Unit)?
   font_matches_cache : @hashmap.HashMap[FontMatchAttrs, Array[Int32]]
   codepoint_support_cache : @hashmap.HashMap[
@@ -230,8 +235,10 @@ pub fn FontSystem::new() -> FontSystem {
 pub fn FontSystem::new_with_locale(locale : String) -> FontSystem {
   {
     locale,
+    han_family: "",
     fonts: [],
     fallback_profile_opt: None,
+    external_glyphs: None,
     fallback_warning_handler_opt: None,
     font_matches_cache: Default::default(),
     codepoint_support_cache: Default::default(),
@@ -246,14 +253,32 @@ pub fn FontSystem::locale(self : FontSystem) -> String {
 }
 
 ///|
+/// Moonbow 补丁：换界面语言。`locale` 是 `ja`、`ko`、`zh-HK`、`zh-TW` 之一，其他值按
+/// 简体中文；`han_family` 是系统匹配器给这个语言挑出的字体族（空串表示没有），排在内置
+/// 的按语言字体族之后、其他回退字体之前。已缓存的塑形片段一起丢掉。
+pub fn FontSystem::set_locale(
+  self : FontSystem,
+  locale : String,
+  han_family~ : String = "",
+) -> Unit {
+  if self.locale == locale && self.han_family == han_family {
+    return
+  }
+  self.locale = locale
+  self.han_family = han_family
+  self.shape_run_cache.clear()
+}
+
+///|
 pub fn FontSystem::fonts(self : FontSystem) -> Array[FontEntry] {
   self.fonts
 }
 
 ///|
-fn font_family_name(font : @moon_swash.FontRef, locale : String) -> String {
+/// 族名固定取英文：回退列表按英文族名找字体，不能随界面语言变。
+fn font_family_name(font : @moon_swash.FontRef) -> String {
   let strings = font.localized_strings()
-  match strings.find_by_id(Family, Some(locale)) {
+  match strings.find_by_id(Family, Some("en-US")) {
     Some(s) => s.to_string()
     None =>
       match strings.find_by_id(Family, None) {
@@ -351,12 +376,11 @@ pub fn FontSystem::load_font_data(
   match @moon_swash.FontDataRef::from_data(data) {
     None => self
     Some(data_ref) => {
-      let locale = self.locale
       let fonts = self.fonts
       let mut source_index = 0
       for f in data_ref.fonts() {
         let id = fonts.length()
-        let family_name = font_family_name(f, locale)
+        let family_name = font_family_name(f)
         let postscript_name = font_postscript_name(f)
         let not_emoji = !string_contains_ascii(postscript_name, "Emoji")
         let metrics = f.metrics([])
@@ -561,24 +585,32 @@ fn is_default_candidate(
 }
 
 ///|
+/// Moonbow 补丁：指定的字体族里没有这个字重时，取字重最接近的那个（`ids` 按字重远近排过
+/// 序）。上游此时直接去找回退字体：Android 的等宽字体只有常规体，粗体等宽文字就会落到
+/// 比例字体上，落到哪个还取决于加载过什么。
 fn split_default_stage_candidates(
   fs : FontSystem,
   family : Family,
   req_weight : Weight,
   ids : Array[Int32],
 ) -> Array[Int32] {
-  let defaults : Array[Int32] = []
+  let mut closest : Int32? = None
   for id in ids {
     if id < 0 || id >= fs.fonts.length() {
       continue
     }
     let entry = fs.fonts[id]
     if is_default_candidate(entry, family, req_weight) {
-      defaults.push(id)
-      break
+      return [id]
+    }
+    if closest is None && explicit_family_matches(entry, family) {
+      closest = Some(id)
     }
   }
-  defaults
+  match closest {
+    Some(id) => [id]
+    None => []
+  }
 }
 
 ///|
@@ -598,6 +630,30 @@ fn first_named_fallback_candidate(
         entry_variable_weight_match(entry, req_weight)
       ) &&
       entry_has_family_name(entry, family_name) {
+      return Some(id)
+    }
+  }
+  None
+}
+
+///|
+/// Moonbow 补丁：按文字、语言指定的字体族，字重对不上时取它最接近的那个（`ids` 按字重
+/// 远近排过序）。苹方最粗只有 600，只认同字重的话，粗体汉字会落到别的已加载字体上，
+/// 字形随加载了什么而变。
+fn closest_named_fallback_candidate(
+  fs : FontSystem,
+  req_weight : Weight,
+  ids : Array[Int32],
+  family_name : String,
+) -> Int32? {
+  if first_named_fallback_candidate(fs, req_weight, ids, family_name)
+    is Some(id) {
+    return Some(id)
+  }
+  for id in ids {
+    if id >= 0 &&
+      id < fs.fonts.length() &&
+      entry_has_family_name(fs.fonts[id], family_name) {
       return Some(id)
     }
   }
@@ -807,11 +863,13 @@ priv struct FontFallbackIterState {
   req_weight : Weight
   locale : String
   profile : FallbackProfile
+  mut han_family : String
   mut default_i : Int32
   mut script_i : Int32
   mut script_family_i : Int32
   mut common_i : Int32
   mut other_i : Int32
+  mut emoji_i : Int32
   mut end : Bool
 }
 
@@ -835,13 +893,36 @@ fn FontFallbackIterState::new(
     req_weight,
     locale,
     profile,
+    han_family: "",
     default_i: 0,
     script_i: 0,
     script_family_i: 0,
     common_i: 0,
     other_i: 0,
+    emoji_i: 0,
     end: false,
   }
+}
+
+///|
+/// Moonbow 补丁：系统匹配器给当前语言挑的中日韩字体，每轮回退只给一次。
+///
+/// iOS 的匹配器给苹方的界面版 `.PingFang UI SC`（TC、HK 同理）。界面版的字身是 1000/1028，汉字
+/// 比同一个 `.ttc` 里的 `PingFang SC` 窄约 2.8%，所以 `PingFang` 有要的字重时用它。`PingFang`
+/// 最粗只有 600，没有这个字重时才用界面版，粗体才是真粗体。
+fn take_han_candidate(fs : FontSystem, state : FontFallbackIterState) -> Int32? {
+  if state.han_family.is_empty() {
+    return None
+  }
+  let family_name = state.han_family
+  state.han_family = ""
+  let plain = family_name.replace(old=".PingFang UI ", new="PingFang ")
+  if plain != family_name &&
+    first_named_fallback_candidate(fs, state.req_weight, state.ids, plain)
+    is Some(id) {
+    return Some(id)
+  }
+  closest_named_fallback_candidate(fs, state.req_weight, state.ids, family_name)
 }
 
 ///|
@@ -854,6 +935,15 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
 
   while state.script_i < state.scripts.length() {
     let script = state.scripts[state.script_i]
+    // Moonbow 补丁：轮到汉字、假名、注音（韩语下还有谚文）时先试当前语言的字体，再试内置
+    // 族名。内置族名要等对应的字体文件加载了才存在，让它们排在前面的话，同一段文字用哪个
+    // 字体取决于之前显示过什么。其他语言下的谚文仍走内置的韩文族
+    if script is (Han | Hiragana | Katakana | Bopomofo) ||
+      (script is Hangul && state.locale == "ko") {
+      if take_han_candidate(fs, state) is Some(id) {
+        return Some(id)
+      }
+    }
     let script_families = script_fallback_family_names(
       script,
       state.locale,
@@ -863,7 +953,7 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
       let family_name = script_families[state.script_family_i]
       state.script_family_i = state.script_family_i + 1
       match
-        first_named_fallback_candidate(
+        closest_named_fallback_candidate(
           fs,
           state.req_weight,
           state.ids,
@@ -877,6 +967,13 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
     state.script_family_i = 0
   }
 
+  // Moonbow 补丁：没有内置的韩文族时，谚文也用当前语言的字体。不含中日韩字符的片段不能走
+  // 这一步，否则指定字体缺的英文字母会用中文字体画
+  if state.scripts.iter().any(script => script is Hangul) &&
+    take_han_candidate(fs, state) is Some(id) {
+    return Some(id)
+  }
+
   while state.common_i < state.common_families.length() {
     let family_name = state.common_families[state.common_i]
     state.common_i = state.common_i + 1
@@ -887,8 +984,9 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
         state.ids,
         family_name,
       ) {
-      None => ()
-      Some(id) => return Some(id)
+      // Moonbow 补丁：emoji 字体留到最后，见下面
+      Some(id) if fs.fonts[id].not_emoji => return Some(id)
+      _ => ()
     }
   }
 
@@ -899,7 +997,18 @@ fn font_fallback_next(fs : FontSystem, state : FontFallbackIterState) -> Int32? 
       continue
     }
     let entry = fs.fonts[id]
-    if !entry_in_forbidden_fallback(entry, state.forbidden_families) {
+    if entry.not_emoji &&
+      !entry_in_forbidden_fallback(entry, state.forbidden_families) {
+      return Some(id)
+    }
+  }
+
+  // Moonbow 补丁：默认按文字呈现的“⚠”“☀”“↗”等要用文字或符号字体，所有文字字体都没有
+  // 时才轮到 emoji 字体。要按彩色显示的字素簇由 `prefer_emoji_glyphs` 换过去。
+  while state.emoji_i < state.ids.length() {
+    let id = state.ids[state.emoji_i]
+    state.emoji_i = state.emoji_i + 1
+    if id >= 0 && id < fs.fonts.length() && !fs.fonts[id].not_emoji {
       return Some(id)
     }
   }
@@ -936,7 +1045,7 @@ fn font_fallback_iter_init(
     }
     seen_scripts.push(script)
   }
-  FontFallbackIterState::new(
+  let state = FontFallbackIterState::new(
     ids,
     defaults,
     seen_scripts,
@@ -946,6 +1055,8 @@ fn font_fallback_iter_init(
     fs.locale,
     profile,
   )
+  state.han_family = fs.han_family
+  state
 }
 
 ///|

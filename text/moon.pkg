@@ -2,22 +2,46 @@ import {
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/vendor/moon_cosmic" @cosmic,
-  "xlz-star/moonbow/vendor/moon_cosmic/font_fallback",
-  "xlz-star/moonbow/vendor/moon_swash" @swash,
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/float",
   "moonbitlang/core/hashmap",
-  "moonbitlang/x/fs",
   "moonbitstack/moonimage/png",
   "moonbitstack/moonimage/raster",
   "moonbitstack/moonimage/wire",
 }
 
-supported_targets = "native"
+// 系统字体的发现和读取只有原生后端有（fonts_native.mbt）。
+#cfg(target="native")
+import {
+  "xlz-star/moonbow/vendor/moon_cosmic/font_fallback",
+  "xlz-star/moonbow/vendor/moon_swash" @swash,
+  "Milky2018/moon_skrifa/core" @skrifa,
+  "Milky2018/moon_skrifa/outline",
+  "Milky2018/moon_zeno" @zeno,
+  "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+  "moonbitlang/x/fs",
+}
 
 pkgtype(kind: "library")
+
+// 原生后端向系统查询并读取字体（C 桩 + 文件系统）；浏览器后端没有系统字体，字体数据
+// 由宿主提供（fonts_web.mbt）。
 
 options(
   "native-stub": [ "map_file.c", "system_fonts.c" ],
   link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: {
+    "fonts_native.mbt": [ "native" ],
+    "text_system_test.mbt": [ "native" ],
+    "text_system_wbtest.mbt": [ "native" ],
+    "fallback_wbtest.mbt": [ "native" ],
+    "coretext_glyph.mbt": [ "native" ],
+    "colr.mbt": [ "native" ],
+    "colr_wbtest.mbt": [ "native" ],
+    "colr_font_wbtest.mbt": [ "native" ],
+    "ohos_fonts.mbt": [ "native" ],
+    "tracking.mbt": [ "native" ],
+    "fonts_web.mbt": [ "wasm-gc" ],
+  },
 )

@@ -8,4 +8,5 @@ import {
   "Milky2018/moon_swash" @orig_swash,
   "xlz-star/moonbow/vendor/moon_cosmic/unicode_linebreak" @linebreak,
   "xlz-star/moonbow/vendor/moon_cosmic/font_fallback",
+  "moonbit-community/unicode-segmentation" @segmentation,
 }

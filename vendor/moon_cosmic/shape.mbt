@@ -179,6 +179,30 @@ fn add_fallback_script(
 }
 
 ///|
+/// Moonbow 补丁：回退时把字符当哪种文字挑字体。中日韩标点、全角字符和带圈符号的字形随地区
+/// 不同，和汉字一样按界面语言挑；长音符、中点和浊点跟着假名走。它们大多归在通用文字里，
+/// 不指明的话用哪个字体取决于加载顺序。
+fn fallback_script(
+  code : Int32,
+  script : @moon_swash.Script,
+) -> @moon_swash.Script {
+  match code {
+    0x3099..<=0x309C | 0x30A0 | 0x30FB..<=0x30FC | 0xFF70 | 0xFF9E..<=0xFF9F =>
+      Katakana
+    0x2FF0..<=0x303F
+    | 0x3190..<=0x319F
+    | 0x31C0..<=0x31EF
+    | 0xFE10..<=0xFE1F
+    | 0xFE30..<=0xFE6F
+    | 0xFF00..<=0xFF65
+    | 0xFFE0..<=0xFFEF => Han
+    // 这一段里也有假名和谚文，它们照自己的文字走
+    0x3200..<=0x33FF if script is Common => Han
+    _ => script
+  }
+}
+
+///|
 fn shape_primary_script_seed(
   script : @moon_swash.Script,
 ) -> (@moon_swash.Script, Bool) {
@@ -987,7 +1011,7 @@ pub fn ShapeLine::build_with_font_system(
       cur_primary_script = script0
       cur_primary_pending = false
     }
-    add_fallback_script(cur_scripts, script0)
+    add_fallback_script(cur_scripts, fallback_script(ch.to_int(), script0))
     cur_tokens.push(tok)
     off = off + len_u
   }
@@ -1128,6 +1152,45 @@ pub fn ShapeLine::build_with_font_system(
       font_fallback_check_missing(font_system, iter, cache_key.text)
       is Some(info) {
       font_fallback_emit_missing_warning(font_system, info)
+    }
+    // Moonbow 补丁：要按彩色显示的字素簇换成 emoji 字体的字形
+    if may_want_emoji(cache_key.text) {
+      run_glyphs = prefer_emoji_glyphs(
+        font_system,
+        cache_key.text[:],
+        run_start,
+        run_glyphs,
+        font_id => {
+          shape_run_with_font(
+            font_system,
+            attrs_list,
+            run_attrs,
+            has_spans,
+            levels,
+            text.length(),
+            rtl,
+            run_rtl,
+            script,
+            run_tokens,
+            font_id,
+          ).0
+        },
+      )
+    }
+    // Moonbow 补丁：回退链里都没有的字素簇问宿主
+    if font_system.external_glyphs is Some(provider) {
+      run_glyphs = apply_external_glyphs(
+        font_system,
+        provider,
+        cache_key.text,
+        run_start,
+        run_glyphs,
+        attrs_list,
+        run_attrs,
+        has_spans,
+        text.length(),
+        run_font_id,
+      )
     }
     run_glyphs = reorder_run_glyphs_for_bidi(text, run_glyphs, rtl, run_rtl)
     // 片段从行首开始时索引已经相对片段，直接缓存它。整行另存，后面

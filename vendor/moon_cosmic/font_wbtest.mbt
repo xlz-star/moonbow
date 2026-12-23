@@ -245,14 +245,23 @@ test "platform fallback family tables match reference profiles" {
       #|  "DejaVu Sans Mono",
       #|  "FreeMono",
       #|  "Noto Sans Symbols",
-      #|  "Noto Sans Symbols2",
+      #|  "Noto Sans Symbols 2",
       #|  "Noto Color Emoji",
       #|]
     ),
   )
   debug_inspect(
     common_fallback_family_names(MacOS),
-    content="[\".SF NS\", \"Menlo\", \"Apple Color Emoji\", \"Geneva\", \"Arial Unicode MS\"]",
+    content=(
+      #|[
+      #|  ".SF NS",
+      #|  ".SF UI",
+      #|  "Menlo",
+      #|  "Apple Color Emoji",
+      #|  "Geneva",
+      #|  "Arial Unicode MS",
+      #|]
+    ),
   )
   debug_inspect(
     common_fallback_family_names(Windows),

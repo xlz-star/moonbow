@@ -30,6 +30,13 @@ fn[K : Hash + Eq, V] FrameCache::get_or_insert(
 }
 
 ///|
+/// 丢掉全部条目。
+fn[K, V] FrameCache::clear(self : FrameCache[K, V]) -> Unit {
+  self.current.clear()
+  self.previous.clear()
+}
+
+///|
 fn[K, V] FrameCache::finish_frame(self : FrameCache[K, V]) -> Unit {
   let spare = self.previous
   spare.clear()

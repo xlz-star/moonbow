@@ -173,10 +173,14 @@ fn OhosFonts::lookup(self : OhosFonts, query : FontQuery) -> OhosFace? {
     "emoji" =>
       ["HMOS Color Emoji", "HMOS Color Emoji Flags", "Noto Color Emoji"]
     "" | "sans-serif" =>
-      if query.lang == "zh-Hans" {
-        ["HarmonyOS Sans SC", "Noto Sans CJK SC", "Noto Sans SC"]
-      } else {
-        ["HarmonyOS Sans", "Noto Sans", "Roboto"]
+      match query.lang {
+        "zh-Hans" => ["HarmonyOS Sans SC", "Noto Sans CJK SC", "Noto Sans SC"]
+        "zh-Hant" => ["HarmonyOS Sans TC", "Noto Sans CJK TC", "Noto Sans TC"]
+        "zh-Hant-HK" =>
+          ["HarmonyOS Sans TC", "Noto Sans CJK HK", "Noto Sans HK"]
+        "ja" => ["Noto Sans CJK JP", "Noto Sans JP"]
+        "ko" => ["Noto Sans CJK KR", "Noto Sans KR"]
+        _ => ["HarmonyOS Sans", "Noto Sans", "Roboto"]
       }
     name => [name]
   }
@@ -190,7 +194,13 @@ fn OhosFonts::lookup(self : OhosFonts, query : FontQuery) -> OhosFace? {
     let script = @swash.CharInfo::from_char(ch).properties().script()
     let candidates = @font_fallback.script_fallback_family_names(
       script,
-      "zh-Hans",
+      match query.lang {
+        "ja" => "ja"
+        "ko" => "ko"
+        "zh-Hant" => "zh-TW"
+        "zh-Hant-HK" => "zh-HK"
+        _ => "zh-CN"
+      },
       Unix,
     )
     for name in candidates {
@@ -204,17 +214,26 @@ fn OhosFonts::lookup(self : OhosFonts, query : FontQuery) -> OhosFace? {
       }
     }
   }
+  if self.match_any(query, query.family == "emoji") is Some(face) {
+    return Some(face)
+  }
+  guard query.code != 0 else { return None }
+  // 补充平面中也有只有单色字形的符号；反过来，没有任何文字字体带的符号用 emoji 字体。
+  self.match_any(query, query.family != "emoji")
+}
+
+///|
+/// 在全部字体族（`emoji` 为真时只看名字带 Emoji 的，否则只看不带的）里找第一个匹配的。
+fn OhosFonts::match_any(
+  self : OhosFonts,
+  query : FontQuery,
+  emoji : Bool,
+) -> OhosFace? {
   for name in self.names {
-    if name.contains("Emoji") != (query.family == "emoji") {
-      continue
-    }
-    if self.match_family(name, query) is Some(face) {
+    if name.contains("Emoji") == emoji &&
+      self.match_family(name, query) is Some(face) {
       return Some(face)
     }
-  }
-  // 补充平面中也有只有单色字形的符号。
-  if query.family == "emoji" && query.code != 0 {
-    return self.lookup({ ..query, family: "sans-serif", })
   }
   None
 }

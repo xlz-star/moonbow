@@ -3,7 +3,7 @@
 /// 两种格式都需要 CoreText 光栅化。
 fn TextSystem::needs_coretext(self : TextSystem, font_id : Int32) -> Bool {
   guard current_os is Ios else { return false }
-  if self.coretext_fonts.get(font_id) is Some(needed) {
+  if self.loader.coretext_fonts.get(font_id) is Some(needed) {
     return needed
   }
   let needed = match self.font_system.get_font_entry(font_id) {
@@ -12,7 +12,7 @@ fn TextSystem::needs_coretext(self : TextSystem, font_id : Int32) -> Bool {
       entry.font().table_offset(0x73626978U) != 0U
     None => false
   }
-  self.coretext_fonts.set(font_id, needed)
+  self.loader.coretext_fonts.set(font_id, needed)
   needed
 }
 
@@ -84,4 +84,19 @@ fn TextSystem::coretext_tile(
     top: read_i32_le(image, 4),
     color,
   })
+}
+
+///|
+/// 不走 moon_swash 的字形：iOS 上由 CoreText 光栅化的字体，和 COLR v1 彩色字形。返回
+/// `None` 表示交给 moon_swash，`Some(tile)` 是这里的结果（`tile` 为 `None` 表示光栅化失败）。
+fn TextSystem::platform_tile(
+  self : TextSystem,
+  atlas : @scene.Atlas,
+  key : @cosmic.CacheKey,
+) -> GlyphTile?? {
+  if self.needs_coretext(key.font_id) {
+    Some(self.coretext_tile(atlas, key))
+  } else {
+    self.colr_tile(atlas, key)
+  }
 }

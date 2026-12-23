@@ -98,9 +98,10 @@ test "富文本：各部分按自己的样式塑形，跨段落的部分按段�
     { len: 2, style, },
     { len: 9, style: mono, },
   ])
-  assert_eq(
-    inline.range_bounds(2, 6)[0].width,
-    inline.range_bounds(7, 11)[0].width,
+  // 两段从不同的起点累加，浮点结果可能差最后几位
+  assert_true(
+    (inline.range_bounds(2, 6)[0].width - inline.range_bounds(7, 11)[0].width).abs() <
+    0.01,
   )
   let scene = @scene.Scene::new()
   let colors = [

@@ -58,10 +58,13 @@ pub fn common_fallback_family_names(profile : FallbackProfile) -> Array[String] 
     Unix =>
       [
         "Noto Sans", "DejaVu Sans", "FreeSans", "Noto Sans Mono", "DejaVu Sans Mono",
-        "FreeMono", "Noto Sans Symbols", "Noto Sans Symbols2", "Noto Color Emoji",
+        "FreeMono", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Color Emoji",
       ]
+    // Moonbow 补丁：`.SF UI` 是 iOS 上系统界面字体的族名
     MacOS =>
-      [".SF NS", "Menlo", "Apple Color Emoji", "Geneva", "Arial Unicode MS"]
+      [
+        ".SF NS", ".SF UI", "Menlo", "Apple Color Emoji", "Geneva", "Arial Unicode MS",
+      ]
     Windows =>
       ["Segoe UI", "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI Historic"]
     Other => []
@@ -90,7 +93,8 @@ fn han_unification_family_names(
       if locale == "ja" {
         ["Hiragino Sans"]
       } else if locale == "ko" {
-        ["Apple SD Gothic Neo"]
+        // Apple SD Gothic Neo 只收韩国常用汉字，缺的用苹方的繁体字形
+        ["Apple SD Gothic Neo", "PingFang TC"]
       } else if locale == "zh-HK" {
         ["PingFang HK"]
       } else if locale == "zh-TW" {
@@ -100,11 +104,11 @@ fn han_unification_family_names(
       }
     Windows =>
       if locale == "ja" {
-        ["Yu Gothic"]
+        ["Yu Gothic", "Meiryo"]
       } else if locale == "ko" {
         ["Malgun Gothic"]
       } else if locale == "zh-HK" {
-        ["MingLiU_HKSCS"]
+        ["MingLiU_HKSCS", "Microsoft JhengHei UI"]
       } else if locale == "zh-TW" {
         ["Microsoft JhengHei UI"]
       } else {
@@ -141,10 +145,11 @@ fn script_fallback_family_names_unix(
     Hangul => han_unification_family_names(Unix, "ko")
     Hanunoo => ["Noto Sans Hanunoo"]
     Hebrew => ["Noto Sans Hebrew"]
-    Hiragana => han_unification_family_names(Unix, "ja")
+    // Moonbow 补丁：假名跟着语言挑字体，理由同 macOS
+    Hiragana => han_unification_family_names(Unix, locale)
     Javanese => ["Noto Sans Javanese"]
     Kannada => ["Noto Sans Kannada"]
-    Katakana => han_unification_family_names(Unix, "ja")
+    Katakana => han_unification_family_names(Unix, locale)
     Khmer => ["Noto Sans Khmer"]
     Lao => ["Noto Sans Lao"]
     Malayalam => ["Noto Sans Malayalam"]
@@ -172,6 +177,18 @@ fn script_fallback_family_names_unix(
 }
 
 ///|
+/// Moonbow 补丁：假名跟着语言挑字体。写死日文字体时，日文字体只在切到过日文后才加载，
+/// 同一段假名画成什么样就取决于之前用过哪些语言。iOS 的苹方没有假名（macOS 的有），当前语言的
+/// 字体后面再补上 Hiragino，不然落到随便哪个已加载的字体上。
+fn mac_kana_family_names(locale : String) -> Array[String] {
+  let names = han_unification_family_names(MacOS, locale)
+  if locale != "ja" {
+    names.push("Hiragino Sans")
+  }
+  names
+}
+
+///|
 fn script_fallback_family_names_macos(
   script : @moon_swash.Script,
   locale : String,
@@ -194,10 +211,10 @@ fn script_fallback_family_names_macos(
     Hangul => han_unification_family_names(MacOS, "ko")
     Hanunoo => ["Noto Sans Hanunoo"]
     Hebrew => ["Arial"]
-    Hiragana => han_unification_family_names(MacOS, "ja")
+    Hiragana => mac_kana_family_names(locale)
     Javanese => ["Noto Sans Javanese"]
     Kannada => ["Noto Sans Kannada"]
-    Katakana => han_unification_family_names(MacOS, "ja")
+    Katakana => mac_kana_family_names(locale)
     Khmer => ["Khmer Sangam MN"]
     Lao => ["Lao Sangam MN"]
     Malayalam => ["Malayalam Sangam MN"]
@@ -240,10 +257,11 @@ fn script_fallback_family_names_windows(
     Gurmukhi => ["Nirmala UI"]
     Han => han_unification_family_names(Windows, locale)
     Hangul => han_unification_family_names(Windows, "ko")
-    Hiragana => han_unification_family_names(Windows, "ja")
+    // Moonbow 补丁：假名跟着语言挑字体，理由同 macOS
+    Hiragana => han_unification_family_names(Windows, locale)
     Javanese => ["Javanese Text"]
     Kannada => ["Nirmala UI"]
-    Katakana => han_unification_family_names(Windows, "ja")
+    Katakana => han_unification_family_names(Windows, locale)
     Khmer => ["Leelawadee UI"]
     Lao => ["Leelawadee UI"]
     Malayalam => ["Nirmala UI"]

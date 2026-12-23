@@ -97,6 +97,23 @@ test "鸿蒙：中英混排后能继续为其他文字和旗帜补字形" {
 }
 
 ///|
+test "旗帜：先显示过单色符号，仍用彩色字体画" {
+  // Linux 上装了哪些字体不一定，Windows 的 emoji 字体没有旗帜
+  guard current_os is Apple ||
+    current_os is Ios ||
+    current_os is Android ||
+    current_os is Ohos else {
+    return
+  }
+  let text = loaded_system_text()
+  text.layout("⚠ ☀ ↗", TextStyle::new()) |> ignore
+  let glyphs = text.layout("\u{1F1E8}\u{1F1F3}", TextStyle::new()).lines[0].glyphs
+  assert_eq(glyphs.length(), 1)
+  let key = glyphs[0].physical((0.0, 0.0), 1.0).cache_key
+  assert_false(text.font_system.fonts()[key.font_id].not_emoji())
+}
+
+///|
 test "鸿蒙：同一 TTC 的不同族只加载一次，中文匹配保留实际族名" {
   guard current_os is Ohos else { return }
   // 不同设备提供的合集不同，选一个含多个族、非首面含汉字的实际文件。
@@ -207,6 +224,62 @@ test "emoji 字体：“✓”“★”“⚠”有现成字形时不加载" {
     assert_true(text.font_system.fonts().iter().all(font => font.not_emoji()))
   } else {
     assert_eq(text.font_count(), base)
+  }
+}
+
+///|
+test "带 U+FE0F 的符号用彩色字形，文字字体里有单色字形也一样；不带的和单独的数字不变" {
+  // Linux 上装了哪些字体不一定
+  guard !(current_os is Linux) else { return }
+  let text = loaded_system_text()
+  let style = TextStyle::new(font_size=20.0, line_height=24.0)
+  let draw = (content : String) => {
+    let scene = @scene.Scene::new()
+    let atlas = @scene.Atlas::new()
+    let black = @scene.rgb(0x000000U)
+    text.paint(text.layout(content, style), scene, atlas, 0.0, 0.0, 1.0, black)
+    (scene.sprites().length(), scene.polychrome_sprites().length())
+  }
+  // 先把“⚠”的单色字形加载进来
+  assert_eq(draw("⚠"), (1, 0))
+  for symbol in ["⚠", "☀", "✔", "ℹ", "©", "↗", "❤"] {
+    assert_eq((symbol, draw(symbol + "\u{FE0F}")), (symbol, (0, 1)))
+  }
+  // 同一段里只换带 U+FE0F 的，文字和偏移不受影响
+  assert_eq(draw("a⚠\u{FE0F}b⚠c"), (4, 1))
+  assert_eq(draw("1\u{FE0F}"), (1, 0))
+  let layout = text.layout("a⚠\u{FE0F}b", style)
+  assert_eq(layout.index_for_position(1000.0, 5.0), 4)
+}
+
+///|
+test "键帽 emoji 只占一个 emoji 的宽度，后面的文字紧跟着" {
+  // 只有 Apple Color Emoji 用 morx 把 U+FE0F 标成已删除的字形
+  guard current_os is Apple else { return }
+  let text = loaded_system_text()
+  let style = TextStyle::new(font_size=20.0, line_height=24.0)
+  let width = (content : String) => text.layout(content, style).width()
+  let one = width("❤\u{FE0F}")
+  for key in ["1", "#", "*"] {
+    assert_eq((key, width(key + "\u{FE0F}\u{20E3}")), (key, one))
+  }
+  assert_eq(width("1\u{FE0F}\u{20E3}2\u{FE0F}\u{20E3}"), one * 2.0)
+}
+
+///|
+test "前面没有字符的变体选择符不画缺字方框，后面的文字照常显示" {
+  let text = loaded_system_text()
+  let draw = (content : String) => {
+    let scene = @scene.Scene::new()
+    let atlas = @scene.Atlas::new()
+    let black = @scene.rgb(0x000000U)
+    let layout = text.layout(content, TextStyle::new())
+    text.paint(layout, scene, atlas, 0.0, 0.0, 1.0, black)
+    scene.sprites().length() + scene.polychrome_sprites().length()
+  }
+  for selector in ["\u{FE0F}", "\u{FE0E}"] {
+    assert_eq((selector, draw(selector)), (selector, 0))
+    assert_eq((selector, draw(selector + "a")), (selector, 1))
   }
 }
 

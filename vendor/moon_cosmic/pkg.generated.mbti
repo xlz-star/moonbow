@@ -26,6 +26,8 @@ pub fn floorf(Float) -> Float
 
 pub fn grapheme_indices_uax29(String) -> Array[(Int32, Int32)]
 
+pub fn is_emoji_presentation(Int32) -> Bool
+
 pub fn justify_to_align(Justify) -> Align
 
 pub fn layout_ascii(String, Float, Float?, Wrap) -> Array[LayoutLine]
@@ -454,6 +456,12 @@ pub(all) enum EllipsizeHeightLimit {
   Height(Float)
 }
 
+pub(all) struct ExternalGlyph {
+  font_id : Int32
+  glyph_id : Int32
+  advance : Float
+}
+
 pub(all) enum FallbackMissingKind {
   Exhausted
   PresetFallback
@@ -579,7 +587,7 @@ pub impl Eq for FontMatchAttrs
 pub impl Hash for FontMatchAttrs
 
 pub struct FontSystem {
-  locale : String
+  mut locale : String
   fonts : Array[FontEntry]
   font_matches_cache : @hashmap.HashMap[FontMatchAttrs, Array[Int32]]
   codepoint_support_cache : @hashmap.HashMap[Int32, FontCachedCodepointSupportInfo]
@@ -604,8 +612,10 @@ pub fn FontSystem::new_with_locale(String) -> Self
 pub fn FontSystem::resolve(Self, Attrs) -> Int32?
 pub fn FontSystem::resolve_for_codepoint(Self, Attrs, UInt32) -> Int32?
 pub fn FontSystem::select_family(Self, Family) -> Int32?
+pub fn FontSystem::set_external_glyphs(Self, (String, Int32, Bool) -> ExternalGlyph?) -> Unit
 pub fn FontSystem::set_fallback_profile(Self, FallbackProfile) -> Self
 pub fn FontSystem::set_fallback_warning_handler(Self, (String) -> Unit) -> Self
+pub fn FontSystem::set_locale(Self, String, han_family? : String) -> Unit
 
 pub struct GlyphDecorationData {
   text_decoration : TextDecoration

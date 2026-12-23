@@ -38,6 +38,7 @@
 #elif defined(__ANDROID__)
 #include <android/font.h>
 #include <android/font_matcher.h>
+#include <stdio.h>
 #elif defined(__OHOS__)
 #include <native_drawing/drawing_text_font_descriptor.h>
 #elif !defined(__APPLE__)
@@ -47,11 +48,31 @@
 
 #include "moonbit.h"
 
-#if !defined(_WIN32) && (!defined(__APPLE__) || defined(GPUI_CORETEXT))
+#if defined(__OHOS__)
 
 static moonbit_bytes_t make_bytes(const void *data, size_t length) {
   moonbit_bytes_t bytes = moonbit_make_bytes((int32_t)length, 0);
   memcpy(bytes, data, length);
+  return bytes;
+}
+
+#elif !defined(_WIN32) && (!defined(__APPLE__) || defined(GPUI_CORETEXT))
+
+// 查询结果：`路径\n指纹\n字体面`。指纹只有读不了文件时才有（见 CoreText 部分）；字体面
+// 是匹配到的族名，Android 上是 `#` 加它在合集里的序号，用来从合集文件里认出匹配到的那个。
+static moonbit_bytes_t make_found(const char *path, const char *fingerprint,
+                                  const char *face) {
+  size_t path_length = strlen(path);
+  size_t fingerprint_length = strlen(fingerprint);
+  size_t face_length = strlen(face);
+  moonbit_bytes_t bytes = moonbit_make_bytes(
+      (int32_t)(path_length + fingerprint_length + face_length + 2), 0);
+  uint8_t *at = (uint8_t *)bytes;
+  memcpy(at, path, path_length);
+  at[path_length] = '\n';
+  memcpy(at + path_length + 1, fingerprint, fingerprint_length);
+  at[path_length + 1 + fingerprint_length] = '\n';
+  memcpy(at + path_length + fingerprint_length + 2, face, face_length);
   return bytes;
 }
 
@@ -114,6 +135,9 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
   }
   if (emoji) {
     text[length++] = 0xFE0F;
+  } else if (code >= 0x2000 && code <= 0x2BFF) {
+    // 默认按文字呈现的符号：要文字字体
+    text[length++] = 0xFE0E;
   }
   AFontMatcher *matcher = AFontMatcher_create();
   AFontMatcher_setStyle(matcher, (uint16_t)weight, italic != 0);
@@ -124,8 +148,9 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
   AFontMatcher_destroy(matcher);
   // 路径只在关闭 AFont 前有效。NDK 保证文件可读，TTC 交给 moon_cosmic 加载
   // 全部字体面，可变字体的字重也由它在塑形时选择。
-  const char *path = AFont_getFontFilePath(font);
-  moonbit_bytes_t found = make_bytes(path, strlen(path));
+  char face[24];
+  snprintf(face, sizeof face, "#%zu", AFont_getCollectionIndex(font));
+  moonbit_bytes_t found = make_found(AFont_getFontFilePath(font), "", face);
   AFont_close(font);
   return found;
 }
@@ -152,11 +177,29 @@ static const char *font_path(FcPattern *font) {
   return is_loadable_font((const char *)file) ? (const char *)file : NULL;
 }
 
-// 向 fontconfig 要一份字体文件的路径（UTF-8，不带结尾的 0），找不到返回空的 Bytes。
+static moonbit_bytes_t found_font(FcPattern *font, const char *path) {
+  FcChar8 *family = NULL;
+  if (FcPatternGetString(font, FC_FAMILY, 0, &family) != FcResultMatch) {
+    family = (FcChar8 *)"";
+  }
+  return make_found(path, "", (const char *)family);
+}
+
+static int is_color_font(FcPattern *font) {
+#ifdef FC_COLOR
+  FcBool color = FcFalse;
+  return FcPatternGetBool(font, FC_COLOR, 0, &color) == FcResultMatch && color;
+#else
+  (void)font;
+  return 0;
+#endif
+}
+
+// 向 fontconfig 要一份字体（结果格式见 `make_found`），找不到返回空的 Bytes。
 // `family` 是族名或 `sans-serif`、`monospace`、`emoji` 这样的通用族，可以为空；
 // `lang` 是 `zh-cn` 这样的语言标签，可以为空；`weight` 取 CSS 字重，600 起算粗体；
 // `code` 不为 0 时，只要有这个码点字形的字体，按 fontconfig 的偏好顺序取第一个，
-// 为 0 时取最匹配的字体。
+// 为 0 时取最匹配的字体。不是要 emoji 字体时，彩色字体只在没有别的字体有这个字形时用。
 MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
                                                        moonbit_bytes_t lang,
                                                        int32_t weight,
@@ -193,24 +236,32 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
     if (match != NULL) {
       const char *path = font_path(match);
       if (path != NULL) {
-        found = make_bytes(path, strlen(path));
+        found = found_font(match, path);
       }
       FcPatternDestroy(match);
     }
   } else {
-    FcFontSet *fonts = FcFontSort(NULL, pattern, FcTrue, NULL, &result);
+    // 排序时不裁掉“覆盖范围已经被前面字体包含”的字体：裁掉的话，排在彩色字体后面的
+    // 文字字体可能整个不在结果里。
+    FcFontSet *fonts = FcFontSort(NULL, pattern, FcFalse, NULL, &result);
     if (fonts != NULL) {
-      for (int i = 0; i < fonts->nfont; i++) {
-        FcCharSet *charset = NULL;
-        if (FcPatternGetCharSet(fonts->fonts[i], FC_CHARSET, 0, &charset) !=
-                FcResultMatch ||
-            !FcCharSetHasChar(charset, (FcChar32)code)) {
-          continue;
-        }
-        const char *path = font_path(fonts->fonts[i]);
-        if (path != NULL) {
-          found = make_bytes(path, strlen(path));
-          break;
+      int color_allowed = strcmp((const char *)family, "emoji") == 0;
+      int matched = 0;
+      for (int pass = color_allowed; pass < 2 && !matched; pass++) {
+        for (int i = 0; i < fonts->nfont; i++) {
+          FcCharSet *charset = NULL;
+          if (FcPatternGetCharSet(fonts->fonts[i], FC_CHARSET, 0, &charset) !=
+                  FcResultMatch ||
+              !FcCharSetHasChar(charset, (FcChar32)code) ||
+              (pass == 0 && is_color_font(fonts->fonts[i]))) {
+            continue;
+          }
+          const char *path = font_path(fonts->fonts[i]);
+          if (path != NULL) {
+            found = found_font(fonts->fonts[i], path);
+            matched = 1;
+            break;
+          }
         }
       }
       FcFontSetDestroy(fonts);
@@ -357,6 +408,22 @@ static CTFontRef create_font_for_code(CTFontRef font, const char *lang, int32_t 
   return found;
 }
 
+// 默认按文字呈现的符号，系统回退给了彩色字体时，再从这些文字字体里找。
+static CTFontRef create_text_symbol_font(int32_t code) {
+  static const char *const names[] = {"AppleSymbols", "ZapfDingbatsITC",
+                                      "Menlo-Regular", "HiraginoSans-W3"};
+  for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+    CTFontRef font = create_base_font(names[i]);
+    if (font != NULL && covers_code(font, code)) {
+      return font;
+    }
+    if (font != NULL) {
+      CFRelease(font);
+    }
+  }
+  return NULL;
+}
+
 // 返回找到的 CTFont（调用方释放），找不到返回 NULL。
 static CTFontRef query_font(moonbit_bytes_t family, moonbit_bytes_t lang,
                             int32_t weight, int32_t italic, int32_t code) {
@@ -370,6 +437,14 @@ static CTFontRef query_font(moonbit_bytes_t family, moonbit_bytes_t lang,
   if (code != 0) {
     CTFontRef covering = create_font_for_code(font, (const char *)lang, code);
     CFRelease(font);
+    if (covering != NULL && strcmp((const char *)family, "emoji") != 0 &&
+        (CTFontGetSymbolicTraits(covering) & kCTFontTraitColorGlyphs)) {
+      CTFontRef text_font = create_text_symbol_font(code);
+      if (text_font != NULL) {
+        CFRelease(covering);
+        covering = text_font;
+      }
+    }
     return covering;
   }
   return font;
@@ -475,9 +550,9 @@ static void register_raster_font(CTFontRef font) {
 // 族名；`lang` 是 `zh-Hans` 这样的语言标签，只在 `code` 不为 0 时有用，可以为空；
 // `weight` 取 CSS 字重，600 起算粗体；`code` 不为 0 时找一份有这个码点字形的字体。
 //
-// 返回字体文件的路径。文件打不开（应用沙盒不让读，或者字体不是文件）时，路径后面跟
-// 一个换行和字体的指纹，调用方改用 `gpui_text_font_data` 取字体数据，指纹用来识别
-// 同一份字体；没有文件路径的字体，路径部分是 `coretext:` 加 PostScript 名。
+// 结果格式见 `make_found`。文件打不开（应用沙盒不让读，或者字体不是文件）时带字体的
+// 指纹，调用方改用 `gpui_text_font_data` 取字体数据，指纹用来识别同一份字体；没有文件
+// 路径的字体，路径部分是 `coretext:` 加 PostScript 名。
 MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
                                                        moonbit_bytes_t lang,
                                                        int32_t weight,
@@ -501,8 +576,18 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
     }
     CFRelease(url);
   }
+  char family_name[256];
+  family_name[0] = 0;
+  CFStringRef family_string = CTFontCopyFamilyName(font);
+  if (family_string != NULL) {
+    if (!CFStringGetCString(family_string, family_name, sizeof family_name,
+                            kCFStringEncodingUTF8)) {
+      family_name[0] = 0;
+    }
+    CFRelease(family_string);
+  }
   if (path[0] != 0 && is_readable(path)) {
-    found = make_bytes(path, strlen(path));
+    found = make_found(path, "", family_name);
   } else {
     char name[256];
     name[0] = 0;
@@ -517,12 +602,10 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_text_find_font(moonbit_bytes_t family,
       snprintf(path, sizeof path, "coretext:%s", name);
     }
     if (path[0] != 0) {
-      char text[PATH_MAX + 32];
-      int length = snprintf(text, sizeof text, "%s\n%016llx", path,
-                            (unsigned long long)font_fingerprint(font));
-      if (length > 0 && (size_t)length < sizeof text) {
-        found = make_bytes(text, (size_t)length);
-      }
+      char fingerprint[24];
+      snprintf(fingerprint, sizeof fingerprint, "%016llx",
+               (unsigned long long)font_fingerprint(font));
+      found = make_found(path, fingerprint, family_name);
     }
   }
   CFRelease(font);

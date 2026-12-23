@@ -264,7 +264,12 @@ fn Buffer::push_cluster(self : Buffer, cluster : CharCluster) -> Unit {
 ///|
 fn Buffer::push_char(self : Buffer, ch : ClusterChar) -> Unit {
   let cluster = self.next_cluster
-  let flags : UInt16 = if ch.is_ignorable() { IGNORABLE } else { 0 }
+  // 字体里没有的变体选择符单独成簇时也不显示，否则会画出缺字方框。
+  let flags : UInt16 = if ch.is_ignorable() || is_missing_selector(ch) {
+    IGNORABLE
+  } else {
+    0
+  }
   self.glyphs.push({
     id: ch.glyph_id(),
     flags,
@@ -310,6 +315,25 @@ fn Buffer::_push_hangul_char(self : Buffer, ch : ClusterChar) -> Unit {
 }
 
 ///|
+/// Moonbow 补丁：有些变体选择符不进缓冲，和 HarfBuzz 匹配连字时跳过它们一致，留着会隔开
+/// 前后字形的连字。两种情况：字体没有映射它（上游按 0 号字形放进来，还会画出缺字方框，
+/// Noto Color Emoji 即如此）；它在键帽“1、U+FE0F、U+20E3”里（Segoe UI Emoji 映射了
+/// U+FE0F，键帽连字却只认“1、U+20E3”）。单独成簇的保留，簇不能没有字形。
+fn is_dropped_selector(
+  ch : ClusterChar,
+  chars : ArrayView[ClusterChar],
+) -> Bool {
+  chars.length() > 1 &&
+  ch.shape_class() is Vs &&
+  (ch.glyph_id() == 0 || chars.iter().any(c => c.ch() == '\u{20E3}'))
+}
+
+///|
+fn is_missing_selector(ch : ClusterChar) -> Bool {
+  ch.shape_class() is Vs && ch.glyph_id() == 0
+}
+
+///|
 pub fn Buffer::push(self : Buffer, cluster : CharCluster) -> IndexRange {
   let start = self.glyphs.length()
   let chars = cluster.mapped_chars()
@@ -334,7 +358,9 @@ pub fn Buffer::push(self : Buffer, cluster : CharCluster) -> IndexRange {
     }
   }
   for ch in chars {
-    self.push_char(ch)
+    if !is_dropped_selector(ch, chars) {
+      self.push_char(ch)
+    }
   }
   self.next_cluster = self.next_cluster + 1U
   self.push_cluster(cluster)
@@ -371,8 +397,10 @@ pub fn Buffer::push_order(
   }
   let len = chars.length()
   for i in 0..<len {
-    let j = order[i]
-    self.push_char(chars[j])
+    let ch = chars[order[i]]
+    if !is_dropped_selector(ch, chars) {
+      self.push_char(ch)
+    }
   }
   self.next_cluster = self.next_cluster + 1U
   self.push_cluster(cluster)

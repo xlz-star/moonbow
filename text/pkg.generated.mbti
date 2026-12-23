@@ -61,11 +61,15 @@ pub fn TextSystem::font_count(Self) -> Int32
 pub fn TextSystem::layout(Self, String, TextStyle, wrap_width? : Float, runs? : Array[TextRun], auto_line_height? : Bool) -> TextLayout
 pub fn TextSystem::layout_truncated(Self, String, TextStyle, max_width? : Float, ellipsis? : String, runs? : Array[TextRun]) -> TextLayout
 pub fn TextSystem::load_font(Self, Bytes) -> Unit
+pub fn TextSystem::load_font_family(Self, Bytes) -> String?
 pub fn TextSystem::load_system_fonts(Self) -> Int32
+pub fn TextSystem::locale(Self) -> String
 pub fn TextSystem::new() -> Self
 pub fn TextSystem::paint(Self, TextLayout, @scene.Scene, @scene.Atlas, Float, Float, Float, @scene.Rgba, content_mask? : @scene.ContentMask, run_colors? : Array[@scene.Rgba], align? : TextAlign, box_width? : Float, round_baseline? : Bool) -> Unit
 pub fn TextSystem::retain_usage(Self, TextUsage) -> Unit
 pub fn TextSystem::set_default_family(Self, String) -> Unit
+pub fn TextSystem::set_locale(Self, String) -> Unit
+pub fn TextSystem::set_monospace_family(Self, String) -> Unit
 pub fn TextSystem::usage_mark(Self) -> Int32
 pub fn TextSystem::usage_since(Self, Int32) -> TextUsage
 

@@ -19,6 +19,10 @@
 
 ///|
 pub fn aat_lookup_u16(b : BeBytes, offset : Int32, id : UInt16) -> UInt16? {
+  // 0xFFFF 标记前面的子表已删除的字形，不是真的字形号。
+  if id == 0xFFFF {
+    return None
+  }
   let element_size = 2
   let fmt = match b.read_u16(offset) {
     None => return None

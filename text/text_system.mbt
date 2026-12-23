@@ -437,32 +437,19 @@ struct TextSystem {
   layouts : FrameCache[LayoutKey, TextLayout]
   /// 本帧 `layout` 用到的排版键，按调用顺序（有重复）；`finish_frame` 时清空
   usage : Array[LayoutKey]
-  /// 还没加载的回退字体，文本里第一次出现它覆盖的字符时才加载（见
-  /// `load_system_fonts`）
-  pending_fonts : Array[PendingFont]
-  mut pending_mac_mono : Bool
-  mut pending_mac_cjk : Bool
-  /// 默认字体的 `trak` 字距表，见 `tracking.mbt`
-  mut tracking : Tracking?
   /// 相邻普通文本常用同一组字体属性和字距。富文本的段号只在该段内有效。
   mut last_attrs : (TextStyle, @cosmic.Attrs)?
-  /// 斜体字体：第一次排斜体文字时才加载
-  pending_italic : Array[FontSource]
   /// 已加载的字体里有没有某个字符的字形，按需查过的记在这里；加载新字体时
   /// 清空
   coverage : @hashmap.HashMap[Int32, Bool]
-  /// 已经加载的字体文件，同一个文件不重复加载
-  loaded_files : @hashmap.HashMap[String, Bool]
-  /// 调用 `load_system_fonts` 后启用 Linux 和移动端的系统回退，记录查过的码点或字符段。
-  mut fallback_probed : @hashmap.HashMap[Int32, Bool]?
-  /// iOS 上需要由 CoreText 光栅化的字体（`hvgl` 轮廓或 `sbix` 位图）。
-  coretext_fonts : @hashmap.HashMap[Int32, Bool]
+  /// 系统字体的按需加载状态：原生后端有，浏览器后端没有系统字体
+  loader : FontLoader
 }
 
 ///|
 pub fn TextSystem::new() -> TextSystem {
   {
-    font_system: @cosmic.FontSystem::new().set_fallback_profile(
+    font_system: @cosmic.FontSystem::new_with_locale("zh-CN").set_fallback_profile(
       host_fallback_profile(),
     ),
     default_family: SansSerif,
@@ -472,16 +459,59 @@ pub fn TextSystem::new() -> TextSystem {
     shapes: FrameCache::new(),
     layouts: FrameCache::new(),
     usage: [],
-    pending_fonts: [],
-    pending_mac_mono: false,
-    pending_mac_cjk: false,
-    tracking: None,
     last_attrs: None,
-    pending_italic: [],
     coverage: @hashmap.HashMap([]),
-    loaded_files: @hashmap.HashMap([]),
-    fallback_probed: None,
-    coretext_fonts: @hashmap.HashMap([]),
+    loader: FontLoader::new(),
+  }
+}
+
+///|
+/// 按界面语言 `tag`（BCP 47，如 `ja`、`zh-Hant-HK`）挑汉字、假名、谚文和全角标点的字形：
+/// 日文、韩文、繁体（台湾、香港）各用自己地区的字体，其他语言按简体中文。地区变了时已缓存
+/// 的塑形和排版结果全部丢掉，之后的 `layout` 重新排；调用方要自己重画。
+///
+/// 浏览器后端没有字体要换：页面自带字体没有的字带着新语言问提供者，见
+/// `TextSystem::set_glyph_provider`。
+pub fn TextSystem::set_locale(self : TextSystem, tag : String) -> Unit {
+  let locale = han_locale(tag)
+  if locale == self.font_system.locale() {
+    return
+  }
+  self.font_system.set_locale(locale)
+  self.shapes.clear()
+  self.layouts.clear()
+  self.last_attrs = None
+  self.reset_locale_fonts()
+}
+
+///|
+/// 当前按哪个地区挑汉字字形：`zh-CN`、`zh-TW`、`zh-HK`、`ja`、`ko`。
+pub fn TextSystem::locale(self : TextSystem) -> String {
+  self.font_system.locale()
+}
+
+///|
+/// 系统默认字体本身就是某个地区的中日韩字体时（有些 Linux 发行版的 `sans-serif` 是
+/// `Noto Sans CJK SC`），换成当前语言那个地区的同族字体。
+fn TextSystem::localized_family(
+  self : TextSystem,
+  family : @cosmic.Family,
+) -> @cosmic.Family {
+  guard family is Name(name) && name.find(" CJK ") is Some(at) else {
+    return family
+  }
+  let region = match self.font_system.locale() {
+    "ja" => "JP"
+    "ko" => "KR"
+    "zh-TW" => "TC"
+    "zh-HK" => "HK"
+    _ => "SC"
+  }
+  let localized : @cosmic.Family = Name(name[:at].to_owned() + " CJK " + region)
+  if self.font_system.select_family(localized) is Some(_) {
+    localized
+  } else {
+    family
   }
 }
 
@@ -498,6 +528,31 @@ pub fn TextSystem::load_font(self : TextSystem, data : Bytes) -> Unit {
 }
 
 ///|
+/// 加载一份字体文件，返回它里面第一个字体的族名；数据不是字体时返回 `None`。浏览器
+/// 后端没有系统字体，宿主用它加载随页面提供的字体，再用 `set_default_family` 和
+/// `set_monospace_family` 选定默认字体。
+pub fn TextSystem::load_font_family(self : TextSystem, data : Bytes) -> String? {
+  let before = self.font_system.fonts().length()
+  self.load_font(data)
+  let fonts = self.font_system.fonts()
+  if fonts.length() > before {
+    Some(fonts[before].family_name())
+  } else {
+    None
+  }
+}
+
+///|
+/// `monospace` 改用字体族 `family`，其他文字不变。
+pub fn TextSystem::set_monospace_family(
+  self : TextSystem,
+  family : String,
+) -> Unit {
+  self.mono_family = Name(family)
+  self.last_attrs = None
+}
+
+///|
 /// 把没有指定字体族的文字（以及 `monospace`）都改用字体族 `family`。测试里只加载
 /// 一份测试字体时用它，排版结果不受本机系统字体影响。
 pub fn TextSystem::set_default_family(
@@ -507,26 +562,6 @@ pub fn TextSystem::set_default_family(
   self.default_family = Name(family)
   self.mono_family = Name(family)
   self.last_attrs = None
-}
-
-///|
-/// 已加载的字体里有没有 `code` 的字形。
-fn TextSystem::has_glyph(self : TextSystem, code : Int32) -> Bool {
-  if self.coverage.get(code) is Some(found) {
-    return found
-  }
-  let found = self.font_system
-    .fonts()
-    .iter()
-    .any(font => {
-      font
-      .charmap_proxy()
-      .materialize(font.font())
-      .map(code.reinterpret_as_uint()) !=
-      0
-    })
-  self.coverage.set(code, found)
-  found
 }
 
 ///|
@@ -551,9 +586,9 @@ fn TextSystem::attrs(
     return attrs
   }
   let family : @cosmic.Family = if style.family.is_empty() {
-    self.default_family
+    self.localized_family(self.default_family)
   } else if style.family == monospace {
-    self.mono_family
+    self.localized_family(self.mono_family)
   } else {
     Name(style.family)
   }
@@ -562,8 +597,10 @@ fn TextSystem::attrs(
     .weight(@cosmic.Weight::new(style.weight))
     .optical_size(style.font_size)
   // moon_skrifa 0.2.0 的 TrueType 解释器在字形间共享可变状态。Windows 的
-  // 微软雅黑会因此随绘制顺序改变轮廓。关闭指令微调，保留子像素定位。
-  let attrs = if @host.WINDOWS {
+  // 微软雅黑会因此随绘制顺序改变轮廓。关闭指令微调，保留子像素定位。浏览器里同样
+  // 关闭：自动微调在加载字体时要枚举整张字符映射表（大字体上要几秒），而页面
+  // 画布的缩放比例不固定，微调本来也对不齐像素。
+  let attrs = if @host.WINDOWS || @host.WEB {
     attrs.cache_key_flags(@cosmic.CACHE_KEY_FLAG_DISABLE_HINTING)
   } else {
     attrs
@@ -571,13 +608,12 @@ fn TextSystem::attrs(
   let attrs = if style.italic { attrs.style(Italic) } else { attrs }
   let attrs = if style.underline { attrs.underline(Single) } else { attrs }
   let attrs = if style.strikethrough { attrs.strikethrough() } else { attrs }
-  let attrs = match (style.letter_spacing, self.tracking) {
+  let attrs = match
+    (style.letter_spacing, self.loader.tracking(style.font_size)) {
     (Some(px), _) if style.font_size > 0.0 =>
       attrs.letter_spacing(px / style.font_size)
-    (None, Some(tracking)) if style.family.is_empty() =>
-      attrs.letter_spacing(
-        Float::from_double(tracking.em_at(style.font_size.to_double())),
-      )
+    (None, Some(em)) if style.family.is_empty() =>
+      attrs.letter_spacing(Float::from_double(em))
     _ => attrs
   }
   if metadata == 0 {
@@ -735,32 +771,7 @@ fn TextSystem::shape(
   style : TextStyle,
   runs : Array[TextRun],
 ) -> @cosmic.Buffer {
-  if self.pending_mac_mono &&
-    (
-      style.family == monospace ||
-      style.family == ".SF NS Mono" ||
-      runs
-      .iter()
-      .any(r => r.style.family == monospace || r.style.family == ".SF NS Mono")
-    ) {
-    self.pending_mac_mono = false
-    self.load_font_file(mac_mono_font) |> ignore
-  }
-  if self.pending_mac_cjk &&
-    (
-      style.family.has_prefix("PingFang") ||
-      runs.iter().any(r => r.style.family.has_prefix("PingFang"))
-    ) {
-    self.load_mac_cjk()
-  }
-  self.load_pending_fonts(text)
-  if !self.pending_italic.is_empty() &&
-    (style.italic || runs.iter().any(run => run.style.italic)) {
-    for source in self.pending_italic {
-      self.load_source(source) |> ignore
-    }
-    self.pending_italic.clear()
-  }
+  self.load_deferred_fonts(text, style, runs)
   let buffer = @cosmic.Buffer::new(
     @cosmic.Metrics::new(style.font_size, style.line_height),
   ).set_wrap(WordOrGlyph)
@@ -793,60 +804,6 @@ fn TextSystem::shape(
   }
   // 只塑形：折行排版在 `lay_out` 里按宽度做，这里不必先排一遍无宽度的版
   buffer.shape_all_with_font_system(self.font_system)
-}
-
-///|
-/// 加载 `text` 用得到、还没加载的回退字体：字符在它的范围里，而且已加载的字体
-/// 都没有这个字形（`force` 的字体不看这一条）；U+FE0F 要求前一个字符按 emoji
-/// 显示，见到它就加载 emoji 字体。其他按需查询的字体见 `load_fallback_fonts`。
-fn TextSystem::load_pending_fonts(self : TextSystem, text : String) -> Unit {
-  if !self.pending_mac_cjk &&
-    self.pending_fonts.is_empty() &&
-    self.fallback_probed is None {
-    return
-  }
-  // 系统延迟加载的字体均不覆盖 ASCII，避免按候选字体反复遍历普通标签。
-  let mut start = 0
-  while start < text.length() && text.code_unit_at(start) < 0x80 {
-    start += 1
-  }
-  if start == text.length() {
-    return
-  }
-  // 在彩色表情字体之前查找苹方，以保留普通符号的单色字形。
-  if self.pending_mac_cjk &&
-    text[start:]
-    .iter()
-    .any(c => {
-      let code = c.to_int()
-      needs_fallback_font(code) &&
-      !is_color_emoji(code) &&
-      !is_hebrew(code) &&
-      !is_arabic(code) &&
-      !self.has_glyph(code)
-    }) {
-    self.load_mac_cjk()
-  }
-  let mut i = 0
-  while i < self.pending_fonts.length() {
-    let font = self.pending_fonts[i]
-    let needed = text[start:]
-      .iter()
-      .any(c => {
-        let code = c.to_int()
-        (font.covers)(code) &&
-        (font.force || code == 0xFE0F || !self.has_glyph(code))
-      })
-    if needed {
-      self.pending_fonts.remove(i) |> ignore
-      self.load_source(font.source) |> ignore
-    } else {
-      i += 1
-    }
-  }
-  if self.fallback_probed is Some(probed) {
-    self.load_fallback_fonts(text, start, probed)
-  }
 }
 
 ///|
@@ -1097,8 +1054,8 @@ fn TextSystem::rasterize_tile(
   atlas : @scene.Atlas,
   key : @cosmic.CacheKey,
 ) -> GlyphTile? {
-  if self.needs_coretext(key.font_id) {
-    return self.coretext_tile(atlas, key)
+  if self.platform_tile(atlas, key) is Some(tile) {
+    return tile
   }
   match self.scaler.rasterize(self.font_system, key) {
     Some((placement, data, content, source)) => {
