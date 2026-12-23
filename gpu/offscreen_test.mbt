@@ -717,3 +717,51 @@ test "离屏渲染：交替出现的背景和字形保留跨批遮挡和变换�
   assert_true(near(pixel(rgba, 32, 17, 3), (0, 0, 255)))
   assert_true(near(pixel(rgba, 32, 19, 3), (255, 0, 0)))
 }
+
+///|
+test "边框：宽度为 0 的边不画线，透明底上的抗锯齿边缘不发黑" {
+  let white = (255, 255, 255)
+  let gray = @scene.rgb(0x808080U)
+  let render = (quad : @scene.Quad) => {
+    let scene = @scene.Scene::new()
+    scene.insert_quad(quad)
+    @gpu.render_offscreen(
+      scene,
+      @scene.Atlas::new(),
+      @scene.rgb(0xffffffU),
+      32U,
+      32U,
+    )
+  }
+  // 四边都落在半个像素上，只有上边有边框
+  for shape in ([Circular, Continuous] : Array[@scene.CornerShape]) {
+    for radius in ([0.0, 6.0] : Array[Float]) {
+      let pixels = render(
+        @scene.Quad::new(
+          @scene.Bounds::new(4.5, 4.5, 20.0, 20.0),
+          border_color=gray,
+          border_widths={ ..@scene.Edges::all(0.0), top: 1.5, },
+          corner_radii=@scene.Corners::all(radius),
+          corner_shape=shape,
+        ),
+      )
+      assert_true(near(pixel(pixels, 32, 14, 4), (192, 192, 192)))
+      assert_true(near(pixel(pixels, 32, 14, 5), (128, 128, 128)))
+      // 上边和它两端的圆角以下没有任何墨迹
+      assert_eq(ink(pixels, 32, 0, 32, 14, 32, white), 0)
+    }
+  }
+  // 1.5 像素宽：第二个像素覆盖一半，是边框色和底色的中间值
+  let pixels = render(
+    @scene.Quad::new(
+      @scene.Bounds::new(4.0, 4.0, 20.0, 20.0),
+      border_color=gray,
+      border_widths=@scene.Edges::all(1.5),
+    ),
+  )
+  for i, expected in [255, 128, 192, 255] {
+    let want = (expected, expected, expected)
+    assert_true(near(pixel(pixels, 32, 14, 3 + i), want))
+    assert_true(near(pixel(pixels, 32, 3 + i, 14), want))
+  }
+}

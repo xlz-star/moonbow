@@ -410,3 +410,30 @@ test "玻璃移动光源使缓存失效，原生和 wgpu 高光及颜色一致" 
     }
   }
 }
+
+///|
+test "原生和 wgpu 的单边边框、半像素边缘一致" {
+  guard @host.MACOS || @host.WINDOWS else { return }
+  let renderer = @native_gpu.Renderer::offscreen(64U, 32U)
+  defer renderer.release()
+  let bg = @scene.rgb(0xffffffU)
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new()
+  for i, radius in ([0.0, 6.0] : Array[Float]) {
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(Float::from_int(i) * 30.0 + 4.5, 4.5, 20.0, 20.0),
+        border_color=@scene.rgb(0x808080U),
+        border_widths={ top: 1.5, right: 0.0, bottom: 0.0, left: 1.0, },
+        corner_radii=@scene.Corners::all(radius),
+      ),
+    )
+  }
+  renderer.draw(scene, atlas, bg)
+  let actual = renderer.read_pixels()
+  let expected = render_offscreen(scene, atlas, bg, 64U, 32U)
+  assert_eq(actual.length(), expected.length())
+  for i in 0..<expected.length() {
+    assert_true((actual[i].to_int() - expected[i].to_int()).abs() <= 1)
+  }
+}

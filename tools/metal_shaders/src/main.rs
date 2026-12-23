@@ -96,12 +96,14 @@ fn gles(wgsl: &str) -> Result<String, Box<dyn std::error::Error>> {
         );
     let mut module =
         naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?;
-    let mut options = glsl::Options {
-        version: glsl::Version::new_gles(310),
+    // 目标是 ES 3.0：macOS 上的鸿蒙模拟器和用宿主显卡的 Android 模拟器只到 3.0。
+    // 300 es 不能在着色器里写 UBO 绑定点，`gles.c` 链接后按块名指定；采样器用默认的纹理单元 0。
+    let options = glsl::Options {
+        version: glsl::Version::new_gles(300),
         writer_flags: glsl::WriterFlags::empty(),
         ..Default::default()
     };
-    // ES 3.1 不保证顶点和片元阶段支持 SSBO。把只读实例数组改成定长 UBO，
+    // ES 3.0 没有 SSBO。把只读实例数组改成定长 UBO，
     // 每块 64 个实例，含颜色矩阵的背景滤镜正好占 ES 保证的 16 KiB；块首按 256 字节对齐。
     const INSTANCES: u32 = 64;
     let mut header = String::from(HEADER);
@@ -126,13 +128,6 @@ fn gles(wgsl: &str) -> Result<String, Box<dyn std::error::Error>> {
             module.types.replace(global.ty, ty);
             global.space = naga::AddressSpace::Uniform;
         }
-        // 视口和图元的 UBO 依次绑定到 0..7，所有采样都使用纹理单元 0。
-        let slot = if binding.group == 0 {
-            binding.binding
-        } else {
-            0
-        };
-        options.binding_map.insert(binding, slot.try_into()?);
     }
     for entry in &module.entry_points {
         // Android 驱动在首帧编译源码，逐入口移除无关的结构和函数。

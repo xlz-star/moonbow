@@ -864,24 +864,17 @@ float4 fs_quad(FragmentInput_fs_quad fragmentinput_fs_quad) : SV_Target0
         }
         bool _e90 = local_3;
         if (_e90) {
-            float4 inner_bounds = float4((quad_1.bounds.xy + float2(widths.w, widths.x)), inner_size);
+            float4 inset = ((widths == (0.0).xxxx) ? ((-1.0 / _e6)).xxxx : widths);
+            float4 inner_bounds = float4((quad_1.bounds.xy + inset.wx), ((quad_1.bounds.zw - inset.wx) - inset.yz));
             float4 r_2 = quad_1.corner_radii;
             float4 inner_radii = (sign(r_2) * max((0.0).xxxx, (abs(r_2) - float4(max(widths.x, widths.w), max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w)))));
-            const float _e119 = rounded_rect_sdf(point_4, inner_bounds, inner_radii);
-            border_coverage = saturate((0.5 + (_e119 * _e6)));
+            const float _e130 = rounded_rect_sdf(point_4, inner_bounds, inner_radii);
+            border_coverage = saturate((0.5 + (_e130 * _e6)));
         }
-        if (any((quad_1.corner_radii < (0.0).xxxx))) {
-            float4 _e129 = background;
-            float _e134 = border_coverage;
-            const float4 _e137 = over(_e129, float4(quad_1.border_color.xyz, (quad_1.border_color.w * _e134)));
-            color = _e137;
-        } else {
-            float4 _e138 = background;
-            float4 _e139 = background;
-            const float4 _e141 = over(_e139, quad_1.border_color);
-            float _e142 = border_coverage;
-            color = lerp(_e138, _e141, _e142);
-        }
+        float4 _e135 = background;
+        float _e140 = border_coverage;
+        const float4 _e143 = over(_e135, float4(quad_1.border_color.xyz, (quad_1.border_color.w * _e140)));
+        color = _e143;
     }
     float4 _e144 = color;
     return (_e144 * float4(1.0, 1.0, 1.0, (saturate((0.5 - (_e61 * _e6))) * _e13)));

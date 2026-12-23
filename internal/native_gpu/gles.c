@@ -1,8 +1,9 @@
 #if defined(__ANDROID__) || defined(__OHOS__)
 #include <EGL/egl.h>
-#include <GLES3/gl31.h>
+#include <GLES3/gl3.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include "moonbit.h"
 #include "gles_shaders.h"
 
@@ -156,10 +157,10 @@ Renderer *gpui_native_new(uint64_t handle) {
     egl_error("eglChooseConfig RGBA8");
     goto fail;
   }
-  const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 1, EGL_NONE};
+  const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
   r->context = eglCreateContext(r->display, r->config, EGL_NO_CONTEXT, version);
   if (!r->context) {
-    egl_error("eglCreateContext ES 3.1");
+    egl_error("eglCreateContext ES 3.0");
     goto fail;
   }
   if (r->window && !create_window_surface(r)) goto fail;
@@ -212,11 +213,10 @@ int32_t gpui_native_resize(Renderer *r, uint32_t width, uint32_t height) {
     return 0;
   }
   if (!r->viewport) {
-    GLint major, minor;
+    GLint major;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
-    glGetIntegerv(GL_MINOR_VERSION, &minor);
-    if (major < 3 || (major == 3 && minor < 1)) {
-      LOGE("OpenGL ES 3.1 required, got %d.%d", major, minor);
+    if (major < 3) {
+      LOGE("OpenGL ES 3.0 required, got %d", major);
       goto fail;
     }
     glDisable(GL_DITHER);
@@ -296,6 +296,14 @@ static int create_pipeline(Pipeline *p, int index) {
     LOGE("%s: missing naga_vs_first_instance", name);
     glDeleteProgram(program);
     return 0;
+  }
+  // 视口的 UBO 绑定到 0，图元实例绑定到和 WGSL 相同的 1..7。
+  GLint blocks;
+  glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
+  for (GLint i = 0; i < blocks; i++) {
+    char block[64];
+    glGetActiveUniformBlockName(program, i, sizeof(block), NULL, block);
+    glUniformBlockBinding(program, i, strncmp(block, "Globals_", 8) ? index + 1 : 0);
   }
   p->program = program;
   glGenBuffers(1, &p->instances);

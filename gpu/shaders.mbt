@@ -487,7 +487,10 @@ let shaders_wgsl : String =
   #|    let inner_size = quad.bounds.zw - vec2<f32>(widths.w + widths.y, widths.x + widths.z);
   #|    var border_coverage = 1.0;
   #|    if (inner_size.x > 0.0 && inner_size.y > 0.0) {
-  #|      let inner_bounds = vec4<f32>(quad.bounds.xy + vec2<f32>(widths.w, widths.x), inner_size);
+  #|      // 宽度为 0 的边，内沿外推一个屏幕像素：内外沿重合时两条抗锯齿带相交，会多画出一条线。
+  #|      let inset = select(widths, vec4<f32>(-1.0 / aa), widths == vec4<f32>(0.0));
+  #|      let inner_bounds = vec4<f32>(quad.bounds.xy + inset.wx,
+  #|                                   quad.bounds.zw - inset.wx - inset.yz);
   #|      let r = quad.corner_radii;
   #|      let inner_radii = sign(r) * max(vec4<f32>(0.0), abs(r) - vec4<f32>(
   #|        max(widths.x, widths.w),
@@ -498,13 +501,8 @@ let shaders_wgsl : String =
   #|      let inner_distance = rounded_rect_sdf(point, inner_bounds, inner_radii);
   #|      border_coverage = saturate(0.5 + inner_distance * aa);
   #|    }
-  #|    if (any(quad.corner_radii < vec4<f32>(0.0))) {
-  #|      // 连续角只让覆盖率作用于边框的 alpha，避免透明底上的内缘被重复衰减。
-  #|      color = over(background, vec4<f32>(quad.border_color.rgb, quad.border_color.a * border_coverage));
-  #|    } else {
-  #|      // 保持既有圆弧和直角边框的像素输出。
-  #|      color = mix(background, over(background, quad.border_color), border_coverage);
-  #|    }
+  #|    // 覆盖率只作用于边框的 alpha：颜色没有预乘，和透明底直接插值会混进黑色。
+  #|    color = over(background, vec4<f32>(quad.border_color.rgb, quad.border_color.a * border_coverage));
   #|  }
   #|  return color * vec4<f32>(1.0, 1.0, 1.0, saturate(0.5 - distance * aa) * mask);
   #|}

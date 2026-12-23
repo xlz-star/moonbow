@@ -115,6 +115,11 @@ Renderer *gpui_native_new(uint64_t handle) {
       r->layer.opaque = YES;
       r->layer.framebufferOnly = YES;
       r->layer.maximumDrawableCount = kFrames;
+#if TARGET_OS_IPHONE
+      // 改尺寸后旧画面和新图层可能差一帧，默认的填满会把它拉伸；改成原大小靠左上。UIKit 的
+      // 图层上下翻转，BottomLeft 才是左上。macOS 在 platform/macos_native.c 里设。
+      r->layer.contentsGravity = kCAGravityBottomLeft;
+#endif
       attach_layer(r);
     }
     return r;
