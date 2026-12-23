@@ -3,6 +3,8 @@ import {
   "moonbitlang/x/path",
   "xlz-star/moonbow/gpu",
   "xlz-star/moonbow/host",
+  "xlz-star/moonbow/i18n",
+  "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/vendor/window/core",
@@ -12,13 +14,25 @@ import {
   "Milky2018/windowing",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
 }
+
+import {
+  "moonbitlang/core/json",
+} for "wbtest"
 
 supported_targets = "native"
 
 pkgtype(kind: "library")
 
 options(
-  "native-stub": [ "native.c", "macos_native.c" ],
+  "native-stub": [
+    "native.c",
+    "macos_native.c",
+    "macos_menu.c",
+    "macos_notify.c",
+    "macos_accessibility.c",
+    "macos_views.c",
+  ],
   link: { "native": { "stub-cc-flags": "${build.PLATFORM_FLAGS}" } },
 )

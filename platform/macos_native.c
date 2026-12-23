@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "moonbit.h"
+#include "macos_host.h"
 
 // Cmd-Q 和 Dock 退出交给事件循环统一检查所有窗口，避免嵌套菜单回调。
 static int32_t quit_requested;
@@ -188,12 +189,12 @@ moonbit_bytes_t gpui_mbt_clipboard_files(void) {
 
 // ---- 系统语言 ----
 
-// 系统最优先的语言（`ar-EG`、`zh-Hans-CN` 这样的 BCP 47 标签），UTF-8；读不到时
-// 返回长度为 0 的 Bytes。
-moonbit_bytes_t gpui_mbt_preferred_language(void) {
+// 系统的全部语言偏好（BCP 47 标签，从高到低），UTF-8，换行分隔；读不到时返回长度为 0
+// 的 Bytes。
+moonbit_bytes_t gpui_mbt_preferred_languages(void) {
   @autoreleasepool {
-    NSString *language = [NSLocale preferredLanguages].firstObject;
-    const char *utf8 = language.UTF8String;
+    NSString *joined = [[NSLocale preferredLanguages] componentsJoinedByString:@"\n"];
+    const char *utf8 = joined.UTF8String;
     if (utf8 == NULL) {
       return gpui_mbt_bytes_from(NULL, 0);
     }
@@ -253,5 +254,226 @@ void gpui_mbt_badge(moonbit_bytes_t text) {
 void gpui_mbt_attention(int32_t critical) {
   [[NSApplication sharedApplication]
       requestUserAttention:critical != 0 ? NSCriticalRequest : NSInformationalRequest];
+}
+
+// ---- 宿主事件队列 ----
+
+// 菜单、托盘、通知、系统设置的变化在这里排队，事件循环的 `about_to_wait` 里由 MoonBit 用
+// `gpui_mbt_host_next_event` 取走，所以 AppKit 的回调里不会执行 MoonBit 代码。通知中心的回调
+// 不在主线程，队列加锁。每条事件是 "kind\npayload"。
+static NSMutableArray<NSString *> *gpui_mbt_events;
+
+static NSObject *gpui_mbt_events_lock(void) {
+  static NSObject *lock;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    lock = [[NSObject alloc] init];
+    gpui_mbt_events = [[NSMutableArray alloc] init];
+  });
+  return lock;
+}
+
+void gpui_mbt_host_post(NSString *kind, NSString *payload) {
+  @autoreleasepool {
+    NSString *line = [NSString stringWithFormat:@"%@\n%@", kind, payload ?: @""];
+    @synchronized(gpui_mbt_events_lock()) {
+      [gpui_mbt_events addObject:line];
+    }
+    if (gpui_mbt_wake_source != NULL) {
+      gpui_mbt_wake_main();
+    } else {
+      CFRunLoopWakeUp(CFRunLoopGetMain());
+    }
+  }
+}
+
+// 取走最早的一条事件；没有时返回长度为 0 的 Bytes。
+moonbit_bytes_t gpui_mbt_host_next_event(void) {
+  @autoreleasepool {
+    NSString *line = nil;
+    @synchronized(gpui_mbt_events_lock()) {
+      if (gpui_mbt_events.count > 0) {
+        line = [[gpui_mbt_events objectAtIndex:0] retain];
+        [gpui_mbt_events removeObjectAtIndex:0];
+      }
+    }
+    if (line == nil) {
+      return gpui_mbt_bytes_from(NULL, 0);
+    }
+    moonbit_bytes_t out = gpui_mbt_bytes_from_string(line);
+    [line release];
+    return out;
+  }
+}
+
+NSString *gpui_mbt_ns_string(moonbit_bytes_t bytes) {
+  if (bytes == NULL) {
+    return @"";
+  }
+  return [NSString stringWithUTF8String:(const char *)bytes] ?: @"";
+}
+
+id gpui_mbt_parse_json(moonbit_bytes_t bytes) {
+  if (bytes == NULL) {
+    return nil;
+  }
+  NSData *data = [NSData dataWithBytes:bytes length:strlen((const char *)bytes)];
+  NSError *error = nil;
+  id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+  if (parsed == nil) {
+    NSLog(@"Moonbow: JSON 解析失败：%@", error);
+  }
+  return parsed;
+}
+
+moonbit_bytes_t gpui_mbt_bytes_from_string(NSString *string) {
+  const char *utf8 = string.UTF8String;
+  if (utf8 == NULL) {
+    return gpui_mbt_bytes_from(NULL, 0);
+  }
+  return gpui_mbt_bytes_from(utf8, strlen(utf8));
+}
+
+// ---- 系统设置变化 ----
+
+// 语言、滚动条样式变化时投递事件（`locale`、`scrollers`）。系统语言变化时 Foundation 发
+// `NSCurrentLocaleDidChangeNotification`；`NSLocale.preferredLanguages` 随偏好实时更新，
+// MoonBit 一侧收到事件后重新读取。
+void gpui_mbt_macos_observe_system(void) {
+  static BOOL installed;
+  if (installed) {
+    return;
+  }
+  installed = YES;
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  [center addObserverForName:NSCurrentLocaleDidChangeNotification
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification *note) {
+                    gpui_mbt_host_post(@"locale", @"");
+                  }];
+  [center addObserverForName:NSPreferredScrollerStyleDidChangeNotification
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification *note) {
+                    gpui_mbt_host_post(@"scrollers", @"");
+                  }];
+}
+
+// 系统设置“显示滚动条”是不是“总是”（旧式滚动条）；“滚动时显示”和“自动”下，没接鼠标时是
+// 叠加式滚动条。
+int32_t gpui_mbt_macos_scrollers_legacy(void) {
+  return [NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? 1 : 0;
+}
+
+// 应用名：包里的显示名，没有包时是进程名。
+moonbit_bytes_t gpui_mbt_macos_app_name(void) {
+  @autoreleasepool {
+    NSBundle *bundle = [NSBundle mainBundle];
+    NSString *name = [bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+    if (name.length == 0) {
+      name = [bundle objectForInfoDictionaryKey:@"CFBundleName"];
+    }
+    if (name.length == 0) {
+      name = [[NSProcessInfo processInfo] processName];
+    }
+    return gpui_mbt_bytes_from_string(name);
+  }
+}
+
+// ---- 窗口外壳（自绘标题栏用）----
+
+// 系统设置里“双击窗口的标题栏”的偏好：0 缩放，1 最小化，2 什么也不做。
+int32_t gpui_mbt_macos_title_double_click_action(void) {
+  NSString *action =
+      [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleActionOnDoubleClick"];
+  if ([action isEqualToString:@"Minimize"]) {
+    return 1;
+  }
+  if ([action isEqualToString:@"None"]) {
+    return 2;
+  }
+  return 0;
+}
+
+static const void *gpui_mbt_lights_key = &gpui_mbt_lights_key;
+static const void *gpui_mbt_lights_spacing_key = &gpui_mbt_lights_spacing_key;
+
+// 把红绿灯摆到标题栏（高 `bar_height`）里垂直居中，第一颗按钮的左边离窗口左边 x。做法是把
+// 标题栏容器改成 `bar_height` 高，按钮在里面垂直居中；容器的结构和预期不同
+// （系统换了实现）时什么也不做，红绿灯留在系统的默认位置。
+static void gpui_mbt_apply_traffic_lights(NSWindow *window) {
+  NSValue *wanted = objc_getAssociatedObject(window, gpui_mbt_lights_key);
+  if (wanted == nil || window.styleMask & NSWindowStyleMaskFullScreen) {
+    return;
+  }
+  NSButton *close = [window standardWindowButton:NSWindowCloseButton];
+  NSButton *mini = [window standardWindowButton:NSWindowMiniaturizeButton];
+  NSButton *zoom = [window standardWindowButton:NSWindowZoomButton];
+  NSView *bar = close.superview;
+  NSView *container = bar.superview;
+  if (close == nil || mini == nil || zoom == nil || bar == nil || container == nil ||
+      container.superview == nil || container.superview != window.contentView.superview) {
+    return;
+  }
+  NSPoint origin = wanted.pointValue;
+  NSNumber *saved = objc_getAssociatedObject(window, gpui_mbt_lights_spacing_key);
+  if (saved == nil) {
+    saved = @(NSMinX(mini.frame) - NSMinX(close.frame));
+    objc_setAssociatedObject(window, gpui_mbt_lights_spacing_key, saved,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  CGFloat spacing = saved.doubleValue;
+  CGFloat height = NSHeight(close.frame);
+  CGFloat bar_height = origin.y;
+  NSRect frame = container.frame;
+  frame.size.height = bar_height;
+  frame.origin.y = NSHeight(container.superview.bounds) - bar_height;
+  if (!NSEqualRects(container.frame, frame)) {
+    container.frame = frame;
+  }
+  if (!NSEqualRects(bar.frame, container.bounds)) {
+    bar.frame = container.bounds;
+  }
+  NSButton *buttons[3] = {close, mini, zoom};
+  for (int i = 0; i < 3; i++) {
+    NSPoint wanted_origin = NSMakePoint(origin.x + i * spacing, (bar_height - height) / 2);
+    if (!NSEqualPoints(buttons[i].frame.origin, wanted_origin)) {
+      [buttons[i] setFrameOrigin:wanted_origin];
+    }
+  }
+}
+
+void gpui_mbt_macos_position_traffic_lights(uint64_t ns_view, double x, double bar_height) {
+  NSView *view = (NSView *)(uintptr_t)ns_view;
+  NSWindow *window = view.window;
+  if (window == nil) {
+    return;
+  }
+  objc_setAssociatedObject(window, gpui_mbt_lights_key, [NSValue valueWithPoint:NSMakePoint(x, bar_height)],
+                           OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  static BOOL observing;
+  if (!observing) {
+    observing = YES;
+    // 系统在布局、改尺寸、退出全屏、窗口变成主窗口时会重排标题栏。`DidUpdate` 每轮事件循环都
+    // 发，系统把标题栏改回去之后在显示前再摆一次；摆好的位置没变时什么也不做
+    NSArray<NSString *> *names = @[
+      NSWindowDidUpdateNotification, NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
+      NSWindowDidExitFullScreenNotification, NSWindowDidBecomeKeyNotification,
+      NSWindowDidBecomeMainNotification, NSWindowDidDeminiaturizeNotification
+    ];
+    for (NSString *name in names) {
+      [[NSNotificationCenter defaultCenter]
+          addObserverForName:name
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification *note) {
+                    if ([note.object isKindOfClass:[NSWindow class]]) {
+                      gpui_mbt_apply_traffic_lights(note.object);
+                    }
+                  }];
+    }
+  }
+  gpui_mbt_apply_traffic_lights(window);
 }
 #endif

@@ -1,7 +1,8 @@
-// GNOME 的减少动画设置。SDL 本身没有该接口，通过可选的 GSettings 读取。
+// GNOME 的桌面设置（减少动画、滚动条样式）。SDL 本身没有这些接口，通过可选的 GSettings 读取。
 #include <dlfcn.h>
 
-int32_t gpui_sdl_reduce_motion(void) {
+// 读 GSettings 的布尔项。库、方案或键不存在时返回 0（`*value` 不改）。
+static int gio_boolean(const char *schema_id, const char *key, int *value) {
   // GSettings 能启动进程级的 D-Bus 工作线程，不能在读取完后卸载它。
   static void *gio;
   if (!gio) gio = dlopen("libgio-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
@@ -13,20 +14,32 @@ int32_t gpui_sdl_reduce_motion(void) {
   void *(*create)(void *, void *, const char *) = dlsym(gio, "g_settings_new_full");
   int (*read_bool)(void *, const char *) = dlsym(gio, "g_settings_get_boolean");
   void (*release)(void *) = dlsym(gio, "g_object_unref");
-  int reduced = 0;
+  int found = 0;
   if (get_source && lookup && has_key && create && read_bool && release && release_schema) {
     void *source = get_source();
-    void *schema = source ? lookup(source, "org.gnome.desktop.interface", 1) : NULL;
+    void *schema = source ? lookup(source, schema_id, 1) : NULL;
     if (schema) {
-      if (has_key(schema, "enable-animations")) {
+      if (has_key(schema, key)) {
         void *settings = create(schema, NULL, NULL);
-        reduced = !read_bool(settings, "enable-animations");
+        *value = read_bool(settings, key) != 0;
         release(settings);
+        found = 1;
       }
       release_schema(schema);
     }
   }
-  return reduced;
+  return found;
+}
+
+int32_t gpui_sdl_reduce_motion(void) {
+  int enabled = 1;
+  return gio_boolean("org.gnome.desktop.interface", "enable-animations", &enabled) && !enabled;
+}
+
+// “显示滚动条”：GNOME 的 overlay-scrolling 关闭时滚动条一直显示。读不到时按覆盖式（滚动时显示）。
+int32_t gpui_host_scrollbar_always(void) {
+  int overlay = 1;
+  return gio_boolean("org.gnome.desktop.interface", "overlay-scrolling", &overlay) && !overlay;
 }
 
 moonbit_bytes_t gpui_mbt_clipboard_png(void) {

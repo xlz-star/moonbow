@@ -1,6 +1,11 @@
 ///|
 #borrow(title)
-extern "C" fn sdl_open(title : Bytes, width : Float, height : Float) -> Bytes = "gpui_sdl_open"
+extern "C" fn sdl_open(
+  title : Bytes,
+  width : Float,
+  height : Float,
+  custom : Bool,
+) -> Bytes = "gpui_sdl_open"
 
 ///|
 extern "C" fn sdl_close() = "gpui_sdl_close"
@@ -160,6 +165,8 @@ priv struct DesktopInput {
   mut composing : Bool
   mut area : @scene.Bounds?
   mut files : Array[String]
+  /// 触控板捏合（SDL3 的 pinch 事件，目前只有 Wayland 会发）
+  gestures : @ui.TrackpadGestures
 }
 
 ///|
@@ -208,6 +215,8 @@ fn DesktopInput::dispatch(
     4 | 5 => {
       if kind == 4 {
         window.app().set_system_reduce_motion(sdl_reduce_motion())
+        window.app().set_system_locale_tags(preferred_languages())
+        window.app().set_scrollbar_visibility(sdl_scrollbar_visibility())
       }
       if kind == 5 {
         window.set_modifiers(@ui.Modifiers::none())
@@ -282,6 +291,25 @@ fn DesktopInput::dispatch(
       } else {
         window.dispatch_file_drop(Submit(paths=self.files, position~))
       }
+    // 触控板捏合：`coords[2]` 是自上次事件以来的缩放比（大于 1 放大）
+    22 | 23 | 24 =>
+      if window.mouse_position() is Some(focal) {
+        self.gestures.pinch(
+          window,
+          match kind {
+            22 => Begin
+            23 => Update
+            _ => End
+          },
+          if kind == 23 {
+            (p[2] - 1.0).to_double()
+          } else {
+            0.0
+          },
+          focal,
+          sdl_now(),
+        )
+      }
     _ => ()
   }
 }
@@ -315,6 +343,15 @@ priv struct SdlHost {
   mut scale : Float
   mut expose : Bool
   trace : LatencyTrace?
+  /// 窗口标题（读屏树的根节点名字）
+  mut title : String
+  /// 最近一次可见时的视口（逻辑像素），最小化时生成语义树用
+  mut width : Float
+  mut height : Float
+  /// 读屏订阅：辅助技术在用时才有
+  mut ax_sub : @ui.Subscription?
+  /// 订阅时的窗口语言，读屏状态词按它翻译
+  mut ax_locale : String
 }
 
 ///|
@@ -324,12 +361,21 @@ fn SdlHost::open(
   fields : FixedArray[Int32],
   coords : FixedArray[Float],
 ) -> SdlHost raise {
-  let error = sdl_open(c_string(options.title), options.width, options.height)
+  let error = sdl_open(
+    c_string(options.title),
+    options.width,
+    options.height,
+    options.titlebar is Custom,
+  )
   if error.length() != 0 {
     fail(@utf8.decode_lossy(error))
   }
   errdefer sdl_close()
   let id = sdl_id()
+  // 原生层给窗口挂接读屏、原生视图容器和系统消息处理
+  host_window_added()
+  errdefer host_window_removed()
+
   if options.minimum is Some((width, height)) {
     sdl_minimum(width, height)
   }
@@ -350,6 +396,7 @@ fn SdlHost::open(
     composing: false,
     area: None,
     files: [],
+    gestures: @ui.TrackpadGestures::new(),
   }
   app.update(() => (options.init)(window, app))
   {
@@ -362,15 +409,25 @@ fn SdlHost::open(
     size,
     scale,
     expose: true,
+    width: options.width,
+    height: options.height,
     trace: latency_trace(),
+    title: options.title,
+    ax_sub: None,
+    ax_locale: "",
   }
 }
 
 ///|
 fn SdlHost::close(self : SdlHost) -> Unit {
   sdl_select(self.id)
+  if self.ax_sub is Some(subscription) {
+    subscription.unsubscribe()
+    self.ax_sub = None
+  }
   self.window.dispose()
   self.renderer.release()
+  host_window_removed()
   sdl_close()
 }
 
@@ -394,16 +451,19 @@ fn SdlHost::draw(self : SdlHost) -> Int32 raise {
   let scale = self.scale
   let visible = size[0] > 0 && size[1] > 0
   if visible {
+    self.width = Float::from_int(size[0]) / scale
+    self.height = Float::from_int(size[1]) / scale
     window.advance_time() |> ignore
     if expose || window.is_dirty() {
-      window.render_root(
-        Float::from_int(size[0]) / scale,
-        Float::from_int(size[1]) / scale,
-        scale,
-      )
-      |> ignore
+      window.render_root(self.width, self.height, scale) |> ignore
+      // 原生视图和新一帧画面在同一轮里生效
+      self.sync_platform_views()
       let rendered = sdl_now()
-      renderer.draw(window.scene(), window.atlas(), self.background)
+      renderer.draw(
+        window.scene(),
+        window.atlas(),
+        window.background().unwrap_or(self.background),
+      )
       if trace is Some(t) && t.pending is Some(start) {
         t.pending = None
         t.samples.push((rendered - start, sdl_now() - start))
@@ -412,9 +472,13 @@ fn SdlHost::draw(self : SdlHost) -> Int32 raise {
         }
       }
     }
+  } else if self.ax_sub is Some(_) && window.is_dirty() {
+    // 最小化时不呈现，但读屏要的语义树照样按最小化前的视口生成：否则空闲释放之后就再也查不到内容
+    window.render_root(self.width, self.height, scale) |> ignore
   }
   input.sync(window)
   if window.take_title() is Some((title, edited)) {
+    self.title = title
     sdl_title(c_string(if edited { "*" + title } else { title }))
   }
   self.expose = false
@@ -423,7 +487,8 @@ fn SdlHost::draw(self : SdlHost) -> Int32 raise {
 
 ///|
 fn run_sdl(app : @ui.App) -> Unit {
-  let hosts : Array[SdlHost] = []
+  let desktop = SdlDesktop::new(app)
+  let hosts = desktop.hosts
   let fields = FixedArray::make(4, 0)
   let coords = FixedArray::make(4, 0.0F)
   let mut timeout = 0
@@ -439,7 +504,7 @@ fn run_sdl(app : @ui.App) -> Unit {
       hosts.push(host)
       if !initialized {
         initialized = true
-        setup_sdl(app)
+        setup_sdl(desktop)
       }
       timeout = 0
     }
@@ -458,6 +523,11 @@ fn run_sdl(app : @ui.App) -> Unit {
       if kind == 20 {
         app.request_quit() |> ignore
         break
+      }
+      // 系统语言变了（SDL 在支持变化通知的平台上发）
+      if kind == 21 {
+        app.set_system_locale_tags(preferred_languages())
+        continue
       }
       let mut focus_changed = false
       for host in hosts {
@@ -491,6 +561,10 @@ fn run_sdl(app : @ui.App) -> Unit {
       }
     }
     app.poll_background() |> ignore
+    // 原生层攒下的菜单、托盘、通知、读屏动作、系统设置变化
+    desktop.poll_host_events()
+    desktop.run_deferred()
+    desktop.sync_menus()
     timeout = -1
     for i = hosts.length() - 1; i >= 0; i = i - 1 {
       let host = hosts[i]
@@ -498,6 +572,7 @@ fn run_sdl(app : @ui.App) -> Unit {
         hosts.remove(i).close()
         continue
       }
+      host.sync_accessibility()
       let wait = host.draw() catch {
         err => {
           (host.on_error)(err.to_string())
@@ -513,7 +588,8 @@ fn run_sdl(app : @ui.App) -> Unit {
 }
 
 ///|
-fn setup_sdl(app : @ui.App) -> Unit {
+fn setup_sdl(desktop : SdlDesktop) -> Unit {
+  let app = desktop.app
   app.set_clock(sdl_now)
   app.set_clipboard(
     () => {
@@ -530,8 +606,24 @@ fn setup_sdl(app : @ui.App) -> Unit {
   app.set_desktop(notify~, badge=set_dock_badge, attention=critical => {
     request_user_attention(critical~)
   })
+  // 应用名：可执行文件名；应用可以再改
+  app.set_app_name(@utf8.decode(host_app_name()) catch { _ => "" })
+  // 系统通知：Windows 用托盘气泡，Linux 用 org.freedesktop.Notifications，点击回到应用；
+  // 原生通知不可用时保留 `notify`（Linux 的 notify-send）
+  if host_notify_init() != 0 {
+    app.set_notification_sink(post_desktop_notification)
+    app.set_desktop(notify=(title, body) => {
+      post_desktop_notification(@ui.Notification::new(title, body))
+    })
+  }
+  // 系统的“减少动态效果”：启动时读一次，窗口回到前台、系统设置变化时再读
   app.set_system_reduce_motion(sdl_reduce_motion())
-  app.set_system_layout_direction(
-    @ui.LayoutDirection::from_locale(preferred_language()),
-  )
+  // 系统的语言偏好：启动时读一次，窗口回到前台、系统通知语言变化时再读；界面语言和布局方向由它定
+  app.set_system_locale_tags(preferred_languages())
+  // 系统“显示滚动条”：总是显示还是滚动时显示
+  app.set_scrollbar_visibility(sdl_scrollbar_visibility())
+  desktop.install_window_chrome()
+  host_views_install_hit((callback, id, x, y) => callback(id, x, y), (id, x, y) => {
+    desktop.platform_view_hit(id, x, y)
+  })
 }

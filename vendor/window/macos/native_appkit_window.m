@@ -143,6 +143,14 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
   return YES;
 }
 
+// Moonbow 补丁：全尺寸内容加透明标题栏时，内容视图铺到标题栏下面。`NSView` 默认的
+// `mouseDownCanMoveWindow` 对不透明度未声明的视图是 YES，AppKit 会把标题栏区域的按下当作拖动
+// 窗口吃掉，画在那里的控件用鼠标点不到。只在应用要求“按窗口背景拖动”时保留默认行为；自绘
+// 标题栏的拖动走 `performWindowDragWithEvent:`。
+- (BOOL)mouseDownCanMoveWindow {
+  return self.window.isMovableByWindowBackground;
+}
+
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
   (void)event;
   return mbw_sync_query(self.rawId, MBW_VIEW_STATE_QUERY_ACCEPTS_FIRST_MOUSE, 0, 0) != 0;

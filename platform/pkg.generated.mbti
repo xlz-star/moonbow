@@ -15,6 +15,8 @@ pub fn notify(String, String) -> Unit
 
 pub fn preferred_language() -> String
 
+pub fn preferred_languages() -> Array[String]
+
 pub fn request_user_attention(critical? : Bool) -> Unit
 
 pub fn run(@ui.App, WindowOptions, (@ui.Window, @ui.App) -> Unit) -> Unit
@@ -29,8 +31,9 @@ pub(all) struct WindowOptions {
   width : Float
   height : Float
   background : @scene.Rgba
+  titlebar : @ui.TitlebarStyle
 }
-pub fn WindowOptions::new(title? : String, width? : Float, height? : Float, background? : @scene.Rgba) -> Self
+pub fn WindowOptions::new(title? : String, width? : Float, height? : Float, background? : @scene.Rgba, titlebar? : @ui.TitlebarStyle) -> Self
 
 // Type aliases
 

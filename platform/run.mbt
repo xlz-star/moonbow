@@ -1,10 +1,13 @@
 ///|
-/// 窗口选项。尺寸单位是逻辑像素；`background` 是根视图没有覆盖到的区域的颜色。
+/// 窗口选项。尺寸单位是逻辑像素；`background` 是根视图没有覆盖到的区域的颜色；
+/// `titlebar` 为 `Custom` 时应用自己画标题栏（`kit` 的 `TitleBar`），系统的标题栏变透明、
+/// 内容铺满整个窗口。
 pub(all) struct WindowOptions {
   title : String
   width : Float
   height : Float
   background : @scene.Rgba
+  titlebar : @ui.TitlebarStyle
 }
 
 ///|
@@ -13,8 +16,9 @@ pub fn WindowOptions::new(
   width~ : Float = 800.0,
   height~ : Float = 600.0,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
+  titlebar~ : @ui.TitlebarStyle = Standard,
 ) -> WindowOptions {
-  { title, width, height, background, }
+  { title, width, height, background, titlebar, }
 }
 
 ///|
@@ -22,7 +26,8 @@ pub fn WindowOptions::new(
 /// 窗口变脏时请求重绘，重绘时画出根视图并用 GPU 呈现。
 priv struct Host {
   app : @ui.App
-  background : @scene.Rgba
+  /// 图层现在的底色，见 `Window::set_background`
+  mut background : @scene.Rgba
   on_error : (String) -> Unit
   native : @macos.Window
   renderer : @gpu.MetalRenderer
@@ -36,12 +41,25 @@ priv struct Host {
   mut ime_area : @scene.Bounds?
   /// 设置了环境变量 `GPUI_MBT_TRACE_LATENCY` 时统计输入到呈现的延迟
   trace : LatencyTrace?
+  /// 窗口的内容视图（`NSView` 指针），原生层按它找到这个窗口的读屏树、原生视图容器
+  ns_view : UInt64
+  /// 触控板的捏合和旋转
+  gestures : @ui.TrackpadGestures
+  /// 读屏订阅：辅助技术在用时才有
+  mut ax_sub : @ui.Subscription?
 }
 
 ///|
 priv struct Desktop {
   app : @ui.App
   hosts : Array[Host]
+  /// 上次同步给 AppKit 的菜单栏、托盘（比较后才重新设置）
+  mut menu_token : @ui.MenuToken?
+  mut menu_json : String
+  mut tray_json : String
+  mut tray_icon : @ui.TrayIcon?
+  /// 推迟到本轮事件循环结束时执行的窗口操作，见 `Desktop::run_later`
+  pending : Array[() -> Unit]
 }
 
 ///|
@@ -73,6 +91,7 @@ pub fn run(
     width=options.width,
     height=options.height,
     background=options.background,
+    titlebar=options.titlebar,
   )
   if !@host.MACOS {
     run_sdl(app)
@@ -85,19 +104,51 @@ pub fn run(
   app.set_desktop(notify~, badge=set_dock_badge, attention=critical => {
     request_user_attention(critical~)
   })
+  // 应用名：包里的显示名，没有包时是进程名；应用可以再改
+  app.set_app_name(@utf8.decode(macos_app_name()) catch { _ => "" })
+  // 系统通知：从 `.app` 里运行时用通知中心（显示在应用名下，点击回到应用），裸可执行文件
+  // 没有 bundle，保留 osascript 的回退（见 `macos_notify.c`）
+  if macos_un_init() != 0 {
+    app.set_notification_sink(post_user_notification)
+    app.set_desktop(notify=(title, body) => {
+      post_user_notification(@ui.Notification::new(title, body))
+    })
+  }
   // 与 `ControlFlow::WaitUntil` 同一时间基，定时重绘直接用请求的时间
   app.set_clock(macos_now_ms)
   // 系统的“减少动态效果”：启动时读一次，窗口回到前台时再读（用户可能刚改过）
   app.set_system_reduce_motion(macos_reduce_motion() != 0)
-  // 布局方向按系统最优先的语言定（阿拉伯语、希伯来语等从右往左）；应用自己
-  // 设置过的不覆盖
-  app.set_system_layout_direction(
-    @ui.LayoutDirection::from_locale(preferred_language()),
-  )
+  // 系统的语言偏好：启动时读一次，窗口回到前台时再读。界面语言、布局方向（阿拉伯语、
+  // 希伯来语等从右往左）都由它定；应用自己选过语言、设置过布局方向的不覆盖
+  app.set_system_locale_tags(preferred_languages())
+  // 系统“显示滚动条”：总是显示还是滚动时显示；变化时由 `scrollers` 事件更新
+  app.set_scrollbar_visibility(system_scrollbar_visibility())
+  // 语言、滚动条样式变化时原生层投递事件，在 `about_to_wait` 里处理
+  macos_observe_system()
   // 后台任务完成时唤醒事件循环，在 `about_to_wait` 里交付结果
   macos_install_background_waker()
   let event_loop = @macos.EventLoop::EventLoop()
-  let desktop : Desktop = { app, hosts: [], }
+  let desktop : Desktop = {
+    app,
+    hosts: [],
+    menu_token: None,
+    menu_json: "",
+    tray_json: "",
+    tray_icon: None,
+    pending: [],
+  }
+  macos_ax_install_action(
+    (callback, view, node, code, number) => callback(view, node, code, number),
+    (view, node, code, number) => {
+      desktop.perform_accessibility(view, node, code, number)
+    },
+  )
+  macos_views_install_hit((callback, view, x, y) => callback(view, x, y), (
+    view,
+    x,
+    y,
+  ) => desktop.platform_view_hit(view, x, y))
+  desktop.install_window_chrome()
   event_loop.run_app(desktop)
 }
 
@@ -138,6 +189,17 @@ fn Desktop::open(
         options.height.to_double(),
       ).into_size(),
     )
+  // 自绘标题栏：标题栏透明、内容铺满整个窗口、隐藏系统画的标题，红绿灯留在左上角。窗口库
+  // 创建窗口时会按 `titlebar_hidden` 统一设置这三项（单独设置会被它覆盖），所以先用这一个，再单独把透明标题栏设回去
+  let attrs = if options.titlebar is Custom {
+    attrs.with_platform_attributes(
+      @core.PlatformWindowAttributes::default()
+      .with_titlebar_hidden(true)
+      .with_titlebar_transparent(true),
+    )
+  } else {
+    attrs
+  }
   let native = event_loop.try_create_window(attrs)
   errdefer native.drop()
   if options.minimum is Some((width, height)) {
@@ -155,6 +217,11 @@ fn Desktop::open(
   )
   errdefer renderer.release()
   configure_layer(native, options.background)
+  let ns_view = native.content_view_handle()
+  if options.titlebar is Custom {
+    // 红绿灯在标题栏（34 高）里垂直居中，第一颗离窗口左边 13
+    macos_position_traffic_lights(ns_view, 13.0, 34.0)
+  }
   let window = @ui.Window::new(self.app)
   window.on_invalidate(() => native.request_redraw())
   window.set_active(native.has_focus())
@@ -172,7 +239,12 @@ fn Desktop::open(
     ime_enabled: false,
     ime_area: None,
     trace: latency_trace(),
+    ns_view,
+    gestures: @ui.TrackpadGestures::new(),
+    ax_sub: None,
   })
+  macos_ax_attach(ns_view)
+  macos_views_attach(ns_view)
   self.app.update(() => (options.init)(window, self.app))
   native.request_redraw()
 }
@@ -308,6 +380,7 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
     Focused(focused) => {
       if focused {
         self.app.set_system_reduce_motion(macos_reduce_motion() != 0)
+        self.app.set_system_locale_tags(preferred_languages())
       }
       window.set_active(focused)
     }
@@ -318,6 +391,28 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
     DragDropped(paths, position) =>
       window.dispatch_file_drop(Submit(paths~, position=point(position)))
     DragLeft(_) => window.dispatch_file_drop(Exited)
+    // 触控板捏合、旋转：焦点是鼠标指针所在的位置（窗口库的事件不带位置）
+    PinchGesture(_, magnification, phase) =>
+      if window.mouse_position() is Some(focal) {
+        self.gestures.pinch(
+          window,
+          trackpad_phase(phase),
+          magnification,
+          focal,
+          macos_now_ms(),
+        )
+      }
+    RotationGesture(_, degrees, phase) =>
+      if window.mouse_position() is Some(focal) {
+        // 系统给的是逆时针为正的角度，框架用顺时针为正的弧度
+        self.gestures.rotate(
+          window,
+          trackpad_phase(phase),
+          -degrees * degrees_to_radians,
+          focal,
+          macos_now_ms(),
+        )
+      }
     ThemeChanged(theme) => window.set_appearance(appearance(Some(theme)))
     _ => ()
   }
@@ -357,12 +452,20 @@ fn Host::redraw(self : Host) -> Unit {
     scale,
   )
   |> ignore
+  // 原生视图的变化和这一帧画面一起生效，在提交画面之前
+  self.sync_platform_views()
   if self.presented_frame == window.frame_count() {
     return
   }
   let rendered = macos_now_ms()
   native.pre_present_notify()
-  renderer.draw(window.scene(), window.atlas(), self.background) catch {
+  try {
+    if window.background() is Some(color) && color != self.background {
+      self.background = color
+      configure_layer(native, color)
+    }
+    renderer.draw(window.scene(), window.atlas(), self.background)
+  } catch {
     err => return self.fail(err)
   }
   self.presented_frame = window.frame_count()
@@ -443,7 +546,13 @@ impl @macos.ApplicationHandler for Desktop with fn about_to_wait(
     self.app.request_quit() |> ignore
   }
   self.app.poll_background() |> ignore
+  self.run_deferred()
+  self.poll_host_events()
   self.sync_windows(event_loop)
+  self.sync_menus()
+  for host in self.hosts {
+    host.sync_accessibility()
+  }
 }
 
 ///|

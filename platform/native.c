@@ -10,12 +10,23 @@ static SDL_Window *window;
 static int live_windows;
 static const char title_key[] = "moonbow.title";
 static SDL_Cursor *cursors[5];
+#ifndef _WIN32
+static SDL_FPoint left_press;  // 左键按下处（窗口坐标），X11 上拖动标题栏的起点
+#endif
 #ifdef _WIN32
 static void remove_icon(void);
 #endif
 static SDL_SpinLock wake_lock;
 static bool listening;
 static bool queued;
+
+// 窗口外壳、读屏、宿主事件队列在 sdl_host.h.inc 和各平台的 .h.inc 里，下面的函数要先声明
+static void host_init(void);
+static void host_shutdown(void);
+static void host_post(const char *kind, const char *payload);
+static void ax_cache_geometry(SDL_Window *target);
+static void os_window_focus(int id, int gained);
+static SDL_HitTestResult SDLCALL frame_hit_test(SDL_Window *win, const SDL_Point *area, void *data);
 
 static moonbit_bytes_t copy_bytes(const void *src, size_t size) {
   if (!src || !size || size > INT32_MAX) return moonbit_empty_int8_array;
@@ -39,19 +50,24 @@ static void wake_main(void) {
   SDL_UnlockSpinlock(&wake_lock);
 }
 
-moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height) {
+// `custom` 为真时窗口没有系统标题栏和边框（应用自己画标题栏，见 `TitlebarStyle::Custom`）：
+// 无边框、可缩放，四周的缩放边由命中测试提供。
+moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height, int32_t custom) {
   SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
   if (!SDL_Init(SDL_INIT_VIDEO)) return copy_text(SDL_GetError());
+  host_init();
   // Windows/X11 的窗口坐标通常是物理像素，Wayland 通常是逻辑像素。
   float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
   if (scale <= 0) scale = 1;
+  SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | (custom ? SDL_WINDOW_BORDERLESS : 0);
   SDL_Window *created = SDL_CreateWindow((const char *)title, SDL_max(1, SDL_roundf(width * scale)),
-      SDL_max(1, SDL_roundf(height * scale)), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
+      SDL_max(1, SDL_roundf(height * scale)), flags);
   if (!created) {
     moonbit_bytes_t error = copy_text(SDL_GetError());
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return error;
   }
+  if (custom) SDL_SetWindowHitTest(created, frame_hit_test, NULL);
   window = created;
   SDL_SetStringProperty(SDL_GetWindowProperties(window), title_key, (const char *)title);
   if (++live_windows > 1) return moonbit_empty_int8_array;
@@ -90,6 +106,7 @@ void gpui_sdl_close(void) {
     if (cursors[i]) SDL_DestroyCursor(cursors[i]);
     cursors[i] = NULL;
   }
+  host_shutdown();
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -191,7 +208,8 @@ int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
   SDL_Event e;
   if (!(timeout == 0 ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, timeout))) return 0;
   i[3] = 0;
-  if (e.type != SDL_EVENT_USER && e.type != SDL_EVENT_SYSTEM_THEME_CHANGED && e.type != SDL_EVENT_QUIT) {
+  if (e.type != SDL_EVENT_USER && e.type != SDL_EVENT_SYSTEM_THEME_CHANGED && e.type != SDL_EVENT_QUIT &&
+      e.type != SDL_EVENT_LOCALE_CHANGED) {
     SDL_Window *target = SDL_GetWindowFromEvent(&e);
     if (!target) return 1;
     window = target;
@@ -205,17 +223,27 @@ int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
       return 1;
     case SDL_EVENT_QUIT: return 20;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return 2;
+    case SDL_EVENT_LOCALE_CHANGED: return 21;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    case SDL_EVENT_PINCH_BEGIN: return 22;
+    case SDL_EVENT_PINCH_UPDATE: p[2] = e.pinch.scale; return 23;
+    case SDL_EVENT_PINCH_END: return 24;
+#endif
+    case SDL_EVENT_WINDOW_MOVED: ax_cache_geometry(window); return 1;
     case SDL_EVENT_WINDOW_EXPOSED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: case SDL_EVENT_WINDOW_MINIMIZED:
-    case SDL_EVENT_WINDOW_RESTORED: return 3;
-    case SDL_EVENT_WINDOW_FOCUS_GAINED: return 4;
-    case SDL_EVENT_WINDOW_FOCUS_LOST: return 5;
+    case SDL_EVENT_WINDOW_RESTORED: ax_cache_geometry(window); return 3;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: os_window_focus(i[3], 1); return 4;
+    case SDL_EVENT_WINDOW_FOCUS_LOST: os_window_focus(i[3], 0); return 5;
     case SDL_EVENT_SYSTEM_THEME_CHANGED: return 6;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE: return 7;
     case SDL_EVENT_MOUSE_MOTION:
       p[0] = e.motion.x * logical_units(); p[1] = e.motion.y * logical_units();
       return 8;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
+#ifndef _WIN32
+      if (e.button.down && e.button.button == SDL_BUTTON_LEFT) left_press = (SDL_FPoint){e.button.x, e.button.y};
+#endif
       p[0] = e.button.x * logical_units(); p[1] = e.button.y * logical_units();
       i[1] = e.button.button;
       return e.button.down ? 9 : 10;
@@ -258,17 +286,27 @@ moonbit_bytes_t gpui_sdl_clipboard(void) {
 
 void gpui_sdl_copy(moonbit_bytes_t text) { SDL_SetClipboardText((const char *)text); }
 
-moonbit_bytes_t gpui_mbt_preferred_language(void) {
+// 系统的全部语言偏好（`zh-CN`、`en-US` 这样的标签，从高到低），UTF-8，换行分隔；
+// 读不到时返回长度为 0 的 Bytes。
+moonbit_bytes_t gpui_mbt_preferred_languages(void) {
   int count = 0;
   SDL_Locale **locales = SDL_GetPreferredLocales(&count);
-  char tag[128] = {0};
-  if (locales && count) {
-    const SDL_Locale *first = locales[0];
-    SDL_snprintf(tag, sizeof(tag), "%s%s%s", first->language,
-        first->country ? "-" : "", first->country ? first->country : "");
+  char tags[1024] = {0};
+  size_t used = 0;
+  for (int i = 0; locales && i < count; i++) {
+    const SDL_Locale *locale = locales[i];
+    int written = SDL_snprintf(tags + used, sizeof(tags) - used, "%s%s%s%s",
+        used ? "\n" : "", locale->language, locale->country ? "-" : "",
+        locale->country ? locale->country : "");
+    if (written < 0 || (size_t)written >= sizeof(tags) - used) {
+      // 装不下：丢掉写了一半的这一项
+      tags[used] = 0;
+      break;
+    }
+    used += (size_t)written;
   }
   SDL_free(locales);
-  return copy_text(tag);
+  return copy_text(tags);
 }
 
 void gpui_mbt_attention(int32_t critical) {
@@ -286,9 +324,12 @@ void gpui_mbt_badge(moonbit_bytes_t text) {
   }
 }
 
+#include "sdl_host.h.inc"
 #ifdef _WIN32
 #include "windows.h.inc"
+#include "windows_host.h.inc"
 #else
 #include "linux.h.inc"
+#include "linux_host.h.inc"
 #endif
 #endif

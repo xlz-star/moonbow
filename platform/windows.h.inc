@@ -95,35 +95,3 @@ moonbit_bytes_t gpui_mbt_clipboard_png(void) {
   CloseClipboard();
   return result;
 }
-
-static NOTIFYICONDATAW tray;
-static void remove_icon(void) {
-  if (tray.hWnd) Shell_NotifyIconW(NIM_DELETE, &tray);
-  tray.hWnd = NULL;
-}
-
-static void notification_text(WCHAR *dest, int cap, moonbit_bytes_t src) {
-  WCHAR *text = (WCHAR *)SDL_iconv_string("UTF-16LE", "UTF-8", (const char *)src, strlen((char *)src) + 1);
-  if (text) SDL_wcslcpy(dest, text, cap);
-  SDL_free(text);
-}
-
-void gpui_mbt_notify(moonbit_bytes_t title, moonbit_bytes_t body) {
-  if (!tray.hWnd) {
-    tray.cbSize = sizeof(tray);
-    tray.hWnd = native_hwnd();
-    tray.uID = 1;
-    tray.uFlags = NIF_ICON;
-    tray.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
-    if (!tray.hWnd || !Shell_NotifyIconW(NIM_ADD, &tray)) {
-      tray.hWnd = NULL;
-      SDL_Log("Moonbow: notification icon unavailable");
-      return;
-    }
-  }
-  tray.uFlags = NIF_INFO;
-  tray.dwInfoFlags = NIIF_INFO;
-  notification_text(tray.szInfoTitle, SDL_arraysize(tray.szInfoTitle), title);
-  notification_text(tray.szInfo, SDL_arraysize(tray.szInfo), body);
-  if (!Shell_NotifyIconW(NIM_MODIFY, &tray)) SDL_Log("Moonbow: notification failed");
-}

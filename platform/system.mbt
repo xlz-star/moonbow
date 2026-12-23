@@ -14,7 +14,7 @@ extern "C" fn native_clipboard_png() -> Bytes = "gpui_mbt_clipboard_png"
 extern "C" fn native_clipboard_files() -> Bytes = "gpui_mbt_clipboard_files"
 
 ///|
-extern "C" fn native_preferred_language() -> Bytes = "gpui_mbt_preferred_language"
+extern "C" fn native_preferred_languages() -> Bytes = "gpui_mbt_preferred_languages"
 
 ///|
 #borrow(title, body)
@@ -64,9 +64,46 @@ fn decode_file_paths(raw : Bytes) -> Array[String] {
 ///|
 /// 系统最优先的语言（`ar-EG`、`zh-Hans-CN` 这样的标签），读不到时为空字符串。
 pub fn preferred_language() -> String {
-  @utf8.decode(native_preferred_language()) catch {
-    _ => ""
+  preferred_languages().get(0).unwrap_or("")
+}
+
+///|
+/// 系统的全部语言偏好（从高到低，`zh-Hans-CN`、`en-US` 这样的标签），读不到时为空数组。
+/// 交给 `@ui.App::set_system_locale_tags`。
+pub fn preferred_languages() -> Array[String] {
+  // `SDL_PREFERRED_LOCALES` 是 SDL 的覆盖开关，设了就照它
+  if @host.LINUX && @env.get_env_var("SDL_PREFERRED_LOCALES") is None {
+    return posix_preferred_languages(@env.get_env_var)
   }
+  let text = @utf8.decode(native_preferred_languages()) catch { _ => "" }
+  text
+  .split("\n")
+  .filter(tag => !tag.is_empty())
+  .map(tag => tag.to_owned())
+  .collect()
+}
+
+///|
+/// Linux 的语言偏好按 gettext 的规则从环境变量取（`SDL_GetPreferredLocales` 只读
+/// `LANG`、`LANGUAGE`，而且 `LANG` 在前）：消息的区域设置是 `LC_ALL`、`LC_MESSAGES`、
+/// `LANG` 里第一个非空的；它不是 `C`、`POSIX` 时，`LANGUAGE`（冒号分隔，从高到低）
+/// 排在它前面。
+fn posix_preferred_languages(lookup : (String) -> String?) -> Array[String] {
+  let mut messages = None
+  for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+    if lookup(name) is Some(value) && !value.is_empty() {
+      messages = @i18n.Locale::parse_system(value)
+      break
+    }
+  }
+  guard messages is Some(locale) else { return [] }
+  let tags = lookup("LANGUAGE")
+    .unwrap_or("")
+    .split(":")
+    .map(tag => tag.to_owned())
+    .collect()
+  tags.push(locale.to_tag())
+  @i18n.locales_from_system(tags).map(locale => locale.to_tag())
 }
 
 ///|
