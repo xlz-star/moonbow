@@ -2,6 +2,7 @@
 package "xlz-star/moonbow/testing"
 
 import {
+  "Milky2018/moon_accesskit",
   "moonbitlang/core/debug",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
@@ -16,7 +17,15 @@ pub fn by_id(String) -> Finder
 
 pub fn by_kind(@ui.InspectKind) -> Finder
 
+pub fn by_label(String, exact? : Bool) -> SemanticsFinder
+
 pub fn by_predicate(String, (@ui.InspectNode) -> Bool) -> Finder
+
+pub fn by_role(@moon_accesskit.Role, name? : String, exact? : Bool) -> SemanticsFinder
+
+pub fn by_semantic_predicate(String, (SemanticsNode) -> Bool) -> SemanticsFinder
+
+pub fn by_semantic_value(String, exact? : Bool) -> SemanticsFinder
 
 pub fn by_text(String, exact? : Bool) -> Finder
 
@@ -26,9 +35,15 @@ pub fn contrast_ratio(@scene.Rgba, @scene.Rgba) -> Double
 
 pub fn focused() -> Finder
 
+pub fn image_descriptions() -> SemanticsGuideline
+
+pub fn labeled_controls() -> SemanticsGuideline
+
 pub fn run((Tester) -> Unit raise, iterations? : Int32, width? : Float, height? : Float, scale? : Float, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, setup? : (@ui.App) -> Unit) -> Unit raise
 
-pub fn tap_target(min? : Float) -> Guideline
+pub fn semantic_focused() -> SemanticsFinder
+
+pub fn tap_target(min? : Float, merge_ancestors? : Bool) -> Guideline
 
 pub fn test_font() -> Bytes
 
@@ -59,6 +74,7 @@ pub struct Element {
 pub impl @debug.Debug for Element
 
 type FakeTextInput
+pub fn FakeTextInput::caret_bounds(Self) -> @scene.Bounds?
 pub fn FakeTextInput::clear_log(Self) -> Unit
 pub fn FakeTextInput::commit(Self, String) -> Unit
 pub fn FakeTextInput::compose(Self, String, cursor? : Int32) -> Unit
@@ -108,6 +124,47 @@ pub(all) enum InputMode {
   Touch
 }
 
+pub struct SemanticsFinder {
+  describe : String
+  // private fields
+}
+pub fn SemanticsFinder::at(Self, Int32) -> Self
+pub fn SemanticsFinder::include_hidden(Self) -> Self
+pub fn SemanticsFinder::within(Self, of~ : Self) -> Self
+pub impl Show for SemanticsFinder
+
+pub struct SemanticsGuideline {
+  name : String
+  // private fields
+}
+
+pub struct SemanticsNode {
+  id : @moon_accesskit.NodeId
+  node : @moon_accesskit.Node
+  name : String
+  ancestors : Array[@moon_accesskit.NodeId]
+  reachable : Bool
+  focused : Bool
+}
+pub fn SemanticsNode::actions(Self) -> Array[@moon_accesskit.Action]
+pub fn SemanticsNode::bounds(Self) -> @moon_accesskit.Rect?
+pub fn SemanticsNode::is_disabled(Self) -> Bool
+pub fn SemanticsNode::is_expanded(Self) -> Bool?
+pub fn SemanticsNode::is_selected(Self) -> Bool?
+pub fn SemanticsNode::role(Self) -> @moon_accesskit.Role
+pub fn SemanticsNode::supports(Self, @moon_accesskit.Action) -> Bool
+pub fn SemanticsNode::toggled(Self) -> @moon_accesskit.Toggled?
+pub fn SemanticsNode::value(Self) -> String?
+
+pub struct SemanticsRecorder {
+  updates : Array[@moon_accesskit.TreeUpdate]
+  announcements : Array[(String, @ui.Politeness)]
+  // private fields
+}
+pub fn SemanticsRecorder::clear(Self) -> Unit
+pub fn SemanticsRecorder::last_changed(Self) -> Array[@moon_accesskit.NodeId]
+pub fn SemanticsRecorder::stop(Self) -> Unit
+
 type TestGesture
 pub fn TestGesture::cancel(Self) -> Unit
 pub fn TestGesture::move_by(Self, Float, Float) -> Unit
@@ -115,16 +172,30 @@ pub fn TestGesture::move_to(Self, @ui.Point) -> Unit
 pub fn TestGesture::position(Self) -> @ui.Point
 pub fn TestGesture::up(Self) -> Unit
 
+type TestTouches
+pub fn TestTouches::add_finger(Self, @ui.Point) -> Int32
+pub fn TestTouches::advance(Self, Double) -> Unit
+pub fn TestTouches::cancel(Self) -> Unit
+pub fn TestTouches::claimed(Self) -> Bool
+pub fn TestTouches::count(Self) -> Int32
+pub fn TestTouches::move_all(Self, Array[@ui.Point]) -> Unit
+pub fn TestTouches::move_to(Self, Int32, @ui.Point) -> Unit
+pub fn TestTouches::position(Self, Int32) -> @ui.Point
+pub fn TestTouches::up(Self, Int32) -> Unit
+pub fn TestTouches::up_all(Self) -> Unit
+
 type Tester
 pub fn Tester::activate(Self) -> Unit
 pub fn Tester::all(Self, Finder) -> Array[Element]
 pub fn Tester::allow_pending(Self) -> Unit
+pub fn Tester::announcements(Self) -> Array[(String, @ui.Politeness)]
 pub fn Tester::app(Self) -> @ui.App
 pub fn Tester::appearance(Self) -> @ui.WindowAppearance
 pub fn Tester::center(Self, Finder) -> @ui.Point raise TesterError
 pub fn Tester::clipboard(Self) -> String?
 pub fn Tester::close_window(Self) -> Unit
 pub fn Tester::count(Self, Finder) -> Int32
+pub fn Tester::count_semantics(Self, SemanticsFinder) -> Int32
 pub fn Tester::direction(Self) -> @ui.LayoutDirection
 pub fn Tester::dispatch_action(Self, @ui.Action) -> Bool
 pub fn Tester::double_tap(Self, Finder) -> Unit raise TesterError
@@ -132,10 +203,15 @@ pub fn Tester::drag(Self, Finder, Float, Float, steps? : Int32) -> Unit raise Te
 pub fn Tester::dump(Self, of? : Finder, all? : Bool) -> String raise TesterError
 pub fn Tester::enter_text(Self, Finder, String) -> Unit raise TesterError
 pub fn Tester::exists(Self, Finder) -> Bool
+pub fn Tester::expect_accessible(Self) -> Unit raise TesterError
 pub fn Tester::expect_guideline(Self, Guideline) -> Unit raise TesterError
+pub fn Tester::expect_no_semantic(Self, SemanticsFinder) -> Unit raise TesterError
 pub fn Tester::expect_none(Self, Finder) -> Unit raise TesterError
 pub fn Tester::expect_one(Self, Finder) -> Unit raise TesterError
+pub fn Tester::expect_semantic(Self, SemanticsFinder) -> Unit raise TesterError
+pub fn Tester::expect_semantics_guideline(Self, SemanticsGuideline) -> Unit raise TesterError
 pub fn Tester::find(Self, Finder) -> Found
+pub fn Tester::find_semantics(Self, SemanticsFinder) -> Array[SemanticsNode]
 pub fn Tester::finish(Self) -> Unit raise TesterError
 pub fn Tester::hover(Self, Finder) -> Unit raise TesterError
 pub fn Tester::hover_at(Self, @ui.Point, modifiers? : @ui.Modifiers) -> Unit
@@ -149,25 +225,49 @@ pub fn Tester::notifications(Self) -> Array[(String, String)]
 pub fn Tester::now(Self) -> Double
 pub fn Tester::one(Self, Finder) -> Element raise TesterError
 pub fn Tester::open_window(Self, width? : Float, height? : Float, appearance? : @ui.WindowAppearance) -> Self
+pub fn Tester::pinch(Self, Finder, from~ : Float, to~ : Float, steps? : Int32, ms? : Double) -> Unit raise TesterError
+pub fn Tester::pinch_at(Self, @ui.Point, from~ : Float, to~ : Float, steps? : Int32, ms? : Double) -> Unit
 pub fn Tester::press(Self, String) -> Unit
 pub fn Tester::pump(Self, ms? : Double) -> Unit
 pub fn Tester::pump_and_settle(Self, timeout? : Double) -> Unit raise TesterError
 pub fn[V] Tester::read(Self, @ui.Entity[V]) -> V
+pub fn Tester::record_semantics(Self) -> SemanticsRecorder
 pub fn Tester::redraw(Self) -> Unit
 pub fn Tester::resize(Self, Float, Float) -> Unit
+pub fn Tester::rotate(Self, Finder, angle~ : Float, span? : Float, steps? : Int32, ms? : Double) -> Unit raise TesterError
+pub fn Tester::rotate_at(Self, @ui.Point, angle~ : Float, span? : Float, steps? : Int32, ms? : Double) -> Unit
 pub fn Tester::run_until_parked(Self) -> Unit
+pub fn Tester::scale(Self) -> Float
 pub fn Tester::scroll(Self, Finder, dx? : Float, dy? : Float) -> Unit raise TesterError
 pub fn Tester::scroll_at(Self, @ui.Point, dx? : Float, dy? : Float, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::scroll_until_visible(Self, Finder, Finder, step? : Float, max_scrolls? : Int32) -> Unit raise TesterError
 pub fn Tester::seed(Self) -> UInt64
+pub fn Tester::semantic(Self, SemanticsFinder) -> SemanticsNode raise TesterError
+pub fn Tester::semantic_action(Self, SemanticsFinder, @moon_accesskit.Action, data? : @moon_accesskit.ActionData) -> Unit raise TesterError
+pub fn Tester::semantic_decrement(Self, SemanticsFinder) -> Unit raise TesterError
+pub fn Tester::semantic_focus(Self, SemanticsFinder) -> Unit raise TesterError
+pub fn Tester::semantic_increment(Self, SemanticsFinder) -> Unit raise TesterError
+pub fn Tester::semantic_nodes(Self) -> Array[SemanticsNode]
+pub fn Tester::semantic_set_value(Self, SemanticsFinder, String) -> Unit raise TesterError
+pub fn Tester::semantic_tap(Self, SemanticsFinder) -> Unit raise TesterError
+pub fn Tester::semantics_snapshot(Self, bounds? : Bool) -> String
 pub fn Tester::set_appearance(Self, @ui.WindowAppearance) -> Unit
 pub fn Tester::set_clipboard(Self, String?) -> Unit
 pub fn Tester::set_direction(Self, @ui.LayoutDirection) -> Unit
 pub fn Tester::set_file_picker_result(Self, @ui.FileSelection) -> Unit
+pub fn Tester::size(Self) -> (Float, Float)
 pub fn Tester::start_gesture(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> TestGesture
+pub fn Tester::start_touches(Self, Array[@ui.Point]) -> TestTouches
 pub fn Tester::tap(Self, Finder, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit raise TesterError
 pub fn Tester::tap_at(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::text_input(Self) -> FakeTextInput
+pub fn Tester::touch_long_press(Self, Finder) -> Unit raise TesterError
+pub fn Tester::touch_long_press_at(Self, @ui.Point) -> Unit
+pub fn Tester::touch_tap_at(Self, @ui.Point) -> Unit
+pub fn Tester::two_finger_pan(Self, Finder, Float, Float, spacing? : Float, steps? : Int32, ms? : Double) -> Unit raise TesterError
+pub fn Tester::two_finger_pan_at(Self, @ui.Point, Float, Float, spacing? : Float, steps? : Int32, ms? : Double) -> Unit
+pub fn Tester::two_finger_tap(Self, Finder, spacing? : Float, hold? : Double) -> Unit raise TesterError
+pub fn Tester::two_finger_tap_at(Self, @ui.Point, spacing? : Float, hold? : Double) -> Unit
 pub fn Tester::type_text(Self, String) -> Unit
 pub fn[V, R] Tester::update(Self, @ui.Entity[V], (V, @ui.Context[V]) -> R) -> R
 pub fn Tester::window(Self) -> @ui.Window

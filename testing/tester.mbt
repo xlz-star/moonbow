@@ -8,7 +8,7 @@
 // - 后台任务不起线程，在 `run_until_parked` 时按种子决定的顺序在当前线程上执行；
 // - 默认加载方块测试字体（见 `test_font`），排版不受本机字体影响；
 // - 剪贴板、文件选择、桌面通知都是假的，测试可以读取记录；
-// - 输入框的光标不闪烁，动画能停下来。
+// - 输入框的光标不闪烁、滚动条常显（不渐变），动画能停下来。
 
 ///|
 /// 测试用的字体。
@@ -87,6 +87,9 @@ pub fn Tester::new(
   // 通道替身的结果走应用的定时器，和真机一样在下一轮事件里交付，pump 时推进。
   @channel.set_mock_scheduler(Some(f => app.after(0.0, _ => f()) |> ignore))
   app.set_caret_blink(false)
+  // 滚动条常显：不渐变、不请求帧，动画才能停下来；测淡入淡出的用例自己切回
+  // `WhenScrolling`
+  app.set_scrollbar_visibility(Always)
   app.set_system_reduce_motion(false)
   app.set_system_layout_direction(direction)
   match fonts {
@@ -220,6 +223,18 @@ pub fn Tester::window(self : Tester) -> @ui.Window {
 /// 这个测试环境的种子（`run` 的每一轮不同）。
 pub fn Tester::seed(self : Tester) -> UInt64 {
   self.seed
+}
+
+///|
+/// 窗口的逻辑尺寸（宽、高），`resize` 之后是新的尺寸。
+pub fn Tester::size(self : Tester) -> (Float, Float) {
+  (self.width, self.height)
+}
+
+///|
+/// 设备像素和逻辑像素的比例（`Tester::new` 的 `scale`）。
+pub fn Tester::scale(self : Tester) -> Float {
+  self.scale
 }
 
 ///|

@@ -9,20 +9,53 @@ pub struct Guideline {
 }
 
 ///|
+/// `outer` 完整盖住 `inner`（允许半个像素的取整误差）。
+fn covers(outer : @scene.Bounds, inner : @scene.Bounds) -> Bool {
+  let eps : Float = 0.5
+  outer.x <= inner.x + eps &&
+  outer.y <= inner.y + eps &&
+  outer.x + outer.width + eps >= inner.x + inner.width &&
+  outer.y + outer.height + eps >= inner.y + inner.height
+}
+
+///|
 /// 可以点的元素可见部分至少 `min` x `min` 逻辑像素（iOS 建议 44 点，Android
 /// 建议 48dp）。
-pub fn tap_target(min~ : Float = 44.0) -> Guideline {
+///
+/// 按合并后的点击区域算：元素自己不够大，但某个可点的祖先已经达标、并且完整
+/// 盖住它（例如整行可点、里面是输入框或小图标），手指落在这一整块里都能触发，
+/// 就不再单独报这个元素。祖先自己不达标时，祖先和里面的元素都照常报。里面的
+/// 小元素有自己独立的动作（整行可点、行内还有一个小的删除按钮）、要逐个检查
+/// 时，传 `merge_ancestors=false`。
+pub fn tap_target(
+  min~ : Float = 44.0,
+  merge_ancestors~ : Bool = true,
+) -> Guideline {
   {
     name: "点击区域不小于 \{min.to_int()}x\{min.to_int()}",
     check: elements => {
       let violations = []
       for e in elements {
         guard e.node.clickable && e.node.visible is Some(v) else { continue }
-        if v.width < min || v.height < min {
-          violations.push(
-            "\{describe_node(e.node)}：只有 \{v.width.to_int()}x\{v.height.to_int()}",
-          )
+        if v.width >= min && v.height >= min {
+          continue
         }
+        let merged = merge_ancestors &&
+          e.ancestors
+          .iter()
+          .any(a => {
+            a.clickable &&
+            a.visible is Some(av) &&
+            av.width >= min &&
+            av.height >= min &&
+            covers(av, v)
+          })
+        if merged {
+          continue
+        }
+        violations.push(
+          "\{describe_node(e.node)}：只有 \{v.width.to_int()}x\{v.height.to_int()}",
+        )
       }
       violations
     },

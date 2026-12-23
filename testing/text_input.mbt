@@ -60,7 +60,8 @@ fn FakeTextInput::sync(self : FakeTextInput) -> Unit {
       last.focus != sync.focus ||
       last.start != sync.start ||
       last.end != sync.end ||
-      last.keyboard != sync.keyboard
+      last.keyboard != sync.keyboard ||
+      last.caret != sync.caret
   }
   self.last = Some(sync)
   if interesting {
@@ -69,9 +70,21 @@ fn FakeTextInput::sync(self : FakeTextInput) -> Unit {
 }
 
 ///|
-/// 框架发来的同步（只记有变化的），按顺序。
+/// 框架发来的同步（只记有变化的：文字、选区、重启、键盘选项、焦点、光标框），
+/// 按顺序。每条的 `caret` 是那次同步时的光标框（逻辑像素）。
 pub fn FakeTextInput::log(self : FakeTextInput) -> Array[@ui.EditorSync] {
   self.log
+}
+
+///|
+/// 最近一次同步的光标框（逻辑像素，窗口坐标），输入法据此摆放候选框、移动端
+/// 据此把光标滚进可见区域。没有输入框拥有焦点（编辑器已关闭）时是 `None`。
+/// 测“光标留在视口里”时和输入框的 `visible` 区域比较。
+pub fn FakeTextInput::caret_bounds(self : FakeTextInput) -> @scene.Bounds? {
+  match self.last {
+    Some(sync) if sync.focus >= 0 => Some(sync.caret)
+    _ => None
+  }
 }
 
 ///|

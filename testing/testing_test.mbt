@@ -580,3 +580,159 @@ test "测试体中途退出会取消未交付的通道请求并停止事件源" 
   |> ignore
   assert_eq(code.val, "unavailable")
 }
+
+///|
+/// 一个带输入框的可滚动页面：输入框在内容里，滚动时光标跟着移动。
+priv struct ScrollForm {
+  scroll : @ui.ScrollHandle
+  input : @ui.Entity[@ui.TextInput]
+}
+
+///|
+impl @ui.Render for ScrollForm with fn render(self, _window, _cx) {
+  @ui.div()
+  .id("page")
+  .w(300.0)
+  .h(200.0)
+  .flex_col()
+  .overflow_y_scroll(self.scroll)
+  .child(@ui.div().h(100.0).flex_none())
+  .child(@ui.div().id("row").h(40.0).flex_none().child(self.input))
+  .child(@ui.div().h(600.0).flex_none())
+  .into_any()
+}
+
+///|
+test "模拟输入法记录光标框：取最近一次同步的光标框，滚动只移动光标时也记一条，每条记录都带光标框" {
+  @testing.run(input=Touch, width=300.0, height=200.0, t => {
+    let form = t.mount(cx => ScrollForm::{
+      scroll: @ui.ScrollHandle::new(),
+      input: cx.new_entity(cx => @ui.TextInput::new(cx)),
+    })
+    let ime = t.text_input()
+    assert_true(ime.caret_bounds() is None)
+    t.tap(@testing.by_kind(Input))
+    ime.commit("abc")
+    let before = ime.caret_bounds().unwrap()
+    // 光标就在输入框那一行里（逻辑坐标，和检查树同一个坐标系）
+    let row = t.one(@testing.by_id("row")).node.bounds
+    assert_true(
+      before.y >= row.y && before.y + before.height <= row.y + row.height,
+    )
+    // 和框架给输入法摆候选框用的光标矩形一致
+    assert_eq(Some(before), t.window().ime_cursor_bounds())
+    let entries = ime.log().length()
+    assert_eq(ime.log()[entries - 1].caret, before)
+    // 内容滚动：文字、选区都没变，只有光标框移动
+    t.read(form).scroll.scroll_by(30.0)
+    t.redraw()
+    let after = ime.caret_bounds().unwrap()
+    assert_true(after.y != before.y)
+    assert_eq(after.x, before.x)
+    assert_eq(Some(after), t.window().ime_cursor_bounds())
+    assert_eq(ime.log().length(), entries + 1)
+    let last = ime.log()[entries]
+    assert_eq(last.caret, after)
+    assert_eq((last.text, last.start, last.end), ("abc", 3, 3))
+    assert_false(last.changed)
+    // 没有变化的帧不重复记
+    t.redraw()
+    assert_eq(ime.log().length(), entries + 1)
+    // 失焦后编辑器关闭，没有光标框
+    t.window().blur()
+    t.pump()
+    assert_true(ime.caret_bounds() is None)
+    // 触屏轻点输入框后光标手柄的动画播完
+    t.pump_and_settle()
+  })
+}
+
+///|
+test "点击区域按合并后的区域算：整行可点时里面的小图标不单独报，盖不住的和行太小的照报" {
+  @testing.run(t => {
+    let noop = (_ : @ui.ClickEvent, _ : @ui.Window, _ : @ui.App) => ()
+    t.mount(
+      fixture((_, _) => {
+        @ui.div()
+        .flex_col()
+        .child(
+          // 整行可点（300x56），里面有 20x20 的可点小图标，还有一个伸到行外面的
+          @ui.div()
+          .id("row")
+          .w(300.0)
+          .h(56.0)
+          .on_click(noop)
+          .child(@ui.div().id("icon").w(20.0).h(20.0).on_click(noop))
+          .child(
+            @ui.div()
+            .id("outside")
+            .absolute()
+            .left(310.0)
+            .top(0.0)
+            .w(20.0)
+            .h(20.0)
+            .on_click(noop),
+          ),
+        )
+        .child(
+          // 行自己只有 30 高，达不了标：行和里面的小点都要报
+          @ui.div()
+          .id("thin")
+          .w(300.0)
+          .h(30.0)
+          .on_click(noop)
+          .child(@ui.div().id("dot").w(10.0).h(10.0).on_click(noop)),
+        )
+        .into_any()
+      }),
+    )
+    |> ignore
+    let merged = raised(() => t.expect_guideline(@testing.tap_target()))
+    guard merged is Some(@testing.GuidelineFailed(violations~, ..)) else {
+      fail("应当报出点击区域太小：\{describe(merged)}")
+    }
+    assert_eq(violations, [
+      "Div #outside [310, 0, 20x20]：只有 20x20", "Div #thin [0, 56, 300x30]：只有 300x30",
+      "Div #dot [0, 56, 10x10]：只有 10x10",
+    ])
+    // 逐个检查时，行里的小图标也要报
+    let strict = raised(() => {
+      t.expect_guideline(@testing.tap_target(merge_ancestors=false))
+    })
+    guard strict is Some(@testing.GuidelineFailed(violations~, ..)) else {
+      fail("逐个检查应当报出小图标：\{describe(strict)}")
+    }
+    assert_eq(violations.length(), 4)
+    assert_true(violations[0].contains("#icon"))
+  })
+}
+
+///|
+test "点击区域：整行可点、里面是输入框时，输入框不再单独报" {
+  @testing.run(width=300.0, height=200.0, t => {
+    let edits = Ref(0)
+    let field = t.app().new_entity(cx => @ui.TextInput::new(cx))
+    t.mount(
+      fixture((_, _) => {
+        @ui.div()
+        .id("row")
+        .w(300.0)
+        .h(56.0)
+        .flex_row()
+        .items_center()
+        .on_click((_, _, _) => edits.val += 1)
+        .child(@ui.div().w(120.0).child(field))
+        .into_any()
+      }),
+    )
+    |> ignore
+    let input = t.one(@testing.by_kind(Input)).node
+    // 输入框自己小于 44（一行文字高），但整行达标
+    assert_true(input.clickable && input.bounds.height < 44.0)
+    t.expect_guideline(@testing.tap_target())
+    let strict = raised(() => {
+      t.expect_guideline(@testing.tap_target(merge_ancestors=false))
+    })
+    assert_true(strict is Some(@testing.GuidelineFailed(..)))
+  })
+}

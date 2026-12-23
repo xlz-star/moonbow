@@ -154,7 +154,7 @@ fn none() -> @ui.Modifiers {
 
 ///|
 /// 在 `point` 处按一下 `button`，不检查目标。`modifiers` 是按下时按住的修饰键
-/// （例如 shift 点选一段）。
+/// （例如 shift 点选一段）；触屏没有修饰键，忽略。
 pub fn Tester::tap_at(
   self : Tester,
   point : @ui.Point,
@@ -168,12 +168,22 @@ pub fn Tester::tap_at(
       window.dispatch_mouse_event(Down({ button, position: point, modifiers, }))
       window.dispatch_mouse_event(Up({ button, position: point, modifiers, }))
     }
-    Touch => {
-      // 和移动端宿主一样：手势识别后一次交付按下和松开，之后没有悬停
-      window.dispatch_mouse_event(Down({ button, position: point, modifiers, }))
-      window.dispatch_mouse_event(Up({ button, position: point, modifiers, }))
-      window.mouse_exited()
-    }
+    Touch =>
+      // 和移动端宿主一样：手势识别后一次交付轻点（左键）或长按（右键），之后
+      // 没有悬停；轻点和长按期间 `Window::touch_input` 为真
+      match button {
+        Left => window.dispatch_tap(point)
+        Right => window.dispatch_long_press(point)
+        _ => {
+          window.dispatch_mouse_event(
+            Down({ button, position: point, modifiers, }),
+          )
+          window.dispatch_mouse_event(
+            Up({ button, position: point, modifiers, }),
+          )
+          window.mouse_exited()
+        }
+      }
   }
   self.pump()
 }

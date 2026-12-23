@@ -1,0 +1,53 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/testing/golden"
+
+import {
+  "moonbitlang/core/debug",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/testing",
+}
+
+// Values
+pub fn compare(Pixels, Pixels, tolerance? : Int32) -> Difference?
+
+#callsite(autofill(loc))
+pub fn expect_matches(@testing.Tester, String, tolerance? : Int32, background? : @scene.Rgba, update? : Bool, dir? : String, artifacts? : String, loc~ : SourceLoc) -> Unit raise GoldenError
+
+#callsite(autofill(loc))
+pub fn expect_pixels(Pixels, String, tolerance? : Int32, update? : Bool, dir? : String, artifacts? : String, loc~ : SourceLoc) -> Unit raise GoldenError
+
+pub fn render(@testing.Tester, background? : @scene.Rgba) -> Pixels raise GoldenError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror GoldenError {
+  Missing(baseline~ : String, actual~ : String)
+  Mismatch(baseline~ : String, actual~ : String, diff~ : String, expected_size~ : (Int32, Int32), actual_size~ : (Int32, Int32), different~ : Int32, max_channel~ : Int32, region~ : (Int32, Int32, Int32, Int32), tolerance~ : Int32)
+  BadImage(path~ : String, reason~ : String)
+  BadName(name~ : String, reason~ : String)
+  Io(path~ : String, reason~ : String)
+  Render(reason~ : String)
+}
+pub impl Show for GoldenError
+
+// Types and methods
+pub struct Difference {
+  width : Int32
+  height : Int32
+  different : Int32
+  max_channel : Int32
+  region : (Int32, Int32, Int32, Int32)
+  image : Pixels
+}
+
+pub(all) struct Pixels {
+  width : Int32
+  height : Int32
+  rgba : Bytes
+}
+pub fn Pixels::from_png(Bytes) -> Self raise GoldenError
+pub fn Pixels::to_png(Self) -> Bytes raise GoldenError
+
+// Type aliases
+
+// Traits

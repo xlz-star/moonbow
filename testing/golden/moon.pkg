@@ -1,0 +1,20 @@
+import {
+  "xlz-star/moonbow/gpu",
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/testing",
+  "moonbitstack/moonimage",
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+import {
+  "xlz-star/moonbow/examples/showcase",
+  "xlz-star/moonbow/kit",
+  "xlz-star/moonbow/testing",
+  "xlz-star/moonbow/ui",
+  "moonbitlang/x/fs",
+} for "test"
+
+supported_targets = "native"
+
+pkgtype(kind: "library")
