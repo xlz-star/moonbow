@@ -30,6 +30,8 @@ pub struct Tab {
   priv mut width : Float?
   priv mut grow : Bool
   priv mut on_click : ((@ui.ClickEvent, @ui.Window, @ui.App) -> Unit)?
+  /// 读屏读出的名字：只有图标的标签没有文字，靠它报名字
+  priv mut a11y_label : String?
 }
 
 ///|
@@ -45,6 +47,7 @@ pub fn Tab::new(label : String) -> Tab {
     width: None,
     grow: false,
     on_click: None,
+    a11y_label: None,
   }
 }
 
@@ -121,6 +124,13 @@ pub fn Tab::on_click(
 }
 
 ///|
+/// 读屏读出的名字。有文字的标签不用设；只有图标的标签没有文字，要用它给名字。
+pub fn Tab::a11y_label(self : Tab, label : String) -> Tab {
+  self.a11y_label = Some(label)
+  self
+}
+
+///|
 /// 标签右键菜单的构造函数：参数是标签的下标，往收到的空菜单里加项再交回来。
 pub type TabContextMenu = (Int32, PopupMenu, @ui.Window, @ui.Context[PopupMenu]) -> PopupMenu
 
@@ -140,6 +150,7 @@ pub struct TabBar {
   priv mut menu : Bool
   priv mut context_menu : TabContextMenu?
   priv mut on_click : ((Int32, @ui.Window, @ui.App) -> Unit)?
+  priv mut a11y_label : String?
 }
 
 ///|
@@ -167,6 +178,7 @@ pub fn TabBar::new(id : String) -> TabBar {
     menu: false,
     context_menu: None,
     on_click: None,
+    a11y_label: None,
   }
 }
 
@@ -250,6 +262,13 @@ pub fn TabBar::on_click(
   handler : (Int32, @ui.Window, @ui.App) -> Unit,
 ) -> TabBar {
   self.on_click = Some(handler)
+  self
+}
+
+///|
+/// 读屏读出的标签栏名字（“文档标签页”）。
+pub fn TabBar::a11y_label(self : TabBar, label : String) -> TabBar {
+  self.a11y_label = Some(label)
   self
 }
 
@@ -439,6 +458,8 @@ priv struct TabContext {
   activate : ((@ui.ClickEvent, @ui.Window, @ui.App) -> Unit)?
   /// 这个标签最后一次画出来的位置，键盘激活时给点击事件当位置
   center : @ui.Point
+  /// 标签栏一共有几个标签
+  count : Int32
 }
 
 ///|
@@ -600,7 +621,9 @@ fn Tab::build(
     inner
     .w(inner_height * 1.25)
     .min_w(inner_height * 1.25)
-    .child(@icons.icon(self.icon.unwrap()).size(tab_icon_size(size)))
+    .child(
+      @icons.icon(self.icon.unwrap()).size(tab_icon_size(size)).decorative(),
+    )
     |> ignore
   } else {
     inner.px(variant.padding_x(size)) |> ignore
@@ -610,7 +633,9 @@ fn Tab::build(
     }
     // 有文字时，图标画在文字前面、和文字在同一个内层里，跟着内边距走
     if self.icon is Some(icon) {
-      inner.gap(rem(0.375)).child(@icons.icon(icon).size(tab_icon_size(size)))
+      inner
+      .gap(rem(0.375))
+      .child(@icons.icon(icon).size(tab_icon_size(size)).decorative())
       |> ignore
     }
     match (self.label, max_width) {
@@ -658,6 +683,19 @@ fn Tab::build(
     .border_t(borders.top)
     .border_b(borders.bottom)
     .rounded(radius)
+  if window.accessibility_recording() {
+    outer
+    .a11y_role(@ui.Role::Tab)
+    .a11y_selected(selected)
+    .a11y_position(ix + 1, ctx.count)
+    |> ignore
+    if self.a11y_label is Some(label) {
+      outer.a11y_label(label) |> ignore
+    }
+    if disabled {
+      outer.a11y_disabled() |> ignore
+    }
+  }
   if self.width is Some(width) {
     outer.w(width) |> ignore
   }
@@ -774,7 +812,7 @@ fn Tab::build(
   }
   if !disabled {
     if ctx.focus is Some(focus) {
-      outer.track_focus(focus) |> ignore
+      keep_typing(outer).track_focus(focus) |> ignore
       if focus.is_focus_visible(window) {
         // 焦点环画在标签里面：画在外面会被标签条裁掉，标签条里换焦点时标签
         // 的位置也不会变
@@ -823,21 +861,31 @@ type TabMenuMeta = (
 
 ///|
 /// 标签菜单的构造函数：每个标签一项，文字是完整的（没有文字的标签用图标，两样都
-/// 没有的显示“未命名”），选中的标签打勾，禁用的灰掉，选中调用标签的处理；项多了
-/// 可以滚动。
+/// 没有的显示“未命名”，文字取自 `KitStrings`），选中的标签打勾，禁用的灰掉，选中
+/// 调用标签的处理；项多了可以滚动。`names` 是各标签的读屏名字（见
+/// `Tab::a11y_label`），只有图标的项读屏按它念。
 fn tab_menu_builder(
   metas : Array[TabMenuMeta],
   selected : Int32,
+  names~ : Array[String?] = [],
 ) -> MenuBuilder {
-  (menu, _, _) => {
+  (menu, window, _) => {
     menu.scrollable(true) |> ignore
     for ix, meta in metas {
       let (label, icon, disabled, handler) = meta
       let base = match (label, icon) {
         (Some(label), _) => PopupMenuItem::new(label)
-        (None, Some(icon)) =>
-          PopupMenuItem::element((_, _) => @icons.icon(icon).size(rem(1.0)))
-        (None, None) => PopupMenuItem::new("未命名")
+        (None, Some(icon)) => {
+          let name = names.get(ix).bind(name => name)
+          PopupMenuItem::element((_, _) => {
+            let mark = @icons.icon(icon).size(rem(1.0))
+            match name {
+              Some(name) => mark.alt(name)
+              None => mark
+            }
+          })
+        }
+        (None, None) => PopupMenuItem::new(KitStrings::of(window).untitled)
       }
       let item = base.checked(selected == ix).disabled(disabled)
       if handler is Some(handler) {
@@ -854,12 +902,17 @@ fn tab_menu_builder(
 fn tab_menu_button(
   metas : Array[TabMenuMeta],
   selected : Int32,
+  names : Array[String?],
+  window : @ui.Window,
 ) -> @ui.AnyElement {
-  let dropdown = Button::new("more")
-    .xsmall()
-    .ghost()
-    .dropdown_caret(true)
-    .dropdown_menu_with_anchor(TopRight, tab_menu_builder(metas, selected))
+  let button = Button::new("more").xsmall().ghost().dropdown_caret(true)
+  if window.accessibility_recording() {
+    button.a11y_label(KitStrings::of(window).more_tabs) |> ignore
+  }
+  let dropdown = button.dropdown_menu_with_anchor(
+    TopRight,
+    tab_menu_builder(metas, selected, names~),
+  )
   @ui.IntoElement::into_any(dropdown)
 }
 
@@ -961,6 +1014,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
   let has_shape = (i : Int32) => i == selected || i == hovered_ix
   // 菜单里每个标签一项：文字、图标、是否禁用，和点这个标签时调用的处理
   let menu_metas : Array[TabMenuMeta] = []
+  let menu_names : Array[String?] = []
   let strip_items : Array[@ui.AnyElement] = []
   for ix, tab in self.tabs {
     let is_selected = ix == selected
@@ -985,6 +1039,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
     }
     // 菜单里的一项和可见的标签调用同一个处理
     menu_metas.push((tab.label, tab.icon, tab.disabled, handler))
+    menu_names.push(tab.a11y_label)
     let last = scroll
       .item_bounds(ix)
       .unwrap_or(@scene.Bounds::new(0.0, 0.0, 0.0, 0.0))
@@ -1008,6 +1063,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
       },
       activate: handler,
       center: { x: last.x + last.width / 2.0, y: last.y + last.height / 2.0, },
+      count: n,
     }
     let tab_element = tab.build(ix, ctx, window, app)
     // 标签外面这一层才是标签条布局的元素，所以标签自己的伸缩要作用在它上面
@@ -1140,6 +1196,13 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
       }),
     )
     .child(content)
+  if window.accessibility_recording() {
+    // 标签列表就是会滚动的这一层：滚动状态和动作留在它上面
+    viewport.a11y_role(TabList).a11y_orientation(Horizontal) |> ignore
+    if self.a11y_label is Some(label) {
+      viewport.a11y_label(label) |> ignore
+    }
+  }
   // 不放进 flex_1 的那一层：负的外边距让标签条盖过标签栏的左右内边距，里面再
   // 把内边距补回来，滚动时标签两端留着空
   let tabs = @ui.div()
@@ -1181,7 +1244,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
     |> ignore
   }
   let menu_button : @ui.AnyElement? = if self.menu {
-    Some(tab_menu_button(menu_metas, selected))
+    Some(tab_menu_button(menu_metas, selected, menu_names, window))
   } else {
     None
   }

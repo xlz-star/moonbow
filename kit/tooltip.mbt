@@ -227,6 +227,13 @@ pub impl @ui.RenderOnce for Tooltip with fn render(self, window, app) {
     )
     |> ignore
   }
+  if window.accessibility_recording() {
+    // 提示气泡：名字取里面的文字；读屏的关闭手势收起它
+    bubble
+    .a11y_role(Tooltip)
+    .a11y_on_dismiss((window, _) => hide_tooltip(window))
+    |> ignore
+  }
   match self.refine {
     Some(f) => f(bubble).into_any()
     None => bubble.into_any()

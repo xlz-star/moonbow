@@ -33,7 +33,7 @@ pub struct Editor {
 }
 pub fn Editor::activate(Self, @ui.Window) -> Unit
 pub fn Editor::document(Self) -> @editing.Document
-pub fn Editor::element(Self, Style, hits? : Array[(Int32, Int32)], on_change? : () -> Unit) -> @ui.Div
+pub fn Editor::element(Self, Style, hits? : Array[(Int32, Int32)], on_change? : () -> Unit, window~ : @ui.Window, a11y_label? : String) -> @ui.Div
 pub fn Editor::find(Self, String, sensitive? : Bool) -> Unit
 pub fn Editor::focused(Self, @ui.Window) -> Bool
 pub fn Editor::line_top(Self, Int32) -> Float
@@ -48,7 +48,7 @@ pub fn Editor::selected_text(Self) -> String
 pub fn Editor::selection(Self) -> (Int32, Int32)
 pub fn Editor::text(Self) -> String
 pub fn Editor::undo(Self) -> Unit
-pub fn Editor::view(Self, @ui.Window, Float, Float, CodeStyle, placeholder? : String) -> @ui.Div
+pub fn Editor::view(Self, @ui.Window, Float, Float, CodeStyle, placeholder? : String, a11y_label? : String) -> @ui.Div
 
 pub(all) struct Style {
   font : String

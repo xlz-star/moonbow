@@ -146,6 +146,13 @@ pub struct BaseDialog {
   priv mut auto_focus : Bool
   priv mut occlude : Bool
   priv mut refine : ((@ui.Div) -> @ui.Div)?
+  /// 读屏里是警示对话框（要求回应的）
+  priv mut alert : Bool
+  /// 给对话框起名字、写说明的元素的 `id`（标题、描述），读屏里是它的名字和说明
+  priv mut labelled_by : Array[String]
+  priv mut described_by : Array[String]
+  /// 正在退场：不接受输入，读屏里也够不着
+  priv mut a11y_hidden : Bool
 }
 
 ///|
@@ -172,6 +179,10 @@ pub fn BaseDialog::new(app : @ui.App) -> BaseDialog {
     auto_focus: true,
     occlude: true,
     refine: None,
+    alert: false,
+    labelled_by: [],
+    described_by: [],
+    a11y_hidden: false,
   }
 }
 
@@ -454,6 +465,23 @@ pub impl @ui.RenderOnce for BaseDialog with fn render(self, window, _app) {
   .on_action(confirm, confirm_pipeline)
   .on_action(confirm_secondary, confirm_pipeline)
   |> ignore
+  if window.accessibility_recording() {
+    // 模态：读屏只能在对话框里走；关闭手势和 Escape 一样走取消的流程。退场中的
+    // 对话框不接受输入，读屏也不该再够到它
+    host
+    .a11y_role(if self.alert { AlertDialog } else { Dialog })
+    .a11y_labelled_by(self.labelled_by)
+    .a11y_described_by(self.described_by)
+    |> ignore
+    if self.a11y_hidden {
+      host.a11y_hidden() |> ignore
+    } else {
+      host.a11y_modal() |> ignore
+      if self.keyboard {
+        host.a11y_on_dismiss(cancel_pipeline) |> ignore
+      }
+    }
+  }
   if self.backdrop is Some(backdrop) {
     // 背景的按下：不管哪个键都不能漏到下面去，左键才算点背景
     let on_press = (
@@ -551,19 +579,31 @@ pub impl @ui.IntoElement for DialogTrigger with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for DialogTrigger with fn render(self, _window, _app) {
+pub impl @ui.RenderOnce for DialogTrigger with fn render(self, window, _app) {
   let handle = self.handle
   let open = self.open
-  @ui.div()
-  .on_mouse_down(Left, (_, window, app) => {
+  let trigger_open = (window : @ui.Window, app : @ui.App) => {
     if handle is Some(handle) {
       handle.set_open(true, TriggerPress, window, app)
     }
     open(window, app)
-    window.stop_propagation()
-  })
-  .child(self.trigger)
-  .into_any()
+  }
+  let root = @ui.div()
+    .on_mouse_down(Left, (_, window, app) => {
+      trigger_open(window, app)
+      window.stop_propagation()
+    })
+    .child(self.trigger)
+  if window.accessibility_recording() {
+    // 触发元素合成一个“会弹出对话框的按钮”，读屏点它就打开
+    root
+    .a11y_role(Button)
+    .a11y_merge_descendants()
+    .a11y_has_popup(Dialog)
+    .a11y_on_action(Click, (_, window, app) => trigger_open(window, app))
+    |> ignore
+  }
+  root.into_any()
 }
 
 ///|

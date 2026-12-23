@@ -645,6 +645,10 @@ test "列表：搜索框的提示文字是输入框自己的占位文字，随 s
   kit_run(width=300.0, height=200.0, motion=true, fonts=Empty, t => {
     let (app, window, list, host) = list_esc_rig(t, searchable=true)
     let input = list.read(app).query_input()
+    // 默认的提示文字跟随界面语言
+    assert_eq(input.read(app).placeholder(), "Search")
+    app.set_locale(@i18n.Locale::of("zh"))
+    t.pump()
     assert_eq(input.read(app).placeholder(), "搜索")
     host.placeholder.val = Some("找一找")
     window.refresh()

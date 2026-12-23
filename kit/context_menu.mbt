@@ -269,6 +269,18 @@ pub impl @ui.RenderOnce for ContextMenu with fn render(self, window, app) {
       })
     }
   }
+  if window.accessibility_recording() && self.builder is Some(builder) {
+    // 读屏的“显示菜单”动作（macOS 的 AXShowMenu、长按）和 Shift+F10 一样从元素左下角打开
+    element
+    .a11y_has_popup(Menu)
+    .a11y_on_action(ShowContextMenu, (_, window, app) => {
+      context_menu_open_from_keyboard(
+        state, builder, trigger_focus, window, app,
+      )
+      |> ignore
+    })
+    |> ignore
+  }
   element.child(MenuProbe::new(bounds => state.bounds = Some(bounds))) |> ignore
   element.child(@ui.div().absolute().w(0.0).h(0.0).track_focus(trigger_focus))
   |> ignore

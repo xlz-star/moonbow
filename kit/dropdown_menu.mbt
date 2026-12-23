@@ -33,6 +33,8 @@ pub struct DropdownMenu {
   priv builder : MenuBuilder
   priv mut on_open_change : ((Bool, @ui.Window, @ui.App) -> Unit)?
   priv mut disabled : Bool
+  /// 当成单选下拉框用时，读屏里给它命名的元素和当前值，见 `DropdownMenu::choice`
+  priv mut choice : (String, String)?
 }
 
 ///|
@@ -51,6 +53,7 @@ pub fn DropdownMenu::new(
     builder,
     on_open_change: None,
     disabled: false,
+    choice: None,
   }
 }
 
@@ -74,6 +77,7 @@ pub fn Button::dropdown_menu_with_anchor(
   let selected = self.selected
   // 禁用、加载中的按钮不能打开菜单
   let disabled = self.disabled || self.loading
+  self.has_popup = Some(Menu)
   DropdownMenu::new(
     self.id,
     open => @ui.IntoElement::into_any(self.selected(selected || open)),
@@ -110,6 +114,18 @@ pub fn DropdownMenu::on_open_change(
   callback : (Bool, @ui.Window, @ui.App) -> Unit,
 ) -> DropdownMenu {
   self.on_open_change = Some(callback)
+  self
+}
+
+///|
+/// 菜单用来从几个值里选一个：读屏里是当前值为 `value` 的下拉框，不是按钮。名字取编号为
+/// `labelled_by` 的元素的文字。
+fn DropdownMenu::choice(
+  self : DropdownMenu,
+  labelled_by : String,
+  value : String,
+) -> DropdownMenu {
+  self.choice = Some((labelled_by, value))
   self
 }
 
@@ -194,6 +210,28 @@ pub impl @ui.RenderOnce for DropdownMenu with fn render(self, window, app) {
     // 触发元素获得焦点时按回车、空格
     .on_action(press, toggle)
     |> ignore
+  }
+  if window.accessibility_recording() {
+    // 触发元素合成一个“有弹出菜单的按钮”：名字取里面的文字，点击、展开、收起都切换菜单
+    root
+    .a11y_role(Button)
+    .a11y_merge_descendants()
+    .a11y_has_popup(Menu)
+    .a11y_expanded(open)
+    |> ignore
+    if self.choice is Some((label, value)) {
+      root.a11y_role(ComboBox).a11y_labelled_by([label]).a11y_value(value)
+      |> ignore
+    }
+    if self.disabled {
+      root.a11y_disabled() |> ignore
+    } else {
+      root
+      .a11y_on_action(Click, (_, window, app) => toggle(window, app))
+      .a11y_on_expand((window, app) => if !open { toggle(window, app) })
+      .a11y_on_collapse((window, app) => if open { toggle(window, app) })
+      |> ignore
+    }
   }
   root.child((self.trigger)(open)) |> ignore
   root.child(@ui.div().absolute().w(0.0).h(0.0).track_focus(trigger_focus))

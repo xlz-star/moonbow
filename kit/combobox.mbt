@@ -12,7 +12,7 @@
 // - 值的类型 `V` 直接是类型参数（没有关联类型），见 `SearchableItem`；
 // - Esc 由列表先处理，再往外传给根元素（和 gpui-kit 一样）：列表自己关闭组合框并
 //   发出 `Confirm`，根元素的 `on_dismiss` 看到已经关了就不再发（同一次 Esc 只发一次）；
-// - 没有 `accessibility_label`（没有读屏层）。
+// - 读屏名字用 `Combobox::a11y_label`，代替 gpui-kit 的 `accessibility_label`。
 
 ///|
 /// 传给 `render_trigger` 的上下文：当前选中、占位文字、是否打开、是否禁用、尺寸。
@@ -72,10 +72,6 @@ pub(all) enum ComboboxEvent[V] {
 }
 
 ///|
-/// 组合框默认的占位文字。
-let combobox_placeholder : String = "请选择"
-
-///|
 /// 组合框的状态。
 pub struct ComboboxState[V] {
   priv state : SearchableListState[V]
@@ -91,6 +87,8 @@ pub struct ComboboxState[V] {
   /// 上一帧画出的触发框的范围：点在它上面不算点外面
   priv mut trigger_bounds : @scene.Bounds?
   priv events : @ui.EventEmitter[ComboboxEvent[V]]
+  /// 读屏读出的名字；没设时取占位文字
+  priv mut a11y_label : String?
 }
 
 ///|
@@ -188,7 +186,13 @@ pub fn[V : Eq] ComboboxState::new(
       .justify_center()
       .py(rem(1.5))
       .text_color(Theme::global().colors.muted_foreground.opacity(0.6))
-      .child(@icons.icon(Inbox).size(28.0))
+      .child(
+        v_flex()
+        .items_center()
+        .gap(rem(0.5))
+        .child(@icons.icon(Inbox).size(28.0).decorative())
+        .child(KitStrings::of(window).no_results),
+      )
       .into_any()
     },
     ComboboxState::on_blur,
@@ -205,6 +209,7 @@ pub fn[V : Eq] ComboboxState::new(
     render_trigger: None,
     footer: None,
     focus_ring_enabled: true,
+    a11y_label: None,
     refine: None,
     trigger_bounds: None,
     events: @ui.EventEmitter::new(),
@@ -491,10 +496,7 @@ fn[V] ComboboxState::dismiss(
     return
   }
   window.stop_propagation()
-  cx.emit(self.events, Confirm(self.selected_values()))
-  self.set_open(false, cx)
-  self.focus(window)
-  cx.notify()
+  self.close_menu(window, cx)
 }
 
 ///|
@@ -546,7 +548,11 @@ fn[V] ComboboxState::default_trigger_body(
   if self.state.selection.is_empty() {
     return @ui.div()
       .text_color(Theme::global().colors.muted_foreground)
-      .child(self.state.placeholder.unwrap_or(combobox_placeholder))
+      .child(
+        self.state.placeholder.unwrap_or(
+          KitStrings::of(self.window).select_placeholder,
+        ),
+      )
       .into_any()
   }
   let text = if self.multiple {
@@ -558,6 +564,42 @@ fn[V] ComboboxState::default_trigger_body(
     }
   }
   @ui.div().w_full().overflow_hidden().truncate().child(text).into_any()
+}
+
+///|
+/// 已选中项的文字：多选是标题用逗号连起来，单选是标题；没选时是 `None`。
+fn[V] ComboboxState::value_text(self : ComboboxState[V]) -> String? {
+  if self.state.selection.is_empty() {
+    return None
+  }
+  if self.multiple {
+    Some(self.state.selection.map(entry => entry.1.title).join(", "))
+  } else {
+    self.state.selection.get(0).map(entry => entry.1.title)
+  }
+}
+
+///|
+/// 读屏读出的名字：`a11y_label`，没设就取占位文字。
+fn[V] ComboboxState::a11y_name(self : ComboboxState[V]) -> String? {
+  match self.a11y_label {
+    Some(_) as label => label
+    None => self.state.placeholder
+  }
+}
+
+///|
+/// 关闭打开着的菜单：提交（发出 `Confirm`），焦点回到触发框。读屏的收起和点外面共用。
+fn[V] ComboboxState::close_menu(
+  self : ComboboxState[V],
+  window : @ui.Window,
+  cx : @ui.Context[ComboboxState[V]],
+) -> Unit {
+  guard self.state.open else { return }
+  cx.emit(self.events, Confirm(self.selected_values()))
+  self.set_open(false, cx)
+  self.focus(window)
+  cx.notify()
 }
 
 ///|
@@ -575,6 +617,7 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
   let searchable = self.searchable
   let highlight = self.state.highlight_matches
   let check_icon = self.check_icon
+  let recording = window.accessibility_recording()
   self.state.list.update(app, (list, list_cx) => {
     list.set_searchable(searchable, list_cx)
     let adapter = list.delegate()
@@ -602,6 +645,9 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
     @ui.div().into_any()
   } else if show_clean {
     let clear = Button::new("clean").icon(X).text().xsmall().tab_stop(false)
+    if recording {
+      clear.a11y_label(KitStrings::of(window).clear) |> ignore
+    }
     if disabled {
       clear.disabled(true) |> ignore
     } else {
@@ -615,6 +661,7 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
         @icons.icon(name)
         .size(Size::XSmall.icon_size())
         .flex_none()
+        .decorative()
         .text_color(c.muted_foreground)
         .into_any()
       None => @ui.component(Caret::new(size).text_color(c.muted_foreground))
@@ -655,6 +702,46 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
     )
     |> ignore
   }
+  if recording {
+    trigger
+    .a11y_role(ComboBox)
+    .a11y_has_popup(Listbox)
+    .a11y_expanded(self.state.open)
+    |> ignore
+    // 没选时没有值，占位文字当名字（没设名字的话）
+    if self.value_text() is Some(text) {
+      trigger.a11y_value(text) |> ignore
+    }
+    if self.a11y_name() is Some(name) {
+      trigger.a11y_label(name) |> ignore
+    }
+    if disabled {
+      trigger.a11y_disabled() |> ignore
+    } else {
+      trigger
+      .a11y_on_expand(
+        cx.handler((this, window, cx) => {
+          if !this.state.open {
+            this.toggle_menu(window, cx)
+          }
+        }),
+      )
+      .a11y_on_collapse(
+        cx.handler((this, window, cx) => this.close_menu(window, cx)),
+      )
+      |> ignore
+    }
+  }
+  let body_box = @ui.div()
+    .flex_1()
+    .min_w(0.0)
+    .overflow_hidden()
+    .whitespace_nowrap()
+    .child(body)
+  if recording && !has_custom_trigger {
+    // 默认的触发框内容就是上面的值，读屏不再重复读；自定义内容（标签、删除按钮）要读
+    body_box.a11y_exclude() |> ignore
+  }
   trigger.child(
     h_flex()
     .flex_row_dir(app)
@@ -665,14 +752,7 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
     .whitespace_nowrap()
     .justify_between()
     .gap(4.0)
-    .child(
-      @ui.div()
-      .flex_1()
-      .min_w(0.0)
-      .overflow_hidden()
-      .whitespace_nowrap()
-      .child(body),
-    )
+    .child(body_box)
     .child(trailing),
   )
   |> ignore
@@ -701,6 +781,9 @@ impl[V] @ui.Render for ComboboxState[V] with fn render(self, window, cx) {
       .padding(dropdown_list_padding)
     if self.state.search_placeholder is Some(placeholder) {
       list.search_placeholder(placeholder) |> ignore
+    }
+    if recording && self.a11y_name() is Some(name) {
+      list.a11y_label(name) |> ignore
     }
     surface.child(list) |> ignore
     if self.footer is Some(footer) {
@@ -749,6 +832,7 @@ priv struct ComboboxOptions {
   mut trigger_icon : @icons.IconName?
   mut check_icon : @icons.IconName?
   mut refine : ((@ui.Div) -> @ui.Div)?
+  mut a11y_label : String?
 }
 
 ///|
@@ -781,6 +865,7 @@ pub fn[V] Combobox::new(state : @ui.Entity[ComboboxState[V]]) -> Combobox[V] {
       trigger_icon: None,
       check_icon: None,
       refine: None,
+      a11y_label: None,
     },
     render_trigger: None,
     footer: None,
@@ -874,6 +959,17 @@ pub fn[V] Combobox::disabled(
   disabled : Bool,
 ) -> Combobox[V] {
   self.options.disabled = disabled
+  self
+}
+
+///|
+/// 读屏读出的名字。触发框里的文字是当前值，不是名字：没设时取占位文字，都没有
+/// 读屏只能念“组合框”。
+pub fn[V] Combobox::a11y_label(
+  self : Combobox[V],
+  label : String,
+) -> Combobox[V] {
+  self.options.a11y_label = Some(label)
   self
 }
 
@@ -982,6 +1078,7 @@ pub impl[V] @ui.RenderOnce for Combobox[V] with fn render(self, _window, app) {
     this.state.menu_width = options.menu_width
     this.state.menu_max_h = options.menu_max_h.unwrap_or(rem(20.0))
     this.state.disabled = disabled
+    this.a11y_label = options.a11y_label
     this.state.appearance = options.appearance
     this.focus_ring_enabled = options.focus_ring
     this.trigger_icon = options.trigger_icon

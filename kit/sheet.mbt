@@ -80,6 +80,16 @@ pub fn Sheet::render(
     .occlude()
     .translate(0, translation)
     .opacity(if drag.full { 1 } else { t })
+  if self.window.accessibility_recording() {
+    // 点遮罩关闭，读屏用卡片上的关闭手势代替，遮罩本身不进语义树；卡片是模态对话框
+    scrim.a11y_exclude() |> ignore
+    if open {
+      body.a11y_role(Dialog).a11y_modal().a11y_on_dismiss(request) |> ignore
+    } else {
+      // 正在收起：不接受输入
+      body.a11y_role(Dialog).a11y_hidden() |> ignore
+    }
+  }
   @ui.div()
   .absolute()
   .top(0)

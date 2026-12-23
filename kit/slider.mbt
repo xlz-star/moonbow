@@ -71,6 +71,8 @@ pub struct Slider {
   priv mut on_range_change : ((Double, Double, @ui.Window, @ui.App) -> Unit)?
   priv mut on_release : ((Double, @ui.Window, @ui.App) -> Unit)?
   priv mut on_range_release : ((Double, Double, @ui.Window, @ui.App) -> Unit)?
+  /// 读屏读出的名字（“音量”），滑块本身没有可见的文字
+  priv mut a11y_label : String?
 }
 
 ///|
@@ -97,6 +99,7 @@ pub fn Slider::new(id : String) -> Slider {
     on_range_change: None,
     on_release: None,
     on_range_release: None,
+    a11y_label: None,
   }
 }
 
@@ -111,6 +114,13 @@ pub fn Slider::value(self : Slider, value : Double) -> Slider {
 /// 两个滑钮：范围的起点和终点。
 pub fn Slider::range(self : Slider, start : Double, end : Double) -> Slider {
   self.value = Range(start, end)
+  self
+}
+
+///|
+/// 读屏读出的名字（“音量”）。滑块没有可见的文字，不设时读屏只能念“滑块”。
+pub fn Slider::a11y_label(self : Slider, label : String) -> Slider {
+  self.a11y_label = Some(label)
   self
 }
 
@@ -491,7 +501,9 @@ pub impl @ui.RenderOnce for Slider with fn render(self, window, app) {
       window.stop_propagation()
       state.active_start = is_start
       set_pressed(is_start, true, window)
-      focus.focus(window)
+      if !typing_on_touch(window) {
+        focus.focus(window)
+      }
     })
     |> ignore
     thumb.on_drag(slider_drag, self.id, (_, _, _, app) => @ui.Empty::view(app))
@@ -541,11 +553,97 @@ pub impl @ui.RenderOnce for Slider with fn render(self, window, app) {
     }),
   )
   |> ignore
+  // 读屏：单个滑块的语义在根元素上；范围滑块根元素是一组，起点、终点两个滑钮各是一个滑块
+  let declare_a11y : ((@ui.Div, Bool) -> Unit)? = if window.accessibility_recording() {
+    Some((element, is_start) => {
+      let adjust = (delta : Double, window : @ui.Window, app : @ui.App) => {
+        let next = step_thumb(
+          state.value,
+          is_start,
+          delta,
+          self.min,
+          self.max,
+          self.step,
+        )
+        if next != state.value {
+          state.value = next
+          emit_change(next, window, app)
+          emit_release(next, window, app)
+        }
+      }
+      let set_to = (value : Double, window : @ui.Window, app : @ui.App) => {
+        let next = thumb_value_at(
+          state.value,
+          is_start,
+          value,
+          self.min,
+          self.max,
+          self.step,
+        )
+        if next != state.value {
+          state.value = next
+          emit_change(next, window, app)
+          emit_release(next, window, app)
+        }
+      }
+      let value = if is_start { self.value.start() } else { self.value.end() }
+      // 范围滑块里两个滑钮互相夹着：起点最大到终点，终点最小到起点
+      let low = if is_range && !is_start {
+        self.value.start()
+      } else {
+        self.min
+      }
+      let high = if is_range && is_start { self.value.end() } else { self.max }
+      let text = KitStrings::of(window)
+      let name = self.a11y_label.unwrap_or("")
+      let name = if is_range {
+        let part = if is_start { text.range_start } else { text.range_end }
+        if name.is_empty() {
+          part
+        } else {
+          "\{name} \{part}"
+        }
+      } else {
+        name
+      }
+      element
+      .a11y_role(Slider)
+      .a11y_label(name)
+      .a11y_range(
+        value,
+        min=low,
+        max=high,
+        step=step_size,
+        jump=step_size * page_steps,
+      )
+      .a11y_orientation(if vertical { Vertical } else { Horizontal })
+      |> ignore
+      if enabled {
+        element
+        .a11y_on_increment((window, app) => adjust(step_size, window, app))
+        .a11y_on_decrement((window, app) => adjust(-step_size, window, app))
+        .a11y_on_set_numeric_value(set_to)
+        |> ignore
+      } else {
+        element.a11y_disabled() |> ignore
+      }
+    })
+  } else {
+    None
+  }
   if enabled {
     if is_range {
-      bar_div.child(make_thumb(true, start_p, false)) |> ignore
+      let start_thumb = make_thumb(true, start_p, false)
+      if declare_a11y is Some(declare_a11y) {
+        declare_a11y(start_thumb, true)
+      }
+      bar_div.child(start_thumb) |> ignore
     }
-    bar_div.child(make_thumb(false, end_p, focused)) |> ignore
+    let end_thumb = make_thumb(false, end_p, focused)
+    if is_range && declare_a11y is Some(declare_a11y) {
+      declare_a11y(end_thumb, false)
+    }
+    bar_div.child(end_thumb) |> ignore
   }
   let track = @ui.div().id("\{self.id}-track").flex().flex_none().child(bar_div)
   if vertical {
@@ -560,7 +658,9 @@ pub impl @ui.RenderOnce for Slider with fn render(self, window, app) {
       let is_start = nearer_start(event.position, app)
       state.active_start = is_start
       set_pressed(is_start, true, window)
-      focus.focus(window)
+      if !typing_on_touch(window) {
+        focus.focus(window)
+      }
       update_by_position(event.position, is_start, window, app)
     })
     .on_drag(slider_drag, self.id, (_, _, _, app) => @ui.Empty::view(app))
@@ -601,7 +701,23 @@ pub impl @ui.RenderOnce for Slider with fn render(self, window, app) {
   }
   // 禁用时焦点还在滑块上：留在焦点树里，Tab 才能往两个方向离开
   if enabled || focused {
-    root.track_focus(focus) |> ignore
+    keep_typing(root).track_focus(focus) |> ignore
+  }
+  if declare_a11y is Some(declare_a11y) {
+    if is_range {
+      // 范围滑块：根是一组；禁用时没有滑钮，范围写在值里
+      root.a11y_role(Group).a11y_label(self.a11y_label.unwrap_or("")) |> ignore
+      if !enabled {
+        root
+        .a11y_value(
+          "\{a11y_number(self.value.start())} – \{a11y_number(self.value.end())}",
+        )
+        .a11y_disabled()
+        |> ignore
+      }
+    } else {
+      declare_a11y(root, false)
+    }
   }
   if enabled {
     // 按键：滑块获得焦点时，方向键、翻页键、Home、End 移动终点滑钮

@@ -277,6 +277,7 @@ fn[D : TableDelegate] TableState::render_row_header_cell(
   self : TableState[D],
   row_ix : Int32,
   is_head : Bool,
+  window : @ui.Window,
   cx : @ui.Context[TableState[D]],
 ) -> @ui.AnyElement {
   let theme = Theme::global()
@@ -301,6 +302,10 @@ fn[D : TableDelegate] TableState::render_row_header_cell(
       }),
     )
     |> ignore
+  }
+  if window.accessibility_recording() {
+    // 行首列只是点一下选中整行的窄条：读屏用数据行本身的点击，不单独出现
+    cell.a11y_exclude() |> ignore
   }
   cell.into_any()
 }
@@ -487,20 +492,18 @@ fn[D : TableDelegate] TableState::render_leading_resize_handle(
 }
 
 ///|
-/// 表头里的排序图标：未排序时是淡淡的上下箭头，升序、降序时是对应图标；
-/// 多列排序时带优先级数字，可以用键盘 Shift+回车加入排序。
-fn[D : TableDelegate] TableState::render_sort_icon(
+/// 第 `col_ix` 列现在的排序状态，和多列排序里的优先级（从 1 数起）；这一列不能
+/// 排序时为 `None`。
+fn[D] TableState::sort_state(
   self : TableState[D],
   col_ix : Int32,
-  window : @ui.Window,
-  cx : @ui.Context[TableState[D]],
-) -> @ui.AnyElement? {
+) -> (ColumnSort, Int32?)? {
   if !self.sortable {
     return None
   }
   let group = self.col_groups[col_ix]
   guard group.column.sort is Some(sort) else { return None }
-  let (sort, priority) = match self.sort_columns {
+  match self.sort_columns {
     Some(columns) => {
       let mut found : (ColumnSort, Int32?) = (Default, None)
       for i, entry in columns {
@@ -509,10 +512,22 @@ fn[D : TableDelegate] TableState::render_sort_icon(
           break
         }
       }
-      found
+      Some(found)
     }
-    None => (sort, None)
+    None => Some((sort, None))
   }
+}
+
+///|
+/// 表头里的排序图标：未排序时是淡淡的上下箭头，升序、降序时是对应图标；
+/// 多列排序时带优先级数字，可以用键盘 Shift+回车加入排序。
+fn[D : TableDelegate] TableState::render_sort_icon(
+  self : TableState[D],
+  col_ix : Int32,
+  window : @ui.Window,
+  cx : @ui.Context[TableState[D]],
+) -> @ui.AnyElement? {
+  guard self.sort_state(col_ix) is Some((sort, priority)) else { return None }
   let theme = Theme::global()
   let (icon, is_on) = match sort {
     Ascending => (@icons.IconName::ArrowUpNarrowWide, true)
@@ -540,7 +555,19 @@ fn[D : TableDelegate] TableState::render_sort_icon(
         this.perform_sort(col_ix, e.modifiers.shift, window, cx)
       }),
     )
-    .child(@icons.icon(icon).size(rem(0.75)))
+    .child(@icons.icon(icon).size(rem(0.75)).decorative())
+  if window.accessibility_recording() {
+    let text = KitStrings::of(window)
+    button
+    .a11y_role(Button)
+    .a11y_label(kit_format(text.sort, [self.col_groups[col_ix].column.name]))
+    |> ignore
+    match sort {
+      Ascending => button.a11y_description(text.sorted_ascending) |> ignore
+      Descending => button.a11y_description(text.sorted_descending) |> ignore
+      Default => ()
+    }
+  }
   if priority is Some(priority) {
     button.child(@ui.div().text_size(rem(0.75)).child("\{priority}")) |> ignore
   }
@@ -638,6 +665,35 @@ fn[D : TableDelegate] TableState::render_th(
     content.child(icon) |> ignore
   }
   cell.child(content) |> ignore
+  if window.accessibility_recording() {
+    // 名字取列定义里的名字，委托自己画的表头内容（图标）也有名字
+    cell
+    .a11y_role(ColumnHeader)
+    .a11y_label(group.column.name)
+    .a11y_cell(self.header_layout.length() - 1, col_ix)
+    |> ignore
+    if self.sort_state(col_ix) is Some((sort, _)) {
+      match sort {
+        Ascending =>
+          cell
+          .a11y_sort(Ascending)
+          .a11y_description(KitStrings::of(window).sorted_ascending)
+          |> ignore
+        Descending =>
+          cell
+          .a11y_sort(Descending)
+          .a11y_description(KitStrings::of(window).sorted_descending)
+          |> ignore
+        Default => ()
+      }
+    }
+    if self.col_selectable && group.column.selectable {
+      cell.a11y_selected(self.selected_col() == Some(col_ix)) |> ignore
+    } else {
+      // 点了也不选中这一列：读屏里不报可点
+      cell.a11y_ignore_click() |> ignore
+    }
+  }
   cell.on_click(
     cx.listener((this, _ : @ui.ClickEvent, window, cx) => {
       this.on_col_head_click(col_ix, window, cx)
@@ -721,6 +777,9 @@ fn[D : TableDelegate] TableState::render_header_rows(
       .flex_none()
       .border_b(1.0)
       .border_color(theme.colors.border)
+    if window.accessibility_recording() {
+      row.a11y_role(Row).a11y_row_index(row_ix) |> ignore
+    }
     if scrolls && row_ix + 1 == layout.length() {
       row.child(TableRowCells::new(cx.entity(), None, cols)) |> ignore
     } else {
@@ -734,18 +793,24 @@ fn[D : TableDelegate] TableState::render_header_rows(
           let slot = table_slot(x, self.col_groups[ix].width)
           row.child(self.render_th(ix, slot, window, cx)) |> ignore
         } else {
-          row.child(
-            table_slot(x, cell.width).child(
-              self.delegate.render_group_th(
-                cell.label,
-                cell.col_span,
-                cell.width,
-                window,
-                cx,
-              ),
+          let slot = table_slot(x, cell.width).child(
+            self.delegate.render_group_th(
+              cell.label,
+              cell.col_span,
+              cell.width,
+              window,
+              cx,
             ),
           )
-          |> ignore
+          if window.accessibility_recording() {
+            slot
+            .a11y_role(ColumnHeader)
+            .a11y_label(cell.label)
+            .a11y_cell(row_ix, cell.start_leaf_col_ix)
+            .a11y_span(1, cell.col_span)
+            |> ignore
+          }
+          row.child(slot) |> ignore
         }
       }
     }
@@ -780,6 +845,9 @@ fn[D : TableDelegate] TableState::render_table_header(
     header.w_full() |> ignore
   }
   header.h(self.header_band_height()) |> ignore
+  if window.accessibility_recording() {
+    header.a11y_role(RowGroup) |> ignore
+  }
   // 拖动列时：算插入位置，放在表头上就把列插过去
   header
   .on_drag_move(
@@ -802,7 +870,7 @@ fn[D : TableDelegate] TableState::render_table_header(
     header.text_color(theme.colors.table_head_foreground) |> ignore
   }
   if self.cell_selectable && self.row_header {
-    header.child(self.render_row_header_cell(0, true, cx)) |> ignore
+    header.child(self.render_row_header_cell(0, true, window, cx)) |> ignore
   }
   if left_end > 0 {
     let region = @ui.div()
@@ -885,6 +953,20 @@ fn[D : TableDelegate] TableState::render_body_cell(
     .render_cell(col_ix, cx.app())
     .id("table-cell-\{row_ix}:\{col_ix}")
   cell.child(self.delegate.render_td(row_ix, col_ix, window, cx)) |> ignore
+  if window.accessibility_recording() {
+    // 位置按整张表数：表头行在前，虚拟化时没画出来的行也算在内；冻结列、横向滚出
+    // 去的列的格子照样报真实的行列号
+    cell
+    .a11y_role(if self.cell_selectable { GridCell } else { Cell })
+    .a11y_cell(self.header_layout.length() + row_ix, col_ix)
+    |> ignore
+    if self.delegate.cell_label(row_ix, col_ix, cx.app()) is Some(label) {
+      cell.a11y_label(label) |> ignore
+    }
+    if self.cell_selectable {
+      cell.a11y_selected(is_cell_selected) |> ignore
+    }
+  }
   if is_cell_selected {
     cell.child(
       @ui.div()
@@ -971,6 +1053,32 @@ fn[D : TableDelegate] TableState::render_fixed_cells(
 }
 
 ///|
+/// 读屏里数据行的名字：委托的 `row_label`，没有就连起各列的 `cell_text`，再没有就是
+/// “第 N 行”。行是可点的，一定要有名字。
+fn[D : TableDelegate] TableState::a11y_row_name(
+  self : TableState[D],
+  row_ix : Int32,
+  window : @ui.Window,
+  app : @ui.App,
+) -> String {
+  if self.delegate.row_label(row_ix, app) is Some(label) {
+    return label
+  }
+  let parts = []
+  for col_ix in 0..<self.col_groups.length() {
+    let text = self.delegate.cell_text(row_ix, col_ix, app)
+    if text != "" {
+      parts.push(text)
+    }
+  }
+  if parts.is_empty() {
+    kit_format(KitStrings::of(window).row, ["\{row_ix + 1}"])
+  } else {
+    parts.join(", ")
+  }
+}
+
+///|
 /// 一行：数据行，或者条纹表格补在最后一行之后的空行。
 fn[D : TableDelegate] TableState::render_table_row(
   self : TableState[D],
@@ -1020,12 +1128,26 @@ fn[D : TableDelegate] TableState::render_table_row(
       .child(self.delegate.render_last_empty_col(window, cx)),
     )
     |> ignore
+    if window.accessibility_recording() {
+      // 补满可视高度的空行不是数据
+      tr.a11y_exclude() |> ignore
+    }
     return tr.into_any()
   }
   let is_last_row = row_ix + 1 == rows_count
   // `selected_row()` 在选中单元格、列时是 `None`，它们不会让所在的行高亮
   let is_selected = self.selected_row() == Some(row_ix)
   let is_right_clicked = self.right_clicked_row == Some(row_ix)
+  if window.accessibility_recording() {
+    tr.a11y_role(Row).a11y_row_index(self.header_layout.length() + row_ix)
+    |> ignore
+    tr.a11y_label(self.a11y_row_name(row_ix, window, cx.app())) |> ignore
+    if self.row_selectable {
+      tr.a11y_selected(is_selected) |> ignore
+    } else {
+      tr.a11y_ignore_click() |> ignore
+    }
+  }
   let need_border = is_selected || !is_last_row || !is_filled
   if need_border && style.border_widths == zero_edges() {
     tr.border_b(1.0).border_color(theme.colors.table_row_border) |> ignore
@@ -1042,7 +1164,7 @@ fn[D : TableDelegate] TableState::render_table_row(
   })
   |> ignore
   if self.cell_selectable && self.row_header {
-    tr.child(self.render_row_header_cell(row_ix, false, cx)) |> ignore
+    tr.child(self.render_row_header_cell(row_ix, false, window, cx)) |> ignore
   }
   if left_end > 0 {
     tr.child(self.render_fixed_cells(row_ix, (0, left_end), Left, window, cx))
@@ -1359,6 +1481,9 @@ impl[D : TableDelegate] @ui.Render for TableState[D] with fn render(
         .w_full()
         .h(frozen_height)
         .flex_none()
+      if window.accessibility_recording() {
+        frozen.a11y_role(RowGroup) |> ignore
+      }
       for row_ix in 0..<frozen_rows {
         frozen.child(
           self.render_table_row(row_ix, rows_count, is_filled, window, cx),
@@ -1377,10 +1502,15 @@ impl[D : TableDelegate] @ui.Render for TableState[D] with fn render(
     } else if render_rows_count > 0 {
       // 表体是虚拟列表（gpui-kit 的 `uniform_list`）：在预绘制时、按滚动偏移只
       // 构建看得见的行，各自单独布局；滚动不改布局样式
-      let list = @ui.div()
+      let body_rows = @ui.div()
         .id("table-uniform-list")
         .size_full()
         .hide_scrollbars()
+      if window.accessibility_recording() {
+        // 表体的行组：保留滚动容器的滚动状态和动作
+        body_rows.a11y_role(RowGroup) |> ignore
+      }
+      let list = body_rows
         |> @ui.uniform_list(self.v_scroll, render_rows_count, row_height, (
           start,
           end,

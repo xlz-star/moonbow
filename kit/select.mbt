@@ -9,8 +9,9 @@
 // 与 gpui-kit 的不同：
 //
 // - 值的类型 `V` 直接是类型参数（没有关联类型），见 `SearchableItem`；
-// - 没有 `accessibility_label`（没有读屏层）。回弹（`scroll_bounce`）交给列表的
-//   `ScrollBounce`，和 gpui-kit 的不同见 `scroll_bounce.mbt` 开头。
+// - 读屏名字用 `Select::a11y_label`，代替 gpui-kit 的 `accessibility_label`。回弹
+//   （`scroll_bounce`）交给列表的 `ScrollBounce`，和 gpui-kit 的不同见
+//   `scroll_bounce.mbt` 开头。
 // - 打开着的下拉框不向 `GlobalState` 登记。
 
 ///|
@@ -43,7 +44,10 @@ pub impl @ui.RenderOnce for Caret with fn render(self, _window, _app) {
     Small => Size::Small
     _ => Size::Medium
   }
-  let icon = @icons.icon(ChevronDown).size(size.icon_size()).flex_none()
+  let icon = @icons.icon(ChevronDown)
+    .size(size.icon_size())
+    .flex_none()
+    .decorative()
   if self.color is Some(color) {
     icon.text_color(color) |> ignore
   }
@@ -69,11 +73,9 @@ pub struct SelectState[V] {
   priv mut refine : ((@ui.Div) -> @ui.Div)?
   priv events : @ui.EventEmitter[SelectEvent[V]]
   priv dismiss : @ui.EventEmitter[Unit]
+  /// 读屏读出的名字；没设时取占位文字
+  priv mut a11y_label : String?
 }
-
-///|
-/// 下拉框默认的占位文字。
-let select_placeholder : String = "请选择"
 
 ///|
 /// 创建下拉框状态。`selected_index` 是初始选中项在 `delegate` 里的位置。
@@ -169,7 +171,13 @@ pub fn[V] SelectState::new(
       .justify_center()
       .py(rem(1.5))
       .text_color(Theme::global().colors.muted_foreground.opacity(0.6))
-      .child(@icons.icon(Inbox).size(28.0))
+      .child(
+        v_flex()
+        .items_center()
+        .gap(rem(0.5))
+        .child(@icons.icon(Inbox).size(28.0).decorative())
+        .child(KitStrings::of(window).no_results),
+      )
       .into_any()
     },
     SelectState::on_blur,
@@ -186,6 +194,7 @@ pub fn[V] SelectState::new(
     refine: None,
     events: @ui.EventEmitter::new(),
     dismiss: @ui.EventEmitter::new(),
+    a11y_label: None,
   }
 }
 
@@ -353,15 +362,27 @@ pub fn[V] SelectState::focus_handle(
 
 ///|
 /// 已确认的值的文字：没选时是占位文字，选了是（带前缀的）标题。搜索只改变显示的
-/// 行，不改变它。框架还没有读屏层，调用方可以用它给自己的无障碍层或测试读值。
+/// 行，不改变它。读屏里触发框的值就是它。
 pub fn[V] SelectState::accessibility_value(self : SelectState[V]) -> String {
   match self.state.selection.get(0) {
-    None => self.state.placeholder.unwrap_or(select_placeholder)
+    None =>
+      self.state.placeholder.unwrap_or(
+        KitStrings::of(self.window).select_placeholder,
+      )
     Some(entry) =>
       match self.title_prefix {
         Some(prefix) => prefix + entry.1.title
         None => entry.1.title
       }
+  }
+}
+
+///|
+/// 读屏读出的名字：`a11y_label`，没设就取占位文字。
+fn[V] SelectState::a11y_name(self : SelectState[V]) -> String? {
+  match self.a11y_label {
+    Some(_) as label => label
+    None => self.state.placeholder
   }
 }
 
@@ -477,7 +498,11 @@ fn[V] SelectState::display_title(
   let theme = Theme::global()
   let default_title = @ui.div()
     .text_color(theme.colors.muted_foreground)
-    .child(self.state.placeholder.unwrap_or(select_placeholder))
+    .child(
+      self.state.placeholder.unwrap_or(
+        KitStrings::of(self.window).select_placeholder,
+      ),
+    )
   guard self.selected_index(app) is Some(selected_index) else {
     return default_title
   }
@@ -567,6 +592,46 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
     )
     |> ignore
   }
+  let recording = window.accessibility_recording()
+  if recording {
+    trigger
+    .a11y_role(ComboBox)
+    .a11y_value(self.accessibility_value())
+    .a11y_has_popup(Listbox)
+    .a11y_expanded(self.state.open)
+    |> ignore
+    if self.a11y_name() is Some(name) {
+      trigger.a11y_label(name) |> ignore
+    }
+    if self.state.disabled {
+      trigger.a11y_disabled() |> ignore
+    } else {
+      // 展开、收起和点触发框、按 Esc 走同一份逻辑
+      trigger
+      .a11y_on_expand(
+        cx.handler((this, window, cx) => {
+          if !this.state.open {
+            this.toggle_menu(window, cx)
+          }
+        }),
+      )
+      .a11y_on_collapse(
+        cx.handler((this, window, cx) => this.escape(window, cx)),
+      )
+      |> ignore
+    }
+  }
+  // 触发框里显示的文字就是上面的值，读屏不再重复读一遍
+  let title = @ui.div()
+    .id("title")
+    .flex_1()
+    .min_w(0.0)
+    .overflow_hidden()
+    .truncate()
+    .child(self.display_title(app))
+  if recording {
+    title.a11y_exclude() |> ignore
+  }
   let inner = h_flex()
     .flex_row_dir(app)
     .id("inner")
@@ -576,17 +641,12 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
     .whitespace_nowrap()
     .justify_between()
     .gap(4.0)
-    .child(
-      @ui.div()
-      .id("title")
-      .flex_1()
-      .min_w(0.0)
-      .overflow_hidden()
-      .truncate()
-      .child(self.display_title(app)),
-    )
+    .child(title)
   if show_clean {
     let clear = Button::new("clean").icon(X).text().xsmall().tab_stop(false)
+    if recording {
+      clear.a11y_label(KitStrings::of(window).clear) |> ignore
+    }
     if self.state.disabled {
       clear.disabled(true) |> ignore
     } else {
@@ -600,6 +660,7 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
         @icons.icon(name)
         .size(Size::XSmall.icon_size())
         .flex_none()
+        .decorative()
         .text_color(c.muted_foreground)
         .into_any()
       None => @ui.component(Caret::new(size).text_color(c.muted_foreground))
@@ -621,6 +682,9 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
     if self.state.search_placeholder is Some(placeholder) {
       list.search_placeholder(placeholder) |> ignore
     }
+    if recording && self.a11y_name() is Some(name) {
+      list.a11y_label(name) |> ignore
+    }
     if self.state.scroll_bounce is Some(enabled) {
       list.scroll_bounce(enabled) |> ignore
     }
@@ -629,6 +693,7 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
     .on_mouse_down_out(
       cx.listener((this, _ : @ui.MouseDownEvent, window, cx) => {
         this.escape(window, cx)
+        consume_touch_dismiss(window)
       }),
     )
     |> ignore
@@ -665,6 +730,8 @@ priv struct SelectOptions {
   mut empty : ((@ui.Window, @ui.App) -> @ui.AnyElement)?
   /// 下拉列表纵向到头时是否回弹，没设置时按平台默认
   mut scroll_bounce : Bool?
+  /// 读屏读出的名字
+  mut a11y_label : String?
 }
 
 ///|
@@ -696,6 +763,7 @@ pub fn[V] Select::new(state : @ui.Entity[SelectState[V]]) -> Select[V] {
       refine: None,
       empty: None,
       scroll_bounce: None,
+      a11y_label: None,
     },
   }
 }
@@ -788,6 +856,14 @@ pub fn[V] Select::disabled(self : Select[V], disabled : Bool) -> Select[V] {
 }
 
 ///|
+/// 读屏读出的名字。触发框里的文字是当前值，不是名字：没设时取占位文字，都没有
+/// 读屏只能念“组合框”。
+pub fn[V] Select::a11y_label(self : Select[V], label : String) -> Select[V] {
+  self.options.a11y_label = Some(label)
+  self
+}
+
+///|
 /// 没有行时显示的元素，代替默认的收件箱图标。
 pub fn[V] Select::empty(
   self : Select[V],
@@ -867,6 +943,7 @@ pub impl[V] @ui.RenderOnce for Select[V] with fn render(self, _window, app) {
     this.state.menu_max_h = options.menu_max_h.unwrap_or(rem(20.0))
     this.state.scroll_bounce = options.scroll_bounce
     this.state.disabled = disabled
+    this.a11y_label = options.a11y_label
     this.state.appearance = options.appearance
     this.focus_ring_enabled = options.focus_ring
     this.icon = options.icon

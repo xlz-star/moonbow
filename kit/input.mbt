@@ -4,7 +4,8 @@
 
 ///|
 /// 按当前主题生成 `TextInput` 的外观：输入框底色、`input` 色边框，获得焦点时
-/// 边框换成 `ring` 色。`size` 决定内边距。主题变了要重新生成并 `set_style`。
+/// 边框换成 `ring` 色。`size` 决定内边距。返回的是这一刻的颜色；要跟着主题变，把它放进
+/// 函数里传：`TextInput::new(cx, style_fn=() => @kit.input_style())`。
 pub fn input_style(size~ : Size = Medium) -> @ui.TextInputStyle {
   let theme = Theme::global()
   let c = theme.colors

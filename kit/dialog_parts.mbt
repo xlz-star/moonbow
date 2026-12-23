@@ -149,13 +149,16 @@ pub impl @ui.IntoElement for DialogTitle with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for DialogTitle with fn render(self, _window, _app) {
+pub impl @ui.RenderOnce for DialogTitle with fn render(self, window, _app) {
   let root = @ui.div()
     .id("dialog-title")
     .text_size(rem(1.0))
     .font_weight(600)
     .line_height(rem(1.25))
   apply_refine(root, self.refine)
+  if window.accessibility_recording() {
+    root.a11y_heading(2) |> ignore
+  }
   root.children(self.children).into_any()
 }
 
@@ -195,17 +198,17 @@ pub impl @ui.IntoElement for DialogDescription with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for DialogDescription with fn render(
-  self,
-  _window,
-  _app,
-) {
+pub impl @ui.RenderOnce for DialogDescription with fn render(self, window, _app) {
   let root = @ui.div()
     .id("dialog-description")
     .text_size(rem(0.875))
     .line_height(rem(1.25))
     .text_color(Theme::global().colors.muted_foreground)
   apply_refine(root, self.refine)
+  if window.accessibility_recording() {
+    // 要有自己的节点，对话框才能把它登记成说明（`described_by`）
+    root.a11y_role(Label) |> ignore
+  }
   root.children(self.children).into_any()
 }
 
@@ -379,16 +382,19 @@ pub impl @ui.RenderOnce for DialogClose with fn render(self, window, _app) {
   let anchor = DialogAnchor::new("\{self.id}-anchor", window)
   let root = @ui.div().id(self.id).child(anchor.element())
   if self.trigger is Some(build) {
-    root.child(
-      build(
-        Button::new("\{self.id}-button").on_click((window, _) => {
-          anchor.dispatch(cancel, window)
-        }),
-      ),
-    )
-    |> ignore
+    let button = Button::new("\{self.id}-button").on_click((window, _) => {
+      anchor.dispatch(cancel, window)
+    })
+    if window.accessibility_recording() {
+      // 只有图标的关闭按钮：读屏念“关闭”
+      button.fallback_label = Some(KitStrings::of(window).close)
+    }
+    root.child(build(button)) |> ignore
   } else {
     root.on_click((_, window, _) => anchor.dispatch(cancel, window)) |> ignore
+    if window.accessibility_recording() {
+      root.a11y_role(Button).a11y_merge_descendants() |> ignore
+    }
   }
   apply_refine(root, self.refine)
   root.children(self.children).into_any()
@@ -457,6 +463,9 @@ pub impl @ui.RenderOnce for DialogAction with fn render(self, window, _app) {
     |> ignore
   } else {
     root.on_click((_, window, _) => anchor.dispatch(confirm, window)) |> ignore
+    if window.accessibility_recording() {
+      root.a11y_role(Button).a11y_merge_descendants() |> ignore
+    }
   }
   apply_refine(root, self.refine)
   root.children(self.children).into_any()

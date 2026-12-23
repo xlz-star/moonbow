@@ -18,6 +18,8 @@ pub struct Radio {
   priv mut tooltip_show_delay : Double?
   priv mut refine : ((@ui.Div) -> @ui.Div)?
   priv mut on_click : ((Bool, @ui.Window, @ui.App) -> Unit)?
+  /// 在单选组里的位置（从 1 数起）和总数，由组填写，读屏报“第几项，共几项”
+  priv mut position : (Int32, Int32)?
 }
 
 ///|
@@ -37,6 +39,7 @@ pub fn Radio::new(id : String) -> Radio {
     tooltip_show_delay: None,
     refine: None,
     on_click: None,
+    position: None,
   }
 }
 
@@ -244,6 +247,16 @@ pub impl @ui.RenderOnce for Radio with fn render(self, window, app) {
   }
   // 鼠标按下不移焦点（参考实现保持的旧行为），禁用时也一样：不让外层可聚焦元素抢走
   root.on_mouse_down(Left, (_, window, _) => window.prevent_default()) |> ignore
+  if window.accessibility_recording() {
+    root.a11y_role(RadioButton).a11y_toggled(if checked { True } else { False })
+    |> ignore
+    if disabled {
+      root.a11y_disabled() |> ignore
+    }
+    if self.position is Some((index, count)) {
+      root.a11y_position(index, count) |> ignore
+    }
+  }
   if self.refine is Some(f) {
     f(root) |> ignore
   }
@@ -395,6 +408,21 @@ pub impl @ui.RenderOnce for RadioGroup with fn render(self, window, app) {
     .flex_1()
     .key_context("KitRadioGroup")
     .gap(rem(0.75))
+  if window.accessibility_recording() {
+    root
+    .a11y_role(RadioGroup)
+    .a11y_orientation(
+      if self.layout is Horizontal {
+        Horizontal
+      } else {
+        Vertical
+      },
+    )
+    |> ignore
+    if self.disabled {
+      root.a11y_disabled() |> ignore
+    }
+  }
   if self.layout is Horizontal {
     // 横排时第一项在起点边，换行也从起点边开始
     root.flex_row_dir(app).w_full().flex_wrap() |> ignore
@@ -418,6 +446,7 @@ pub impl @ui.RenderOnce for RadioGroup with fn render(self, window, app) {
     radio.tab_stop = i == tab_index
     // 整组只有一个停靠点，位置由组定
     radio.tab_index = 0
+    radio.position = Some((i + 1, self.radios.length()))
     if self.disabled {
       radio.disabled = true
     }

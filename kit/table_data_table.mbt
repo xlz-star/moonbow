@@ -253,6 +253,23 @@ pub impl[D : TableDelegate] @ui.RenderOnce for DataTable[D] with fn render(
     )
     |> ignore
   }
+  if window.accessibility_recording() {
+    // 单元格能选中时是可交互的网格，否则是只读的表格。行数含表头行，和 ARIA 的
+    // `aria-rowcount` 一致；虚拟化时没画出来的行也算在内
+    outer
+    .a11y_role(if table.cell_selectable { Grid } else { Table })
+    .a11y_table_size(
+      table.header_layout.length() + table.delegate.rows_count(app),
+      table.col_groups.length(),
+    )
+    |> ignore
+    if self.accessibility_label is Some(label) {
+      outer.a11y_label(label) |> ignore
+    }
+    if table.delegate.loading(app) {
+      outer.a11y_busy() |> ignore
+    }
+  }
   outer.into_any()
 }
 

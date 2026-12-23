@@ -117,6 +117,14 @@ pub fn blend(below : @scene.Rgba, above : @scene.Rgba) -> @scene.Rgba {
 }
 
 ///|
+/// 用强调色、次要色写小字时的颜色：朝前景色混一点，让默认浅色、深色主题下对页面底色、
+/// 弱化底色的对比度都不低于 4.5（原色在默认浅色主题里只有 3.8、4.35）。只给文字用，
+/// 图标、边框、按钮仍用主题原色。
+fn text_tint(color : @scene.Rgba) -> @scene.Rgba {
+  mix_oklab(color, Theme::global().colors.foreground, 0.85)
+}
+
+///|
 /// 在 Oklab 空间里按预乘不透明度混合，`factor` 是 `color` 的份额（与 CSS 的
 /// `color-mix(in oklab, ...)` 相同）。
 pub fn mix_oklab(

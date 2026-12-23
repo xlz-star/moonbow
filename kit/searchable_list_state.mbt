@@ -166,6 +166,8 @@ pub fn[V, P] SearchableListState::new(
   let list = cx.new_entity(list_cx => {
     let state = ListState::new(adapter, window, list_cx)
     state.set_reset_on_cancel(false)
+    // 弹出的选项列表：读屏里是列表框和选项
+    state.listbox = true
     state
   })
   let selection : Array[(IndexPath, SearchableItem[V])] = []

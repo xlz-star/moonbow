@@ -101,6 +101,21 @@ fn Editor::normalize_scroll(self : Editor, p : Page) -> Unit {
 }
 
 ///|
+/// 内容移动 `(dx, dy)`，返回画面有没有动。到头了不必重画，触屏的惯性也据此停下。
+fn Editor::scroll_by(self : Editor, dx : Float, dy : Float) -> Bool {
+  guard self.page is Some(p) else { return false }
+  let (first, inset, x) = (self.first, self.inset, self.scroll_x)
+  self.reveal = false
+  self.scroll_x = (x - dx).clamp(min=0, max=self.max_scroll_x)
+  self.inset -= dy
+  self.normalize_scroll(p)
+  // 到底时按行高重新算出的位置有舍入误差
+  self.first != first ||
+  (self.inset - inset).abs() > 0.01 ||
+  (self.scroll_x - x).abs() > 0.01
+}
+
+///|
 fn Editor::scroll(self : Editor, p : Page) -> Unit {
   let bounds = p.bounds
   let height = p.style.line_height
@@ -138,11 +153,12 @@ fn Editor::scroll(self : Editor, p : Page) -> Unit {
     top += p.height(line)
     line += 1
   }
-  self.scroll_x = if p.width is Some(_) {
+  self.max_scroll_x = if p.width is Some(_) {
     0
   } else {
-    self.scroll_x.clamp(min=0, max=(widest + 3 - bounds.width).max(0))
+    (widest + 3 - bounds.width).max(0)
   }
+  self.scroll_x = self.scroll_x.clamp(min=0, max=self.max_scroll_x)
 }
 
 ///|

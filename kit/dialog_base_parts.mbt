@@ -339,11 +339,14 @@ pub impl @ui.IntoElement for AlertDialogClose with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for AlertDialogClose with fn render(self, _w, _a) {
+pub impl @ui.RenderOnce for AlertDialogClose with fn render(self, window, _a) {
   let root = @ui.div()
     .id("alert-dialog-close")
     .on_click((_, window, _) => window.dispatch_action(cancel) |> ignore)
   apply_refine(root, self.refine)
+  if window.accessibility_recording() {
+    root.a11y_role(Button).a11y_merge_descendants() |> ignore
+  }
   root.children(self.children).into_any()
 }
 
@@ -383,11 +386,14 @@ pub impl @ui.IntoElement for AlertDialogCancel with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for AlertDialogCancel with fn render(self, _w, _a) {
+pub impl @ui.RenderOnce for AlertDialogCancel with fn render(self, window, _a) {
   let root = @ui.div()
     .id("alert-dialog-cancel")
     .on_click((_, window, _) => window.dispatch_action(cancel) |> ignore)
   apply_refine(root, self.refine)
+  if window.accessibility_recording() {
+    root.a11y_role(Button).a11y_merge_descendants() |> ignore
+  }
   root.children(self.children).into_any()
 }
 
@@ -427,11 +433,14 @@ pub impl @ui.IntoElement for AlertDialogAction with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for AlertDialogAction with fn render(self, _w, _a) {
+pub impl @ui.RenderOnce for AlertDialogAction with fn render(self, window, _a) {
   let root = @ui.div()
     .id("alert-dialog-action")
     .on_click((_, window, _) => window.dispatch_action(confirm) |> ignore)
   apply_refine(root, self.refine)
+  if window.accessibility_recording() {
+    root.a11y_role(Button).a11y_merge_descendants() |> ignore
+  }
   root.children(self.children).into_any()
 }
 
@@ -443,7 +452,9 @@ pub struct BaseAlertDialog {
 
 ///|
 pub fn BaseAlertDialog::new(app : @ui.App) -> BaseAlertDialog {
-  { inner: BaseDialog::new(app).close_on_backdrop_press(false), }
+  let inner = BaseDialog::new(app).close_on_backdrop_press(false)
+  inner.alert = true
+  { inner, }
 }
 
 ///|

@@ -1,10 +1,10 @@
 // 快捷键提示，移植自 gpui-kit 的 `kbd.rs`（Apache-2.0）：按平台的写法显示一个
-// 按键组合（macOS 是 ⌃⌥⇧⌘ 加符号，其它平台是 `Ctrl+Alt+Shift+Win+A`），可以按动作
+// 按键组合（macOS、iOS 是 ⌃⌥⇧⌘ 加符号，其它平台是 `Ctrl+Alt+Shift+Super+A`），可以按动作
 // 查出当前绑定的按键来显示。默认跟随系统，可用 `Kbd::set_default_platform` 覆盖。
 
 ///|
-/// 快捷键按哪个平台的写法显示。Windows 和 Linux 的写法相同（和 gpui-kit 的
-/// 非 macOS 写法一样，平台键叫 `Win`）。
+/// 快捷键按哪个平台的写法显示。iOS 用 `MacOS` 的写法；Windows 和 Linux 只有平台键的叫法
+/// 不同：`Win` 和 `Super`（和原生菜单里的一致；gpui-kit 都叫 `Win`）。
 #derive(Eq, Debug)
 pub(all) enum KbdPlatform {
   MacOS
@@ -14,7 +14,7 @@ pub(all) enum KbdPlatform {
 
 ///|
 let default_kbd_platform : Ref[KbdPlatform] = Ref(
-  if @host.MACOS {
+  if @host.command_is_platform() {
     MacOS
   } else if @host.WINDOWS {
     Windows
@@ -189,11 +189,18 @@ fn capitalize(text : String) -> String {
 ///
 /// macOS（<https://support.apple.com/en-us/HT201236>）：修饰键按 ⌃⌥⇧⌘ 的顺序
 /// 用符号，紧挨着按键，`cmd-shift-p` 是 `⇧⌘P`。Windows、Linux：
-/// `Ctrl+Alt+Shift+Win` 的顺序，用 `+` 连接，`ctrl-shift-p` 是 `Ctrl+Shift+P`。
+/// `Ctrl+Alt+Shift+Win` 的顺序（Linux 上 `Win` 写成 `Super`），用 `+` 连接，
+/// `ctrl-shift-p` 是 `Ctrl+Shift+P`。
 /// 字母大写，其它按键首字母大写（`f12` 是 `F12`），特殊键 macOS 用符号。
 /// 不给 `platform` 时用 `Kbd::default_platform`。
 pub fn Kbd::format(key : @ui.Keystroke, platform? : KbdPlatform) -> String {
-  let mac = platform.unwrap_or(default_kbd_platform.val) is MacOS
+  let platform = platform.unwrap_or(default_kbd_platform.val)
+  let mac = platform is MacOS
+  let platform_key = match platform {
+    MacOS => "⌘"
+    Windows => "Win"
+    Linux => "Super"
+  }
   let parts : Array[String] = []
   if key.modifiers.control {
     parts.push(if mac { "⌃" } else { "Ctrl" })
@@ -205,13 +212,13 @@ pub fn Kbd::format(key : @ui.Keystroke, platform? : KbdPlatform) -> String {
     parts.push(if mac { "⇧" } else { "Shift" })
   }
   if key.modifiers.platform {
-    parts.push(if mac { "⌘" } else { "Win" })
+    parts.push(platform_key)
   }
   let name = match key.key {
     "ctrl" => if mac { "⌃" } else { "Ctrl" }
     "alt" => if mac { "⌥" } else { "Alt" }
     "shift" => if mac { "⇧" } else { "Shift" }
-    "cmd" => if mac { "⌘" } else { "Win" }
+    "cmd" => platform_key
     "space" => "Space"
     "backspace" => if mac { "⌫" } else { "Backspace" }
     "delete" => if mac { "⌫" } else { "Delete" }
@@ -246,7 +253,7 @@ pub impl @ui.RenderOnce for Kbd with fn render(self, _window, _app) {
   let kbd = h_flex()
     .flex_none()
     .justify_center()
-    .text_color(c.muted_foreground)
+    .text_color(text_tint(c.muted_foreground))
     .bg(if self.outline { theme.tokens.background } else { theme.tokens.muted })
     .py(rem(0.125))
     .px(rem(0.25))

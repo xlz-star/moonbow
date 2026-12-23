@@ -15,7 +15,7 @@ pub fn select_bindings() -> Array[@ui.KeyBinding] {
     @ui.KeyBinding::new("up", select_up, context="Select"),
     @ui.KeyBinding::new("down", select_down, context="Select"),
     @ui.KeyBinding::new("enter", confirm, context="Select"),
-    @ui.KeyBinding::new(secondary_key, confirm_secondary, context="Select"),
+    @ui.KeyBinding::new(secondary_key(), confirm_secondary, context="Select"),
     @ui.KeyBinding::new("escape", cancel, context="Select"),
   ]
 }

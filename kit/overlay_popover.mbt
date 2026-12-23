@@ -352,6 +352,22 @@ pub impl @ui.RenderOnce for Popover with fn render(self, window, app) {
         }
       })
       |> ignore
+      if window.accessibility_recording() {
+        // 触发元素合成一个“会弹出对话框的按钮”：点击、展开、收起都切换弹出框
+        root
+        .a11y_role(Button)
+        .a11y_merge_descendants()
+        .a11y_has_popup(Dialog)
+        .a11y_expanded(open)
+        .a11y_on_action(Click, (_, window, _) => {
+          if state.is_open() == open {
+            state.toggle(window)
+          }
+        })
+        .a11y_on_expand((window, _) => state.show(window))
+        .a11y_on_collapse((window, _) => state.dismiss(window))
+        |> ignore
+      }
       match trigger_style {
         Some(f) => f(root)
         None => root
@@ -389,6 +405,15 @@ pub impl @ui.RenderOnce for Popover with fn render(self, window, app) {
   let surface = match self.refine {
     Some(f) => f(surface)
     None => surface
+  }
+  if window.accessibility_recording() {
+    // 弹出框的内容：非模态的对话框，读屏的关闭手势和 Esc 一样关闭它；退场中的不再够得着
+    surface.a11y_role(Dialog) |> ignore
+    if open {
+      surface.a11y_on_dismiss((window, _) => state.dismiss(window)) |> ignore
+    } else {
+      surface.a11y_hidden() |> ignore
+    }
   }
   if self.arrow {
     let background = match surface.style().background {
@@ -428,6 +453,7 @@ pub impl @ui.RenderOnce for Popover with fn render(self, window, app) {
       surface.on_mouse_down_out((_, window, app) => {
         if !state.has_nested_popup() {
           state.dismiss(window)
+          consume_touch_dismiss(window)
         } else {
           // 里面再打开的弹层画在这个范围之外：按在它上面不是点外面，按在
           // 两者之外时它自己也会在这次按下里关掉。等这次按下处理完再看

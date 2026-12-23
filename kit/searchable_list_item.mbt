@@ -402,7 +402,12 @@ pub impl @ui.RenderOnce for SearchableListItemElement with fn render(
       @ui.div()
       .flex_none()
       .opacity(if self.checked { 1.0 } else { 0.0 })
-      .child(@icons.icon(icon).size(Size::XSmall.icon_size()).flex_none()),
+      .child(
+        @icons.icon(icon)
+        .size(Size::XSmall.icon_size())
+        .flex_none()
+        .decorative(),
+      ),
     )
     |> ignore
   }

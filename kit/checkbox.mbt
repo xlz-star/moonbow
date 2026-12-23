@@ -232,7 +232,7 @@ fn check_mark(
   if opacity > 0.0 {
     holder
     .opacity(opacity)
-    .child(@icons.icon(shown).size(mark_size).text_color(color))
+    .child(@icons.icon(shown).size(mark_size).decorative().text_color(color))
     |> ignore
   }
   holder
@@ -330,6 +330,26 @@ pub impl @ui.RenderOnce for Checkbox with fn render(self, window, app) {
   }
   // 鼠标按下不移焦点（参考实现保持的旧行为），禁用时也一样：不让外层可聚焦元素抢走
   root.on_mouse_down(Left, (_, window, _) => window.prevent_default()) |> ignore
+  if window.accessibility_recording() {
+    root
+    .a11y_role(CheckBox)
+    .a11y_toggled(
+      if self.indeterminate {
+        Mixed
+      } else if self.checked {
+        True
+      } else {
+        False
+      },
+    )
+    |> ignore
+    if self.disabled {
+      root.a11y_disabled() |> ignore
+    }
+    if self.tooltip is Some(tip) {
+      root.a11y_hint(tip) |> ignore
+    }
+  }
   if self.refine is Some(f) {
     f(root) |> ignore
   }

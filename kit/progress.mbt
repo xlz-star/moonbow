@@ -11,6 +11,8 @@ pub struct Progress {
   priv mut color : @scene.Rgba?
   priv mut rounded : Float?
   priv mut refine : ((@ui.Div) -> @ui.Div)?
+  /// 读屏读出的名字（“上传进度”）
+  priv mut a11y_label : String?
 }
 
 ///|
@@ -24,6 +26,7 @@ pub fn Progress::new(id : String) -> Progress {
     color: None,
     rounded: None,
     refine: None,
+    a11y_label: None,
   }
 }
 
@@ -31,6 +34,13 @@ pub fn Progress::new(id : String) -> Progress {
 /// 进度，0 到 100。
 pub fn Progress::value(self : Progress, value : Float) -> Progress {
   self.value = value.clamp(min=0.0, max=100.0)
+  self
+}
+
+///|
+/// 读屏读出的名字（“上传进度”）；不设时念“进度”。
+pub fn Progress::a11y_label(self : Progress, label : String) -> Progress {
+  self.a11y_label = Some(label)
   self
 }
 
@@ -150,6 +160,21 @@ pub impl @ui.RenderOnce for Progress with fn render(self, window, app) {
   let root = @ui.div().id(self.id).w_full().h(height).rounded(radius)
   if self.refine is Some(f) {
     f(root) |> ignore
+  }
+  if window.accessibility_recording() {
+    root
+    .a11y_role(ProgressIndicator)
+    .a11y_label(self.a11y_label.unwrap_or(KitStrings::of(window).progress))
+    |> ignore
+    if self.loading {
+      // 不确定进度：没有数值，只告诉读屏“正在进行”
+      root.a11y_busy() |> ignore
+    } else {
+      root
+      .a11y_range(self.value.to_double(), min=0.0, max=100.0)
+      .a11y_value("\{a11y_number(self.value.to_double())}%")
+      |> ignore
+    }
   }
   root
   .child(

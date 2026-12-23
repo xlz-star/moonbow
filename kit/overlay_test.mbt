@@ -1678,8 +1678,9 @@ test "快捷键提示：macOS 的写法，修饰键按 ⌃⌥⇧⌘ 的顺序紧
 }
 
 ///|
-test "快捷键提示：Windows、Linux 的写法，Ctrl+Alt+Shift+Win 的顺序用加号连接，特殊键写全名" {
-  for platform in [@kit.KbdPlatform::Windows, Linux] {
+test "快捷键提示：Windows、Linux 的写法，平台键叫 Win、Super，排在 Shift 后面，用加号连接，特殊键写全名" {
+  for case in [(@kit.KbdPlatform::Windows, "Win"), (Linux, "Super")] {
+    let (platform, platform_key) = case
     let format = (source : String) => {
       @kit.Kbd::format(@ui.Keystroke::parse(source), platform~)
     }
@@ -1698,13 +1699,15 @@ test "快捷键提示：Windows、Linux 的写法，Ctrl+Alt+Shift+Win 的顺序
     assert_eq(format("left"), "Left")
     assert_eq(format("down"), "Down")
     assert_eq(format("f12"), "F12")
-    // 平台键叫 Win，排在 Shift 后面
     let all : @ui.Keystroke = {
       modifiers: { control: true, alt: true, shift: true, platform: true, },
       key: "a",
       key_char: None,
     }
-    assert_eq(@kit.Kbd::format(all, platform~), "Ctrl+Alt+Shift+Win+A")
+    assert_eq(
+      @kit.Kbd::format(all, platform~),
+      "Ctrl+Alt+Shift+\{platform_key}+A",
+    )
     // 按键本身是修饰键
     let key_named = (name : String) => {
       @kit.Kbd::format(
@@ -1715,7 +1718,7 @@ test "快捷键提示：Windows、Linux 的写法，Ctrl+Alt+Shift+Win 的顺序
     assert_eq(key_named("ctrl"), "Ctrl")
     assert_eq(key_named("alt"), "Alt")
     assert_eq(key_named("shift"), "Shift")
-    assert_eq(key_named("cmd"), "Win")
+    assert_eq(key_named("cmd"), platform_key)
   }
   let key_named = (name : String) => {
     @kit.Kbd::format(

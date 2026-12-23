@@ -250,6 +250,16 @@ pub impl @ui.RenderOnce for Switch with fn render(self, window, app) {
       root.flex_row_reverse() |> ignore
     }
   }
+  if window.accessibility_recording() {
+    root.a11y_role(Switch).a11y_toggled(if checked { True } else { False })
+    |> ignore
+    if self.disabled {
+      root.a11y_disabled() |> ignore
+    }
+    if self.tooltip is Some(tip) {
+      root.a11y_hint(tip) |> ignore
+    }
+  }
   if self.disabled {
     // 禁用的开关不显示手形光标，也挡住点击，不让它落到后面的元素上
     root.cursor(Arrow).on_click((_, window, _) => window.stop_propagation())
@@ -259,7 +269,7 @@ pub impl @ui.RenderOnce for Switch with fn render(self, window, app) {
       .use_focus_handle(self.id)
       .tab_stop(self.tab_stop)
       .tab_index(self.tab_index)
-    root.track_focus(focus).key_context("KitToggle") |> ignore
+    keep_typing(root).track_focus(focus).key_context("KitToggle") |> ignore
     if self.on_click is Some(handler) {
       root
       .on_click((_, window, app) => handler(!checked, window, app))

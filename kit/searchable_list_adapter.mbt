@@ -244,3 +244,21 @@ pub impl[V] ListDelegate for SearchableListAdapter[V] with fn render_empty(
 ) {
   (self.on_render_empty)(window, cx.app())
 }
+
+///|
+/// 读屏：对勾那一项是“已选中的值”，不可用的项禁用。
+pub impl[V] ListDelegate for SearchableListAdapter[V] with fn row_semantics(
+  self,
+  ix,
+  app,
+) {
+  guard (self.delegate.item)(ix) is Some(item) else {
+    return { checked: None, disabled: false, }
+  }
+  {
+    checked: Some(
+      (self.delegate.is_item_checked)(ix, item, self.selection_snapshot, app),
+    ),
+    disabled: !(self.delegate.is_item_enabled)(ix, item, app),
+  }
+}

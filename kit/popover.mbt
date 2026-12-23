@@ -158,6 +158,15 @@ fn PopoverState::has_nested_popup(self : PopoverState) -> Bool {
 }
 
 ///|
+/// 点弹层外面把它关掉时调用：触屏上这次轻点只关闭弹层，不触发下面的元素，和系统
+/// 菜单一样；鼠标点击照常传下去（gpui-kit 的行为）。
+fn consume_touch_dismiss(window : @ui.Window) -> Unit {
+  if window.touch_input() {
+    window.consume_press()
+  }
+}
+
+///|
 /// 打开时把焦点移进内容；关闭时按 `restore` 还焦点。
 fn PopoverState::move_focus(
   self : PopoverState,

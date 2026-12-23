@@ -145,6 +145,7 @@ test "标签菜单的项：完整的文字、没有文字的标签用图标、�
     let handler : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit = (_, _, _) => {
       ()
     }
+    app.set_locale(@i18n.Locale::of("zh"))
     let long = "一个特别特别特别长的标签的完整文字，不能被截断"
     let metas : Array[TabMenuMeta] = [
       (Some(long), None, false, Some(handler)),

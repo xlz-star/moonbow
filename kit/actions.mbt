@@ -11,15 +11,17 @@ pub let confirm : @ui.Action = @ui.action("ui::Confirm")
 pub let confirm_secondary : @ui.Action = @ui.action("ui::ConfirmSecondary")
 
 ///|
-let secondary_key : String = if @host.MACOS {
-  "cmd-enter"
-} else {
-  "ctrl-enter"
+fn secondary_key() -> String {
+  if @host.command_is_platform() {
+    "cmd-enter"
+  } else {
+    "ctrl-enter"
+  }
 }
 
 ///|
 fn command_pressed(modifiers : @ui.Modifiers) -> Bool {
-  if @host.MACOS {
+  if @host.command_is_platform() {
     modifiers.platform
   } else {
     modifiers.control

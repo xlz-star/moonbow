@@ -337,6 +337,8 @@ fn Editor::paint_code(
 }
 
 ///|
+/// 代码视图。读屏订阅时它是多行文本框（值、选区、设值和改选区的动作，见
+/// `Editor::element`），`a11y_label` 是读屏读出的名字。
 pub fn Editor::view(
   self : Editor,
   w : @ui.Window,
@@ -344,6 +346,7 @@ pub fn Editor::view(
   height : Float,
   style : CodeStyle,
   placeholder? : String,
+  a11y_label? : String,
 ) -> @ui.Div {
   if self.index_revision != self.doc.revision() {
     self.index_hits()
@@ -433,6 +436,9 @@ pub fn Editor::view(
     pane.overflow_y_scroll(self.scroll)
   } else {
     pane.overflow_scroll(self.scroll)
+  }
+  if w.accessibility_recording() {
+    self.describe(pane, a11y_label, placeholder, true, () => ())
   }
   pane.child(
     @ui.div()

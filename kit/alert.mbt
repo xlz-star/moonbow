@@ -231,7 +231,7 @@ pub impl @ui.RenderOnce for Alert with fn render(self, window, app) {
   if !self.banner {
     root.rounded(radius).items_start() |> ignore
   }
-  let icon = @ui.div().flex_none().child(@icons.icon(self.icon))
+  let icon = @ui.div().flex_none().child(@icons.icon(self.icon).decorative())
   if !self.banner {
     // 图标和第一行文字对齐
     icon.mt((line_height - 16.0) / 2.0) |> ignore
@@ -259,13 +259,21 @@ pub impl @ui.RenderOnce for Alert with fn render(self, window, app) {
     content.items_start() |> ignore
   }
   root.child(content) |> ignore
+  if window.accessibility_recording() {
+    // 错误、警告是要立刻让人知道的警告（`Alert`，打断式播报）；其余是状态（`Status`，
+    // 等读完当前这句再播报）。名字取里面的标题和正文
+    let urgent = self.variant is (Error | Warning)
+    root
+    .a11y_role(if urgent { Alert } else { Status })
+    .a11y_live(if urgent { Assertive } else { Polite })
+    |> ignore
+  }
   if self.on_close is Some(handler) {
     let close_size = match self.size {
       Large => Size::Large
       _ => Size::Medium
     }
-    root.child(
-      @ui.div()
+    let close_button = @ui.div()
       .id("close")
       .flex_none()
       .p(rem(0.125))
@@ -274,9 +282,12 @@ pub impl @ui.RenderOnce for Alert with fn render(self, window, app) {
       .hover(s => s.bg(bg.opacity(0.8)))
       .active(s => s.bg(bg.opacity(0.9)))
       .on_click((event, window, app) => handler(event, window, app))
-      .child(@icons.icon(X).size(close_size.icon_size())),
-    )
-    |> ignore
+      .child(@icons.icon(X).size(close_size.icon_size()).decorative())
+    if window.accessibility_recording() {
+      close_button.a11y_role(Button).a11y_label(KitStrings::of(window).close)
+      |> ignore
+    }
+    root.child(close_button) |> ignore
   }
   match self.refine {
     Some(f) => f(root).into_any()

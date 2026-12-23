@@ -3,22 +3,65 @@ package "xlz-star/moonbow/kit"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/x/time",
+  "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/icons",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/text",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/vector",
 }
 
 // Values
+pub fn avatar_initials(String) -> String
+
 pub fn blend(@scene.Rgba, @scene.Rgba) -> @scene.Rgba
 
 pub let cancel : @ui.Action
+
+pub fn carousel_slot(Int32, Float, Int32) -> Float
+
+pub fn carousel_swipe_step(Float, Float, Float) -> Int32
+
+pub fn carousel_wrap(Int32, Int32) -> Int32
+
+pub fn chart_arc_centroid(ChartArc, Double, Double) -> (Double, Double)
+
+pub fn chart_arc_contains(ChartArc, Double, Double, Double, Double, Double, Double) -> Bool
+
+pub fn chart_arc_path(ChartArc, Float, Float, Float, Float) -> @vector.Path
+
+pub fn chart_decimals(Double) -> Int32
+
+pub fn chart_format_number(Double, Int32) -> String
+
+pub fn chart_format_value(Double) -> String
+
+pub fn chart_monotone_slopes(Array[Double], Array[Double]) -> Array[Double]
+
+pub fn chart_nice_extent(Double, Double, Int32) -> (Double, Double)
+
+pub fn chart_nice_ticks(Double, Double, Int32) -> ChartTicks
+
+pub fn chart_pie_arcs(Array[Double], start_angle? : Double, end_angle? : Double, pad_angle? : Double) -> Array[ChartArc]
+
+pub fn chart_positions(Double, Double, Int32) -> Array[Double]
+
+pub fn chart_stack(Array[Array[Double]]) -> Array[Array[ChartStackPoint]]
+
+pub let chart_tau : Double
+
+pub fn chart_y_extent(Array[Array[Double]], Bool, y_min? : Double?, y_max? : Double?) -> (Double, Double)
 
 pub fn close_all_dialogs(@ui.Window) -> Unit
 
 pub fn close_dialog(@ui.Window) -> Unit
 
 pub fn close_dialog_by_id(@ui.Window, DialogId) -> Unit
+
+pub fn color_from_hex(String) -> @scene.Rgba?
+
+pub fn color_to_hex(@scene.Rgba, alpha? : Bool) -> String
 
 pub fn combobox_bindings() -> Array[@ui.KeyBinding]
 
@@ -32,9 +75,17 @@ pub fn darken(@scene.Rgba, Float) -> @scene.Rgba
 
 pub let dialog_animation_duration : Double
 
+pub fn dock_drop_zone(@scene.Bounds, Float, Array[@scene.Bounds], Float, Float, rtl? : Bool) -> DockZone
+
+pub fn dock_split(DockAxis, Array[DockSpec], sizes? : Array[Double]) -> DockSpec
+
+pub fn dock_tabs(Array[String], active? : Int32) -> DockSpec
+
 pub fn dropdown_popup(String, @ui.Div, match_width? : Bool) -> @ui.Positioner
 
 pub fn focus_ring(@ui.Div, radius~ : Float, corners? : @scene.Corners, border? : Float, line? : FocusLine) -> @ui.Div
+
+pub fn form_bindings() -> Array[@ui.KeyBinding]
 
 pub fn h_flex() -> @ui.Div
 
@@ -65,6 +116,8 @@ pub fn mix_oklab(@scene.Rgba, @scene.Rgba, Float) -> @scene.Rgba
 pub fn open_alert_dialog(@ui.Window, (AlertDialog, @ui.Window, @ui.App) -> AlertDialog) -> DialogId
 
 pub fn open_dialog(@ui.Window, (Dialog, @ui.Window, @ui.App) -> Dialog) -> DialogId
+
+pub fn pagination_items(Int32, Int32, Int32) -> Array[PaginationItem]
 
 pub fn parse_background(String) -> @scene.Background?
 
@@ -108,17 +161,33 @@ pub let select_right : @ui.Action
 
 pub let select_up : @ui.Action
 
+pub fn setting_matches(String, Array[String]) -> Bool
+
+pub fn setting_step_value(Double, Double, Double, Double) -> Double
+
 pub fn setup(@ui.App) -> Unit
 
 pub let show_context_menu : @ui.Action
 
+pub fn sidebar_bindings() -> Array[@ui.KeyBinding]
+
+pub let sidebar_collapsed_width : Float
+
 pub fn table_bindings() -> Array[@ui.KeyBinding]
+
+pub fn time_two_digits(Int32) -> String
+
+pub let title_bar_height : Float
 
 pub fn to_hsl(@scene.Rgba) -> (Float, Float, Float)
 
 pub fn toast_shadow(@ui.Div, strength? : Float) -> @ui.Div
 
+pub fn toolbar_bindings() -> Array[@ui.KeyBinding]
+
 pub let tooltip_priority : Int32
+
+pub fn tree_bindings() -> Array[@ui.KeyBinding]
 
 pub fn v_flex() -> @ui.Div
 
@@ -131,6 +200,9 @@ pub fn with_tooltip(@ui.Div, String, String, @ui.Window) -> @ui.Div
 pub fn with_tooltip_content(@ui.Div, String, Tooltip, @ui.Window, placement? : @ui.Placement, show_delay? : Double) -> @ui.Div
 
 // Errors
+pub suberror DockLayoutError {
+  Invalid(String)
+}
 
 // Types and methods
 pub struct Accordion {
@@ -313,6 +385,38 @@ pub fn AppMenuBar::reload(Self, Array[OwnedMenu], @ui.Context[Self]) -> Unit
 pub fn AppMenuBar::selected_index(Self) -> Int32?
 pub impl @ui.Render for AppMenuBar
 
+pub struct Avatar {
+  // private fields
+}
+pub fn Avatar::initials(Self) -> String
+pub fn Avatar::large(Self) -> Self
+pub fn Avatar::name(Self, String) -> Self
+pub fn Avatar::new() -> Self
+pub fn Avatar::placeholder(Self, @icons.IconName) -> Self
+pub fn Avatar::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Avatar::small(Self) -> Self
+pub fn Avatar::src(Self, @ui.ImageSource) -> Self
+pub fn Avatar::with_size(Self, Size) -> Self
+pub fn Avatar::xsmall(Self) -> Self
+pub impl @ui.IntoElement for Avatar
+pub impl @ui.RenderOnce for Avatar
+
+pub struct AvatarGroup {
+  // private fields
+}
+pub fn AvatarGroup::child(Self, Avatar) -> Self
+pub fn AvatarGroup::children(Self, Array[Avatar]) -> Self
+pub fn AvatarGroup::ellipsis(Self) -> Self
+pub fn AvatarGroup::large(Self) -> Self
+pub fn AvatarGroup::limit(Self, Int32) -> Self
+pub fn AvatarGroup::new() -> Self
+pub fn AvatarGroup::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn AvatarGroup::small(Self) -> Self
+pub fn AvatarGroup::with_size(Self, Size) -> Self
+pub fn AvatarGroup::xsmall(Self) -> Self
+pub impl @ui.IntoElement for AvatarGroup
+pub impl @ui.RenderOnce for AvatarGroup
+
 pub struct Badge {
   // private fields
 }
@@ -451,9 +555,29 @@ pub fn BaseTableRow::row_index(Self) -> Int32
 pub impl @ui.IntoElement for BaseTableRow
 pub impl @ui.RenderOnce for BaseTableRow
 
+pub struct Breadcrumb {
+  // private fields
+}
+pub fn Breadcrumb::child(Self, BreadcrumbItem) -> Self
+pub fn Breadcrumb::children(Self, Array[BreadcrumbItem]) -> Self
+pub fn Breadcrumb::new(String) -> Self
+pub fn Breadcrumb::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub impl @ui.IntoElement for Breadcrumb
+pub impl @ui.RenderOnce for Breadcrumb
+
+pub struct BreadcrumbItem {
+  // private fields
+}
+pub fn BreadcrumbItem::disabled(Self, Bool) -> Self
+pub fn BreadcrumbItem::icon(Self, @icons.IconName) -> Self
+pub fn BreadcrumbItem::new(String) -> Self
+pub fn BreadcrumbItem::on_click(Self, (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn BreadcrumbItem::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+
 pub struct Button {
   // private fields
 }
+pub fn Button::a11y_label(Self, String) -> Self
 pub fn[E : @ui.IntoElement] Button::child(Self, E) -> Self
 pub fn Button::compact(Self) -> Self
 pub fn Button::custom(Self, ButtonCustomVariant) -> Self
@@ -499,6 +623,7 @@ pub fn Button::with_size(Self, Size) -> Self
 pub fn Button::with_variant(Self, ButtonVariant) -> Self
 pub fn Button::xsmall(Self) -> Self
 pub impl Selectable for Button
+pub impl ToolbarControl for Button
 pub impl @ui.IntoElement for Button
 pub impl @ui.RenderOnce for Button
 
@@ -576,6 +701,155 @@ pub fn Caret::text_color(Self, @scene.Rgba) -> Self
 pub impl @ui.IntoElement for Caret
 pub impl @ui.RenderOnce for Caret
 
+pub struct Carousel {
+  // private fields
+}
+pub fn Carousel::a11y_label(Self, String) -> Self
+pub fn Carousel::arrows(Self, Bool) -> Self
+pub fn Carousel::autoplay(Self, Double) -> Self
+pub fn Carousel::axis(Self, @ui.Axis) -> Self
+pub fn Carousel::dots(Self, Bool) -> Self
+pub fn Carousel::h(Self, Float) -> Self
+pub fn Carousel::into_any(Self) -> @ui.AnyElement
+pub fn[E : @ui.IntoElement] Carousel::item(Self, E) -> Self
+pub fn Carousel::items(Self, Array[@ui.AnyElement]) -> Self
+pub fn Carousel::looping(Self, Bool) -> Self
+pub fn Carousel::new(String) -> Self
+pub fn Carousel::on_change(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn Carousel::pause_on_hover(Self, Bool) -> Self
+pub fn Carousel::selected_index(Self, Int32) -> Self
+pub fn Carousel::vertical(Self) -> Self
+pub fn Carousel::w(Self, Float) -> Self
+pub impl @ui.IntoElement for Carousel
+pub impl @ui.RenderOnce for Carousel
+
+pub struct Chart {
+  // private fields
+}
+pub fn Chart::animate(Self, Bool) -> Self
+pub fn Chart::area(String) -> Self
+pub fn Chart::bar(String) -> Self
+pub fn Chart::categories(Self, Array[String]) -> Self
+pub fn Chart::curve(Self, ChartCurve) -> Self
+pub fn Chart::dots(Self, Bool) -> Self
+pub fn Chart::grid(Self, Bool) -> Self
+pub fn Chart::height(Self, Float) -> Self
+pub fn Chart::into_any(Self) -> @ui.AnyElement
+pub fn Chart::label(Self, String) -> Self
+pub fn Chart::legend(Self, ChartLegend) -> Self
+pub fn Chart::line(String) -> Self
+pub fn Chart::on_select(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn Chart::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Chart::series(Self, ChartSeries) -> Self
+pub fn Chart::stacked(Self, Bool) -> Self
+pub fn Chart::tooltip(Self, Bool) -> Self
+pub fn Chart::value_format(Self, (Double) -> String) -> Self
+pub fn Chart::x_axis(Self, Bool) -> Self
+pub fn Chart::y_axis(Self, Bool) -> Self
+pub fn Chart::y_max(Self, Double) -> Self
+pub fn Chart::y_min(Self, Double) -> Self
+pub fn Chart::y_ticks(Self, Int32) -> Self
+pub impl @ui.IntoElement for Chart
+pub impl @ui.RenderOnce for Chart
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChartArc {
+  index : Int32
+  value : Double
+  start_angle : Double
+  end_angle : Double
+  pad_angle : Double
+}
+
+pub struct ChartBand {
+  // private fields
+}
+pub fn ChartBand::band_count(Self, Int32) -> Self
+pub fn ChartBand::band_width(Self) -> Double
+pub fn ChartBand::max_band_width(Self, Double) -> Self
+pub fn ChartBand::nearest_index(Self, Double) -> Int32
+pub fn ChartBand::new(Int32, (Double, Double)) -> Self
+pub fn ChartBand::padding_inner(Self, Double) -> Self
+pub fn ChartBand::padding_outer(Self, Double) -> Self
+pub fn ChartBand::slot_width(Self) -> Double
+pub fn ChartBand::start(Self, Int32) -> Double?
+pub fn ChartBand::step(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ChartCurve {
+  Linear
+  Smooth
+  Step
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ChartKind {
+  Line
+  Area
+  Bar
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ChartLegend {
+  Hidden
+  Top
+  Bottom
+}
+
+pub struct ChartLinear {
+  // private fields
+}
+pub fn ChartLinear::invert(Self, Double) -> Double?
+pub fn ChartLinear::new(Array[Double], (Double, Double)) -> Self
+pub fn ChartLinear::tick(Self, Double) -> Double?
+
+pub struct ChartPlot {
+  left : Double
+  top : Double
+  right : Double
+  bottom : Double
+  rtl : Bool
+  count : Int32
+  band : Bool
+  ticks : ChartTicks
+  y : ChartLinear
+  // private fields
+}
+pub fn ChartPlot::band_start(Self, Int32) -> Double
+pub fn ChartPlot::band_width(Self) -> Double
+pub fn ChartPlot::bar_slot(Self, Int32, Int32, Int32) -> (Double, Double)
+pub fn ChartPlot::category_x(Self, Int32) -> Double
+pub fn ChartPlot::index_at(Self, Double) -> Int32
+pub fn ChartPlot::new(Double, Double, Double, Double, Int32, ChartTicks, band? : Bool, rtl? : Bool) -> Self
+pub fn ChartPlot::y_of(Self, Double) -> Double
+pub fn ChartPlot::zero_y(Self) -> Double
+
+pub struct ChartPoint {
+  // private fields
+}
+pub fn ChartPoint::nearest_index(Self, Double) -> Int32
+pub fn ChartPoint::new(Int32, (Double, Double)) -> Self
+pub fn ChartPoint::tick_at(Self, Int32) -> Double?
+
+pub struct ChartSeries {
+  // private fields
+}
+pub fn ChartSeries::color(Self, @scene.Rgba) -> Self
+pub fn ChartSeries::new(String, Array[Double]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChartStackPoint {
+  y0 : Double
+  y1 : Double
+}
+
+pub struct ChartTicks {
+  values : Array[Double]
+  step : Double
+  min : Double
+  max : Double
+}
+
 pub struct Checkbox {
   // private fields
 }
@@ -599,6 +873,25 @@ pub fn Checkbox::with_size(Self, Size) -> Self
 pub impl Selectable for Checkbox
 pub impl @ui.IntoElement for Checkbox
 pub impl @ui.RenderOnce for Checkbox
+
+pub struct ColorPicker {
+  // private fields
+}
+pub fn ColorPicker::alpha(Self, Bool) -> Self
+pub fn ColorPicker::anchor(Self, @ui.Anchor) -> Self
+pub fn ColorPicker::disabled(Self, Bool) -> Self
+pub fn ColorPicker::featured_colors(Self, Array[@scene.Rgba]) -> Self
+pub fn ColorPicker::into_any(Self) -> @ui.AnyElement
+pub fn ColorPicker::label(Self, String) -> Self
+pub fn ColorPicker::large(Self) -> Self
+pub fn ColorPicker::new(String) -> Self
+pub fn ColorPicker::on_change(Self, (@scene.Rgba, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn ColorPicker::palette(Self, Bool) -> Self
+pub fn ColorPicker::small(Self) -> Self
+pub fn ColorPicker::value(Self, @scene.Rgba) -> Self
+pub fn ColorPicker::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for ColorPicker
+pub impl @ui.RenderOnce for ColorPicker
 
 pub(all) struct Column {
   key : String
@@ -655,6 +948,7 @@ pub(all) enum ColumnSort {
 pub struct Combobox[V] {
   // private fields
 }
+pub fn[V] Combobox::a11y_label(Self[V], String) -> Self[V]
 pub fn[V] Combobox::appearance(Self[V], Bool) -> Self[V]
 pub fn[V] Combobox::check_icon(Self[V], @icons.IconName) -> Self[V]
 pub fn[V] Combobox::cleanable(Self[V], Bool) -> Self[V]
@@ -734,6 +1028,66 @@ pub fn[V] ComboboxTriggerContext::placeholder(Self[V]) -> String?
 pub fn[V] ComboboxTriggerContext::selection(Self[V]) -> Array[(IndexPath, SearchableItem[V])]
 pub fn[V] ComboboxTriggerContext::size(Self[V]) -> Size
 
+pub struct Command {
+  // private fields
+}
+pub fn Command::bordered(Self, Bool) -> Self
+pub fn[E : @ui.IntoElement] Command::empty(Self, (@ui.Window, @ui.App) -> E) -> Self
+pub fn Command::filterable(Self, Bool) -> Self
+pub fn Command::fuzzy(Self, Bool) -> Self
+pub fn Command::highlight_matches(Self, Bool) -> Self
+pub fn Command::max_h(Self, Float) -> Self
+pub fn Command::new(@ui.Entity[CommandState]) -> Self
+pub fn Command::placeholder(Self, String) -> Self
+pub fn Command::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub impl @ui.IntoElement for Command
+pub impl @ui.RenderOnce for Command
+
+pub(all) enum CommandEntry {
+  Item(CommandItem)
+  Group(CommandGroup)
+  Separator
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CommandEvent {
+  Confirmed(Int32)
+  Cancelled
+}
+
+pub struct CommandGroup {
+  // private fields
+}
+pub fn CommandGroup::item(Self, CommandItem) -> Self
+pub fn CommandGroup::items(Self, Array[CommandItem]) -> Self
+pub fn CommandGroup::label(Self, String) -> Self
+pub fn CommandGroup::new() -> Self
+
+pub struct CommandItem {
+  // private fields
+}
+pub fn CommandItem::action(Self, @ui.Action, context? : String) -> Self
+pub fn CommandItem::checked(Self, Bool) -> Self
+pub fn CommandItem::child(Self, (@ui.Window, @ui.App) -> @ui.AnyElement) -> Self
+pub fn CommandItem::disabled(Self, Bool) -> Self
+pub fn CommandItem::icon(Self, @icons.IconName) -> Self
+pub fn CommandItem::keywords(Self, Array[String]) -> Self
+pub fn CommandItem::new(String) -> Self
+pub fn CommandItem::on_select(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn CommandItem::shortcut(Self, String) -> Self
+
+pub struct CommandState {
+  // private fields
+}
+pub fn CommandState::events(Self) -> @ui.EventEmitter[CommandEvent]
+pub fn CommandState::focus(Self, @ui.Window, @ui.App) -> Unit
+pub fn CommandState::matched_count(Self) -> Int32
+pub fn CommandState::new(Array[CommandEntry], @ui.Window, @ui.Context[Self]) -> Self
+pub fn CommandState::query(Self, @ui.App) -> String
+pub fn CommandState::selected(Self, @ui.App) -> Int32?
+pub fn CommandState::set_entries(Self, Array[CommandEntry], @ui.Context[Self]) -> Unit
+pub fn CommandState::set_query(Self, String, @ui.App) -> Unit
+
 pub struct ContextMenu {
   // private fields
 }
@@ -779,7 +1133,47 @@ pub struct DatePicker {
   // private fields
 }
 pub fn DatePicker::new(String, Int32, (Int32, @ui.Window, @ui.App) -> Unit, week_start? : Int32) -> Self
-pub fn DatePicker::render(Self, Float, Float, selected? : Int32, today? : Int32, adjacent? : Bool, outline_today? : Bool, weekday? : (Int32) -> String, decorate? : (Int32, @ui.Div) -> Unit, foreground? : @scene.Rgba, muted? : @scene.Rgba, accent? : @scene.Rgba, hover? : @scene.Rgba) -> @ui.Div
+pub fn DatePicker::next_month_label(@ui.Window) -> String
+pub fn DatePicker::previous_month_label(@ui.Window) -> String
+pub fn DatePicker::render(Self, Float, Float, selected? : Int32, today? : Int32, adjacent? : Bool, outline_today? : Bool, weekday? : (Int32) -> String, strings? : KitStrings, window~ : @ui.Window, decorate? : (Int32, @ui.Div) -> Unit, foreground? : @scene.Rgba, muted? : @scene.Rgba, accent? : @scene.Rgba, hover? : @scene.Rgba) -> @ui.Div
+pub fn DatePicker::title(Self, @i18n.Locale) -> String
+
+pub enum DescriptionItem {
+  Item(label~ : DescriptionText, value~ : DescriptionText, span~ : Int32)
+  Separator
+}
+pub fn DescriptionItem::new(String) -> Self
+pub fn DescriptionItem::span(Self, Int32) -> Self
+pub fn DescriptionItem::value(Self, String) -> Self
+pub fn[E : @ui.IntoElement] DescriptionItem::value_element(Self, E) -> Self
+pub fn[E : @ui.IntoElement] DescriptionItem::with_label(E) -> Self
+
+pub struct DescriptionList {
+  // private fields
+}
+pub fn DescriptionList::bordered(Self, Bool) -> Self
+pub fn DescriptionList::child(Self, DescriptionItem) -> Self
+pub fn DescriptionList::children(Self, Array[DescriptionItem]) -> Self
+pub fn DescriptionList::columns(Self, Int32) -> Self
+pub fn DescriptionList::group_rows(Array[Int32], Int32) -> Array[Array[Int32]]
+pub fn DescriptionList::horizontal() -> Self
+pub fn DescriptionList::into_any(Self) -> @ui.AnyElement
+pub fn DescriptionList::item(Self, String, String, Int32) -> Self
+pub fn DescriptionList::label_width(Self, Float) -> Self
+pub fn DescriptionList::large(Self) -> Self
+pub fn DescriptionList::layout(Self, @ui.Axis) -> Self
+pub fn DescriptionList::new() -> Self
+pub fn DescriptionList::separator(Self) -> Self
+pub fn DescriptionList::small(Self) -> Self
+pub fn DescriptionList::vertical() -> Self
+pub fn DescriptionList::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for DescriptionList
+pub impl @ui.RenderOnce for DescriptionList
+
+pub enum DescriptionText {
+  Text(String)
+  Element(@ui.AnyElement)
+}
 
 pub struct Dialog {
   // private fields
@@ -951,6 +1345,110 @@ pub fn DialogTrigger::on_open(Self, (@ui.Window, @ui.App) -> Unit) -> Self
 pub impl @ui.IntoElement for DialogTrigger
 pub impl @ui.RenderOnce for DialogTrigger
 
+pub struct DockArea {
+  // private fields
+}
+pub fn DockArea::into_any(Self) -> @ui.AnyElement
+pub fn DockArea::new(String, @ui.Entity[DockState]) -> Self
+pub fn DockArea::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub impl @ui.IntoElement for DockArea
+pub impl @ui.RenderOnce for DockArea
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DockAxis {
+  Horizontal
+  Vertical
+}
+
+pub struct DockCounter {
+  // private fields
+}
+pub fn DockCounter::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DockEdge {
+  EdgeLeft
+  EdgeRight
+  EdgeTop
+  EdgeBottom
+}
+
+pub struct DockModel {
+  // private fields
+}
+pub fn DockModel::activate(Self, String) -> Bool
+pub fn DockModel::all_panels(Self) -> Array[String]
+pub fn DockModel::center(Self) -> DockPane
+pub fn DockModel::find_node(Self, Int32) -> (DockPane, PaneNode)?
+pub fn DockModel::from_json(String, known? : (String) -> Bool) -> Self raise DockLayoutError
+pub fn DockModel::insert_panel(Self, String, Int32, index? : Int32, activate? : Bool) -> Bool
+pub fn DockModel::locate(Self, String) -> (DockPane, PaneNode)?
+pub fn DockModel::move_panel(Self, String, Int32, DockZone) -> Bool
+pub fn DockModel::new() -> Self
+pub fn DockModel::pane(Self, DockPlacement) -> DockPane?
+pub fn DockModel::panes(Self) -> Array[DockPane]
+pub fn DockModel::remove_panel(Self, String) -> Bool
+pub fn DockModel::resize_dock(Self, DockPlacement, Double) -> Bool
+pub fn DockModel::resize_split(Self, Int32, Int32, Double, min_ratio? : Double) -> Bool
+pub fn DockModel::set_center(Self, DockSpec) -> Unit
+pub fn DockModel::set_dock(Self, DockPlacement, DockSpec, size? : Double, open? : Bool) -> Unit
+pub fn DockModel::set_open(Self, DockPlacement, Bool) -> Bool
+pub fn DockModel::to_json(Self) -> String
+
+pub struct DockPane {
+  placement : DockPlacement
+  // private fields
+}
+pub fn DockPane::is_open(Self) -> Bool
+pub fn DockPane::root(Self) -> PaneNode
+pub fn DockPane::size(Self) -> Double
+
+pub struct DockPanel {
+  // private fields
+}
+pub fn DockPanel::closable(Self, Bool) -> Self
+pub fn DockPanel::icon(Self, @icons.IconName) -> Self
+pub fn DockPanel::new(String, String, (@ui.Window, @ui.App) -> @ui.AnyElement) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DockPlacement {
+  Center
+  Left
+  Right
+  Bottom
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DockSpec {
+  Tabs(Array[String], active~ : Int32)
+  Split(DockAxis, Array[DockSpec], sizes~ : Array[Double])
+}
+
+pub struct DockState {
+  // private fields
+}
+pub fn DockState::activate(Self, String, @ui.Context[Self]) -> Unit
+pub fn DockState::close_panel(Self, String, @ui.Context[Self]) -> Unit
+pub fn DockState::model(Self) -> DockModel
+pub fn DockState::move_panel(Self, String, Int32, DockZone, @ui.Context[Self]) -> Unit
+pub fn DockState::new(@ui.Context[Self]) -> Self
+pub fn DockState::on_change(Self, (String) -> Unit) -> Unit
+pub fn DockState::register(Self, DockPanel) -> Unit
+pub fn DockState::restore(Self, String, @ui.Context[Self]) -> Unit raise DockLayoutError
+pub fn DockState::set_center(Self, DockSpec, @ui.Context[Self]) -> Unit
+pub fn DockState::set_dock(Self, DockPlacement, DockSpec, @ui.Context[Self], size? : Double, open? : Bool) -> Unit
+pub fn DockState::set_dock_open(Self, DockPlacement, Bool, @ui.Context[Self]) -> Unit
+pub fn DockState::show_panel(Self, String, DockPlacement, @ui.Context[Self]) -> Unit
+pub fn DockState::to_json(Self) -> String
+pub fn DockState::toggle_dock(Self, DockPlacement, @ui.Context[Self]) -> Unit
+pub impl @ui.Render for DockState
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DockZone {
+  InsertAt(Int32)
+  SplitAt(DockEdge)
+}
+
 pub struct DropdownButton {
   // private fields
 }
@@ -994,6 +1492,108 @@ pub(all) enum FocusLine {
   Outside
 }
 
+pub struct Form {
+  // private fields
+}
+pub fn Form::child(Self, FormField) -> Self
+pub fn Form::children(Self, Array[FormField]) -> Self
+pub fn Form::columns(Self, Int32) -> Self
+pub fn[E : @ui.IntoElement] Form::footer(Self, E) -> Self
+pub fn Form::horizontal() -> Self
+pub fn Form::label_layout(Self, @ui.Axis) -> Self
+pub fn Form::label_text_size(Self, Float) -> Self
+pub fn Form::label_width(Self, Float) -> Self
+pub fn Form::large(Self) -> Self
+pub fn Form::new() -> Self
+pub fn Form::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Form::small(Self) -> Self
+pub fn Form::state(Self, @ui.Entity[FormState]) -> Self
+pub fn Form::vertical() -> Self
+pub fn Form::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for Form
+pub impl @ui.RenderOnce for Form
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormAlign {
+  Start
+  Center
+  End
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormError {
+  Required
+  MinLength(Int32)
+  MaxLength(Int32)
+  InvalidEmail
+  InvalidFormat
+  NotANumber
+  MinValue(Double)
+  MaxValue(Double)
+  Message(String)
+}
+pub fn FormError::text(Self, @i18n.Locale) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormEvent {
+  Changed(String)
+  Submitted
+  Invalid(Array[String])
+}
+
+pub struct FormField {
+  // private fields
+}
+pub fn FormField::align(Self, FormAlign) -> Self
+pub fn[E : @ui.IntoElement] FormField::child(Self, E) -> Self
+pub fn FormField::col_span(Self, Int32) -> Self
+pub fn[E : @ui.IntoElement] FormField::description(Self, E) -> Self
+pub fn FormField::error(Self, String?) -> Self
+pub fn[E : @ui.IntoElement] FormField::label(Self, E) -> Self
+pub fn FormField::label_indent(Self, Bool) -> Self
+pub fn FormField::new(String) -> Self
+pub fn FormField::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn FormField::required(Self, Bool) -> Self
+pub fn FormField::visible(Self, Bool) -> Self
+
+pub struct FormRule {
+  // private fields
+}
+pub fn FormRule::accepted(message? : String) -> Self
+pub fn FormRule::custom((String) -> String?) -> Self
+pub fn FormRule::custom_with((String, (String) -> String) -> String?) -> Self
+pub fn FormRule::email(message? : String) -> Self
+pub fn FormRule::matches((String) -> Bool, message? : String) -> Self
+pub fn FormRule::max_length(Int32, message? : String) -> Self
+pub fn FormRule::max_value(Double, message? : String) -> Self
+pub fn FormRule::min_length(Int32, message? : String) -> Self
+pub fn FormRule::min_value(Double, message? : String) -> Self
+pub fn FormRule::number(message? : String) -> Self
+pub fn FormRule::required(message? : String) -> Self
+
+pub struct FormState {
+  // private fields
+}
+pub fn FormState::bind_input(Self, String, @ui.Entity[@ui.TextInput], @ui.Window, @ui.Context[Self]) -> Unit
+pub fn FormState::error(Self, String) -> FormError?
+pub fn FormState::events(Self) -> @ui.EventEmitter[FormEvent]
+pub fn FormState::field(Self, String) -> FormField
+pub fn FormState::is_dirty(Self) -> Bool
+pub fn FormState::is_submitted(Self) -> Bool
+pub fn FormState::is_valid(Self) -> Bool
+pub fn FormState::new(@ui.Context[Self]) -> Self
+pub fn FormState::new_input(Self, String, @ui.Window, @ui.Context[Self], placeholder? : String, multiline? : Bool) -> @ui.Entity[@ui.TextInput]
+pub fn FormState::reset(Self, @ui.Context[Self]) -> Unit
+pub fn FormState::set_bool(Self, String, Bool, @ui.Context[Self]) -> Unit
+pub fn FormState::set_value(Self, String, String, @ui.Context[Self]) -> Unit
+pub fn FormState::submit(Self, @ui.Window, @ui.Context[Self]) -> Bool
+pub fn FormState::touch(Self, String, @ui.Context[Self]) -> Unit
+pub fn FormState::validate(Self, @ui.Context[Self]) -> Bool
+pub fn FormState::value(Self, String) -> String
+pub fn FormState::value_bool(Self, String) -> Bool
+pub fn FormState::values(Self) -> Array[(String, String)]
+pub fn FormState::with_field(Self, String, value? : String, rules? : Array[FormRule]) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum HighlightsMatch {
   Prefix(String)
@@ -1007,6 +1607,48 @@ pub struct HorizontalScrollClaim {
 }
 pub fn HorizontalScrollClaim::at(Self) -> Double
 pub fn HorizontalScrollClaim::delta_x(Self) -> Float
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HourCycle {
+  H23
+  H12
+}
+
+pub struct HoverCard {
+  // private fields
+}
+pub fn HoverCard::anchor(Self, @ui.Anchor) -> Self
+pub fn HoverCard::appearance(Self, Bool) -> Self
+pub fn[E : @ui.IntoElement] HoverCard::child(Self, E) -> Self
+pub fn HoverCard::close_delay(Self, Double) -> Self
+pub fn HoverCard::content(Self, (HoverCardState, @ui.Window, @ui.App) -> @ui.AnyElement) -> Self
+pub fn HoverCard::into_any(Self) -> @ui.AnyElement
+pub fn HoverCard::new(String) -> Self
+pub fn HoverCard::on_open_change(Self, (Bool, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn HoverCard::open_delay(Self, Double) -> Self
+pub fn HoverCard::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn HoverCard::tap_to_open(Self, Bool) -> Self
+pub fn[E : @ui.IntoElement] HoverCard::trigger(Self, E) -> Self
+pub fn HoverCard::trigger_style(Self, (@ui.Div) -> @ui.Div) -> Self
+pub impl @ui.IntoElement for HoverCard
+pub impl @ui.RenderOnce for HoverCard
+
+pub struct HoverCardState {
+  // private fields
+}
+pub fn HoverCardState::dismiss(Self, @ui.Window) -> Unit
+pub fn HoverCardState::is_open(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hsva {
+  h : Float
+  s : Float
+  v : Float
+  a : Float
+}
+pub fn Hsva::from_rgba(@scene.Rgba, hue? : Float) -> Self
+pub fn Hsva::new(Float, Float, Float, Float) -> Self
+pub fn Hsva::to_rgba(Self) -> @scene.Rgba
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct IndexPath {
@@ -1051,6 +1693,162 @@ pub(all) enum KbdPlatform {
   Linux
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct KitPlural {
+  zero : String?
+  one : String?
+  two : String?
+  few : String?
+  many : String?
+  other : String
+}
+pub fn KitPlural::new(String, zero? : String, one? : String, two? : String, few? : String, many? : String) -> Self
+pub fn KitPlural::select(Self, @i18n.PluralCategory) -> String
+
+pub struct KitStringTable {
+  // private fields
+}
+pub fn KitStringTable::builtin() -> Self
+pub fn KitStringTable::insert(Self, String, KitStrings) -> Unit
+pub fn KitStringTable::lookup(Self, @i18n.Locale) -> KitStrings
+pub fn KitStringTable::new() -> Self
+pub fn KitStringTable::remove(Self, String) -> Unit
+pub fn KitStringTable::set_fallback(Self, KitStrings) -> Unit
+pub fn KitStringTable::tags(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KitStrings {
+  language : String
+  ok : String
+  cancel : String
+  done : String
+  close : String
+  clear : String
+  more : String
+  expand : String
+  collapse : String
+  resize : String
+  increase : String
+  decrease : String
+  loading : String
+  progress : String
+  empty : String
+  no_results : String
+  untitled : String
+  select_placeholder : String
+  search_placeholder : String
+  list_separator : String
+  weekdays : Array[String]
+  am_pm : Array[String]
+  previous_month : String
+  next_month : String
+  today : String
+  time : String
+  hours : String
+  minutes : String
+  seconds : String
+  period : String
+  choose_time : String
+  sort : String
+  sorted_ascending : String
+  sorted_descending : String
+  row : String
+  more_tabs : String
+  command_palette : String
+  command_results : String
+  command_placeholder : String
+  range_start : String
+  range_end : String
+  avatar_group : String
+  avatar_more : String
+  breadcrumb : String
+  pagination : String
+  previous_page : String
+  next_page : String
+  more_pages : String
+  page : String
+  page_of : String
+  toolbar : String
+  sidebar : String
+  sidebar_toggle : String
+  minimize : String
+  maximize : String
+  restore : String
+  stepper : String
+  step : String
+  rating : String
+  rating_star : String
+  rating_value : String
+  color : String
+  color_sv : String
+  color_saturation : String
+  color_brightness : String
+  color_sv_value : String
+  color_hue : String
+  color_alpha : String
+  color_hex : String
+  color_featured : String
+  color_palette : String
+  color_palette_names : Array[String]
+  carousel : String
+  carousel_slide : String
+  carousel_slide_of : String
+  carousel_slides : String
+  carousel_previous : String
+  carousel_next : String
+  carousel_pause : String
+  carousel_play : String
+  form_required : String
+  form_min_length : KitPlural
+  form_max_length : KitPlural
+  form_invalid_email : String
+  form_invalid_format : String
+  form_not_a_number : String
+  form_min_value : String
+  form_max_value : String
+  form_invalid_submission : KitPlural
+  chart_line : String
+  chart_area : String
+  chart_bar : String
+  chart_pie : String
+  chart_summary : KitPlural
+  chart_pie_summary : KitPlural
+  chart_range : String
+  chart_series_range : String
+  chart_slice : String
+  chart_slice_value : String
+  chart_hidden : String
+  chart_data : String
+  chart_data_hint : String
+  sentence_end : String
+  sentence_gap : String
+  notification_region : String
+  notification_info : String
+  notification_success : String
+  notification_warning : String
+  notification_error : String
+  notification_announce : String
+  notification_titled : String
+  setting_reset : String
+  setting_reset_item : String
+  setting_pages : String
+  dock_left : String
+  dock_right : String
+  dock_bottom : String
+  dock_center : String
+  dock_moved : String
+  dock_close_panel : String
+  dock_expand_side : String
+  dock_resize_side : String
+}
+pub fn KitStrings::en() -> Self
+pub fn KitStrings::for_locale(@i18n.Locale) -> Self
+pub fn KitStrings::of(@ui.Window) -> Self
+pub fn KitStrings::set_table(KitStringTable, @ui.App) -> Unit
+pub fn KitStrings::table() -> KitStringTable
+pub fn KitStrings::zh() -> Self
+pub fn KitStrings::zh_hant() -> Self
+
 pub struct Label {
   // private fields
 }
@@ -1073,6 +1871,7 @@ pub(all) enum LabelSide {
 pub struct List[D] {
   // private fields
 }
+pub fn[D] List::a11y_label(Self[D], String) -> Self[D]
 pub fn[D] List::hold_items_height(Self[D], Bool) -> Self[D]
 pub fn[D] List::large(Self[D]) -> Self[D]
 pub fn[D] List::max_h(Self[D], Float) -> Self[D]
@@ -1117,6 +1916,11 @@ pub struct ListRow {
   // private fields
 }
 pub fn[T : Selectable + @ui.IntoElement] ListRow::new(T) -> Self
+
+pub(all) struct ListRowSemantics {
+  checked : Bool?
+  disabled : Bool
+}
 
 pub(all) enum ListScrollStrategy {
   Top
@@ -1216,6 +2020,43 @@ pub struct Navigation[T] {
 pub fn[T] Navigation::new(String) -> Self[T]
 pub fn[T : Eq] Navigation::render(Self[T], @ui.Window, Array[T], (T) -> @ui.AnyElement, (@ui.Window, @ui.App) -> Bool, interactive? : Bool, handle_back? : Bool, sheet? : (T) -> Bool, sheet_handle_height? : Float, on_released? : (T) -> Unit, duration? : Double, spring? : @ui.SpringConfig) -> @ui.Div
 
+pub struct Notification {
+  // private fields
+}
+pub fn Notification::action(Self, String, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn Notification::autohide(Self, Bool) -> Self
+pub fn Notification::closable(Self, Bool) -> Self
+pub fn Notification::duration(Self, Double) -> Self
+pub fn Notification::error(String) -> Self
+pub fn Notification::id(Self, String) -> Self
+pub fn Notification::info(String) -> Self
+pub fn Notification::new(NotificationKind, String) -> Self
+pub fn Notification::on_click(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn Notification::on_close(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn Notification::placement(Self, @ui.Anchor) -> Self
+pub fn Notification::success(String) -> Self
+pub fn Notification::title(Self, String) -> Self
+pub fn Notification::warning(String) -> Self
+
+pub struct NotificationCenter {
+  // private fields
+}
+pub fn NotificationCenter::clear(Self, @ui.Window, @ui.Context[Self]) -> Unit
+pub fn NotificationCenter::count(Self) -> Int32
+pub fn NotificationCenter::dismiss(Self, String, @ui.Window, @ui.Context[Self]) -> Unit
+pub fn NotificationCenter::ids(Self) -> Array[String]
+pub fn NotificationCenter::new(@ui.Context[Self]) -> Self
+pub fn NotificationCenter::push(Self, Notification, @ui.Window, @ui.Context[Self]) -> String
+pub impl @ui.Render for NotificationCenter
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NotificationKind {
+  Info
+  Success
+  Warning
+  Error
+}
+
 pub struct NumberInput {
   // private fields
 }
@@ -1240,6 +2081,70 @@ pub struct PageSnapshot {
 pub fn[E : @ui.IntoElement] PageSnapshot::capture(Self, E) -> @ui.AnyElement
 pub fn PageSnapshot::new() -> Self
 pub fn PageSnapshot::replay(Self, x? : Float, y? : Float) -> @ui.AnyElement
+
+pub struct Pagination {
+  // private fields
+}
+pub fn Pagination::compact(Self) -> Self
+pub fn Pagination::current_page(Self, Int32) -> Self
+pub fn Pagination::disabled(Self, Bool) -> Self
+pub fn Pagination::large(Self) -> Self
+pub fn Pagination::new(String) -> Self
+pub fn Pagination::on_click(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn Pagination::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Pagination::small(Self) -> Self
+pub fn Pagination::total_pages(Self, Int32) -> Self
+pub fn Pagination::visible_pages(Self, Int32) -> Self
+pub fn Pagination::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for Pagination
+pub impl @ui.RenderOnce for Pagination
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PaginationItem {
+  Page(Int32)
+  Ellipsis(Int32, Int32)
+}
+
+pub struct PaneNode {
+  id : Int32
+  // private fields
+}
+pub fn PaneNode::active(Self) -> Int32
+pub fn PaneNode::active_panel(Self) -> String?
+pub fn PaneNode::all_panels(Self) -> Array[String]
+pub fn PaneNode::axis(Self) -> DockAxis?
+pub fn PaneNode::children(Self) -> Array[Self]
+pub fn PaneNode::from_spec(DockCounter, DockSpec) -> Self
+pub fn PaneNode::is_split(Self) -> Bool
+pub fn PaneNode::panels(Self) -> Array[String]
+pub fn PaneNode::sizes(Self) -> Array[Double]
+
+pub struct PieChart {
+  // private fields
+}
+pub fn PieChart::animate(Self, Bool) -> Self
+pub fn PieChart::center_label(Self, String) -> Self
+pub fn PieChart::donut(Self, Bool) -> Self
+pub fn PieChart::height(Self, Float) -> Self
+pub fn PieChart::inner_radius(Self, Double) -> Self
+pub fn PieChart::into_any(Self) -> @ui.AnyElement
+pub fn PieChart::label(Self, String) -> Self
+pub fn PieChart::legend(Self, ChartLegend) -> Self
+pub fn PieChart::new(String) -> Self
+pub fn PieChart::on_select(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn PieChart::pad_angle(Self, Double) -> Self
+pub fn PieChart::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn PieChart::slice(Self, PieSlice) -> Self
+pub fn PieChart::tooltip(Self, Bool) -> Self
+pub fn PieChart::value_format(Self, (Double) -> String) -> Self
+pub impl @ui.IntoElement for PieChart
+pub impl @ui.RenderOnce for PieChart
+
+pub struct PieSlice {
+  // private fields
+}
+pub fn PieSlice::color(Self, @scene.Rgba) -> Self
+pub fn PieSlice::new(String, Double) -> Self
 
 pub struct Popover {
   // private fields
@@ -1370,6 +2275,7 @@ pub fn PopupToken::touch(Self) -> Unit
 pub struct Progress {
   // private fields
 }
+pub fn Progress::a11y_label(Self, String) -> Self
 pub fn Progress::color(Self, @scene.Rgba) -> Self
 pub fn Progress::large(Self) -> Self
 pub fn Progress::loading(Self, Bool) -> Self
@@ -1421,13 +2327,30 @@ pub fn RadioGroup::vertical(String) -> Self
 pub impl @ui.IntoElement for RadioGroup
 pub impl @ui.RenderOnce for RadioGroup
 
+pub struct Rating {
+  // private fields
+}
+pub fn Rating::a11y_label(Self, String) -> Self
+pub fn Rating::color(Self, @scene.Rgba) -> Self
+pub fn Rating::disabled(Self, Bool) -> Self
+pub fn Rating::into_any(Self) -> @ui.AnyElement
+pub fn Rating::large(Self) -> Self
+pub fn Rating::max(Self, Int32) -> Self
+pub fn Rating::new(String) -> Self
+pub fn Rating::on_click(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn Rating::small(Self) -> Self
+pub fn Rating::value(Self, Int32) -> Self
+pub fn Rating::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for Rating
+pub impl @ui.RenderOnce for Rating
+
 pub struct Resizable {
   // private fields
 }
 pub fn Resizable::cancel(Self) -> Unit
 pub fn Resizable::new(ratio? : Float) -> Self
 pub fn Resizable::ratio(Self) -> Float
-pub fn Resizable::split(Self, @ui.Div, Float, vertical? : Bool, origin? : Float, thickness? : Float, minimum? : Float, line? : @scene.Rgba, active? : @scene.Rgba, hover? : @scene.Rgba) -> (Float, Float, @ui.Div)
+pub fn Resizable::split(Self, @ui.Div, Float, vertical? : Bool, origin? : Float, thickness? : Float, minimum? : Float, line? : @scene.Rgba, active? : @scene.Rgba, hover? : @scene.Rgba, window~ : @ui.Window) -> (Float, Float, @ui.Div)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RichText {
@@ -1618,6 +2541,7 @@ pub fn[V] SearchableVec::search(Self[V], String) -> Unit
 pub struct Select[V] {
   // private fields
 }
+pub fn[V] Select::a11y_label(Self[V], String) -> Self[V]
 pub fn[V] Select::appearance(Self[V], Bool) -> Self[V]
 pub fn[V] Select::cleanable(Self[V], Bool) -> Self[V]
 pub fn[V] Select::disabled(Self[V], Bool) -> Self[V]
@@ -1702,6 +2626,76 @@ pub(all) enum SeparatorStyle {
   Dashed
 }
 
+pub struct SettingField {
+  // private fields
+}
+pub fn SettingField::checkbox(Bool, (Bool, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn SettingField::choice(Array[String], Int32, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn SettingField::element((@ui.Window, @ui.App) -> @ui.AnyElement) -> Self
+pub fn SettingField::input(@ui.Entity[@ui.TextInput]) -> Self
+pub fn SettingField::stepper(Double, min~ : Double, max~ : Double, step? : Double, (Double, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn SettingField::switch(Bool, (Bool, @ui.Window, @ui.App) -> Unit) -> Self
+
+pub struct SettingGroup {
+  // private fields
+}
+pub fn SettingGroup::description(Self, String) -> Self
+pub fn SettingGroup::item(Self, SettingItem) -> Self
+pub fn SettingGroup::new() -> Self
+pub fn SettingGroup::title(Self, String) -> Self
+
+pub struct SettingGroupHit {
+  group : Int32
+  items : Array[Int32]
+}
+
+pub struct SettingItem {
+  // private fields
+}
+pub fn SettingItem::description(Self, String) -> Self
+pub fn SettingItem::disabled(Self, Bool) -> Self
+pub fn SettingItem::keywords(Self, Array[String]) -> Self
+pub fn SettingItem::new(String, String, SettingField) -> Self
+pub fn SettingItem::on_reset(Self, Bool, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn SettingItem::vertical(Self, Bool) -> Self
+
+pub struct SettingPage {
+  // private fields
+}
+pub fn SettingPage::description(Self, String) -> Self
+pub fn SettingPage::group(Self, SettingGroup) -> Self
+pub fn SettingPage::icon(Self, @icons.IconName) -> Self
+pub fn SettingPage::new(String) -> Self
+
+pub struct SettingSection {
+  // private fields
+}
+pub fn SettingSection::new(String) -> Self
+pub fn SettingSection::page(Self, SettingPage) -> Self
+
+pub struct Settings {
+  // private fields
+}
+pub fn Settings::into_any(Self) -> @ui.AnyElement
+pub fn Settings::new(String, @ui.Entity[SettingsState]) -> Self
+pub fn Settings::page(Self, SettingPage) -> Self
+pub fn Settings::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Settings::searchable(Self, Bool) -> Self
+pub fn Settings::section(Self, SettingSection) -> Self
+pub fn Settings::sidebar_width(Self, Float) -> Self
+pub impl @ui.IntoElement for Settings
+pub impl @ui.RenderOnce for Settings
+
+pub struct SettingsState {
+  // private fields
+}
+pub fn SettingsState::new(@ui.Context[Self]) -> Self
+pub fn SettingsState::query(Self) -> String
+pub fn SettingsState::selected_index(Self) -> Int32
+pub fn SettingsState::set_query(Self, String, @ui.Window, @ui.Context[Self]) -> Unit
+pub fn SettingsState::set_selected_index(Self, Int32, @ui.Context[Self]) -> Unit
+pub impl @ui.Render for SettingsState
+
 pub struct Sheet {
   progress : Float
   visible : Bool
@@ -1709,6 +2703,88 @@ pub struct Sheet {
 }
 pub fn Sheet::new(@ui.Window, String, Bool, duration? : Double, spring? : @ui.SpringConfig) -> Self
 pub fn Sheet::render(Self, @ui.Div, (@ui.Window, @ui.App) -> Unit, backdrop? : @ui.Div, inset? : Float, distance? : Float, draggable? : Bool, handle_height? : Float) -> @ui.Div
+
+pub struct Sidebar {
+  // private fields
+}
+pub fn Sidebar::child(Self, SidebarGroup) -> Self
+pub fn Sidebar::children(Self, Array[SidebarGroup]) -> Self
+pub fn Sidebar::collapsed(Self, Bool) -> Self
+pub fn Sidebar::collapsible(Self, SidebarCollapsible) -> Self
+pub fn[E : @ui.IntoElement] Sidebar::footer(Self, E) -> Self
+pub fn[E : @ui.IntoElement] Sidebar::header(Self, E) -> Self
+pub fn Sidebar::new(String) -> Self
+pub fn Sidebar::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Sidebar::side(Self, SidebarSide) -> Self
+pub fn Sidebar::width(Self, Float) -> Self
+pub impl @ui.IntoElement for Sidebar
+pub impl @ui.RenderOnce for Sidebar
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SidebarCollapsible {
+  Icon
+  Offcanvas
+  Fixed
+}
+
+pub struct SidebarGroup {
+  // private fields
+}
+pub fn SidebarGroup::child(Self, SidebarMenu) -> Self
+pub fn SidebarGroup::children(Self, Array[SidebarMenu]) -> Self
+pub fn SidebarGroup::new(String) -> Self
+pub fn[E : @ui.IntoElement] SidebarGroup::suffix(Self, (@ui.Window, @ui.App) -> E) -> Self
+
+pub struct SidebarHeader {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] SidebarHeader::child(Self, E) -> Self
+pub fn SidebarHeader::new(String) -> Self
+pub fn SidebarHeader::on_click(Self, (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn SidebarHeader::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn SidebarHeader::selected(Self, Bool) -> Self
+pub impl @ui.IntoElement for SidebarHeader
+pub impl @ui.RenderOnce for SidebarHeader
+
+pub struct SidebarMenu {
+  // private fields
+}
+pub fn SidebarMenu::child(Self, SidebarMenuItem) -> Self
+pub fn SidebarMenu::children(Self, Array[SidebarMenuItem]) -> Self
+pub fn SidebarMenu::new() -> Self
+
+pub struct SidebarMenuItem {
+  // private fields
+}
+pub fn SidebarMenuItem::active(Self, Bool) -> Self
+pub fn SidebarMenuItem::badge(Self, String) -> Self
+pub fn SidebarMenuItem::children(Self, Array[Self]) -> Self
+pub fn SidebarMenuItem::click_to_open(Self, Bool) -> Self
+pub fn SidebarMenuItem::click_to_toggle(Self, Bool) -> Self
+pub fn SidebarMenuItem::default_open(Self, Bool) -> Self
+pub fn SidebarMenuItem::disabled(Self, Bool) -> Self
+pub fn SidebarMenuItem::icon(Self, @icons.IconName) -> Self
+pub fn SidebarMenuItem::id(Self, String) -> Self
+pub fn SidebarMenuItem::new(String) -> Self
+pub fn SidebarMenuItem::on_click(Self, (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn SidebarMenuItem::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn[E : @ui.IntoElement] SidebarMenuItem::suffix(Self, (@ui.Window, @ui.App) -> E) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SidebarSide {
+  Start
+  End
+}
+
+pub struct SidebarToggleButton {
+  // private fields
+}
+pub fn SidebarToggleButton::collapsed(Self, Bool) -> Self
+pub fn SidebarToggleButton::new() -> Self
+pub fn SidebarToggleButton::on_click(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn SidebarToggleButton::side(Self, SidebarSide) -> Self
+pub impl @ui.IntoElement for SidebarToggleButton
+pub impl @ui.RenderOnce for SidebarToggleButton
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Size {
@@ -1744,6 +2820,7 @@ pub impl @ui.RenderOnce for Skeleton
 pub struct Slider {
   // private fields
 }
+pub fn Slider::a11y_label(Self, String) -> Self
 pub fn Slider::axis(Self, @ui.Axis) -> Self
 pub fn Slider::bar_color(Self, @scene.Rgba) -> Self
 pub fn Slider::corner_radii(Self, @scene.Corners) -> Self
@@ -1786,6 +2863,47 @@ pub fn Spinner::xsmall(Self) -> Self
 pub impl @ui.IntoElement for Spinner
 pub impl @ui.RenderOnce for Spinner
 
+pub struct StatusBar {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] StatusBar::child(Self, E) -> Self
+pub fn[E : @ui.IntoElement] StatusBar::left(Self, E) -> Self
+pub fn StatusBar::new() -> Self
+pub fn StatusBar::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn[E : @ui.IntoElement] StatusBar::right(Self, E) -> Self
+pub impl @ui.IntoElement for StatusBar
+pub impl @ui.RenderOnce for StatusBar
+
+pub struct Stepper {
+  // private fields
+}
+pub fn Stepper::a11y_label(Self, String) -> Self
+pub fn Stepper::disabled(Self, Bool) -> Self
+pub fn Stepper::into_any(Self) -> @ui.AnyElement
+pub fn Stepper::item(Self, StepperItem) -> Self
+pub fn Stepper::items(Self, Array[StepperItem]) -> Self
+pub fn Stepper::large(Self) -> Self
+pub fn Stepper::layout(Self, @ui.Axis) -> Self
+pub fn Stepper::new(String) -> Self
+pub fn Stepper::on_click(Self, (Int32, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn Stepper::selected_index(Self, Int32) -> Self
+pub fn Stepper::small(Self) -> Self
+pub fn Stepper::text_center(Self, Bool) -> Self
+pub fn Stepper::vertical(Self) -> Self
+pub fn Stepper::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for Stepper
+pub impl @ui.RenderOnce for Stepper
+
+pub struct StepperItem {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] StepperItem::child(Self, E) -> Self
+pub fn StepperItem::description(Self, String) -> Self
+pub fn StepperItem::disabled(Self, Bool) -> Self
+pub fn StepperItem::icon(Self, @icons.IconName) -> Self
+pub fn StepperItem::new() -> Self
+pub fn StepperItem::title(Self, String) -> Self
+
 pub struct Switch {
   // private fields
 }
@@ -1812,6 +2930,7 @@ pub impl @ui.RenderOnce for Switch
 pub struct Tab {
   // private fields
 }
+pub fn Tab::a11y_label(Self, String) -> Self
 pub fn[E : @ui.IntoElement] Tab::child(Self, E) -> Self
 pub fn Tab::disabled(Self, Bool) -> Self
 pub fn Tab::empty() -> Self
@@ -1827,6 +2946,7 @@ pub fn Tab::w(Self, Float) -> Self
 pub struct TabBar {
   // private fields
 }
+pub fn TabBar::a11y_label(Self, String) -> Self
 pub fn TabBar::child(Self, Tab) -> Self
 pub fn TabBar::children(Self, Array[Tab]) -> Self
 pub fn TabBar::context_menu(Self, (Int32, PopupMenu, @ui.Window, @ui.Context[PopupMenu]) -> PopupMenu) -> Self
@@ -2467,6 +3587,103 @@ pub fn ThemeTokens::copy(Self) -> Self
 pub fn ThemeTokens::from_colors(ThemeColor) -> Self
 pub fn ThemeTokens::reconcile(Self, ThemeColor, ThemeColor, Self) -> Unit
 
+pub struct TimeEditor {
+  // private fields
+}
+pub fn TimeEditor::bounds(Self, TimeSegment) -> (Int32, Int32)
+pub fn TimeEditor::clear_segment(Self) -> Bool
+pub fn TimeEditor::hour_cycle(Self) -> HourCycle
+pub fn TimeEditor::input_digit(Self, Int32) -> Bool
+pub fn TimeEditor::input_period(Self, Bool) -> Bool
+pub fn TimeEditor::label(Self, TimeSegment) -> String
+pub fn TimeEditor::move_segment(Self, Int32) -> Bool
+pub fn TimeEditor::new() -> Self
+pub fn TimeEditor::pending_digit(Self) -> Int32?
+pub fn TimeEditor::precision(Self) -> TimePrecision
+pub fn TimeEditor::segments(Self) -> Array[TimeSegment]
+pub fn TimeEditor::select_segment(Self, TimeSegment) -> Bool
+pub fn TimeEditor::selected_segment(Self) -> TimeSegment
+pub fn TimeEditor::set_hour_cycle(Self, HourCycle) -> Unit
+pub fn TimeEditor::set_precision(Self, TimePrecision) -> Unit
+pub fn TimeEditor::set_segment_value(Self, TimeSegment, Int32) -> Bool
+pub fn TimeEditor::set_time(Self, @time.PlainTime) -> Bool
+pub fn TimeEditor::step(Self, Int32) -> Bool
+pub fn TimeEditor::time(Self) -> @time.PlainTime
+pub fn TimeEditor::value(Self, TimeSegment) -> Int32
+
+pub struct TimeField {
+  // private fields
+}
+pub fn TimeField::a11y_label(Self, String) -> Self
+pub fn TimeField::disabled(Self, Bool) -> Self
+pub fn TimeField::hour_cycle(Self, HourCycle) -> Self
+pub fn TimeField::into_any(Self) -> @ui.AnyElement
+pub fn TimeField::invalid(Self, Bool) -> Self
+pub fn TimeField::large(Self) -> Self
+pub fn TimeField::new(String) -> Self
+pub fn TimeField::on_change(Self, (@time.PlainTime, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn TimeField::precision(Self, TimePrecision) -> Self
+pub fn TimeField::small(Self) -> Self
+pub fn[E : @ui.IntoElement] TimeField::suffix(Self, E) -> Self
+pub fn TimeField::value(Self, @time.PlainTime) -> Self
+pub fn TimeField::w(Self, Float) -> Self
+pub fn TimeField::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for TimeField
+pub impl @ui.RenderOnce for TimeField
+
+pub struct TimePicker {
+  // private fields
+}
+pub fn TimePicker::a11y_label(Self, String) -> Self
+pub fn TimePicker::disabled(Self, Bool) -> Self
+pub fn TimePicker::hour_cycle(Self, HourCycle) -> Self
+pub fn TimePicker::into_any(Self) -> @ui.AnyElement
+pub fn TimePicker::invalid(Self, Bool) -> Self
+pub fn TimePicker::new(String) -> Self
+pub fn TimePicker::on_change(Self, (@time.PlainTime, @ui.Window, @ui.App) -> Unit) -> Self
+pub fn TimePicker::precision(Self, TimePrecision) -> Self
+pub fn TimePicker::value(Self, @time.PlainTime) -> Self
+pub fn TimePicker::w(Self, Float) -> Self
+pub fn TimePicker::with_size(Self, Size) -> Self
+pub impl @ui.IntoElement for TimePicker
+pub impl @ui.RenderOnce for TimePicker
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TimePrecision {
+  Minute
+  Second
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TimeSegment {
+  Hour
+  Minute
+  Second
+  Period
+}
+
+pub struct TitleBar {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] TitleBar::child(Self, E) -> Self
+pub fn[E : @ui.IntoElement] TitleBar::control(Self, E) -> Self
+pub fn TitleBar::new() -> Self
+pub fn TitleBar::on_close_window(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn TitleBar::platform(Self, TitleBarPlatform) -> Self
+pub fn TitleBar::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn TitleBar::window_controls(Self, Bool) -> Self
+pub impl @ui.IntoElement for TitleBar
+pub impl @ui.RenderOnce for TitleBar
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TitleBarPlatform {
+  MacOS
+  Windows
+  Linux
+  Plain
+}
+pub fn TitleBarPlatform::current() -> Self
+
 pub struct Toggle {
   // private fields
 }
@@ -2487,6 +3704,7 @@ pub fn Toggle::tooltip_show_delay(Self, Double) -> Self
 pub fn Toggle::with_size(Self, Size) -> Self
 pub fn Toggle::with_variant(Self, ToggleVariant) -> Self
 pub fn Toggle::xsmall(Self) -> Self
+pub impl ToolbarControl for Toggle
 pub impl @ui.IntoElement for Toggle
 pub impl @ui.RenderOnce for Toggle
 
@@ -2517,6 +3735,36 @@ pub(all) enum ToggleVariant {
   Outline
 }
 
+pub struct Toolbar {
+  // private fields
+}
+pub fn[C : ToolbarControl] Toolbar::child(Self, C) -> Self
+pub fn Toolbar::child_with(Self, (Size) -> @ui.AnyElement) -> Self
+pub fn[E : @ui.IntoElement] Toolbar::content(Self, E) -> Self
+pub fn Toolbar::disabled(Self, Bool) -> Self
+pub fn Toolbar::medium(Self) -> Self
+pub fn Toolbar::new(String) -> Self
+pub fn Toolbar::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Toolbar::small(Self) -> Self
+pub fn Toolbar::with_size(Self, Size) -> Self
+pub fn Toolbar::xsmall(Self) -> Self
+pub impl @ui.IntoElement for Toolbar
+pub impl @ui.RenderOnce for Toolbar
+
+pub struct ToolbarGroup {
+  // private fields
+}
+pub fn[C : ToolbarControl] ToolbarGroup::child(Self, C) -> Self
+pub fn ToolbarGroup::child_with(Self, (Size) -> @ui.AnyElement) -> Self
+pub fn[E : @ui.IntoElement] ToolbarGroup::content(Self, E) -> Self
+pub fn ToolbarGroup::new(String) -> Self
+pub fn ToolbarGroup::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn ToolbarGroup::small(Self) -> Self
+pub fn ToolbarGroup::with_size(Self, Size) -> Self
+pub fn ToolbarGroup::xsmall(Self) -> Self
+pub impl @ui.IntoElement for ToolbarGroup
+pub impl @ui.RenderOnce for ToolbarGroup
+
 pub struct Tooltip {
   // private fields
 }
@@ -2541,6 +3789,86 @@ pub fn TooltipDefaults::show_delay(Self) -> Double
 pub fn TooltipDefaults::with_grace_period(Self, Double) -> Self
 pub fn TooltipDefaults::with_move_transition(Self, Bool) -> Self
 pub fn TooltipDefaults::with_show_delay(Self, Double) -> Self
+
+pub struct Tree {
+  // private fields
+}
+pub fn Tree::a11y_label(Self, String) -> Self
+pub fn Tree::id(Self, String) -> Self
+pub fn Tree::item(Self, (Int32, TreeEntry, TreeEntryState, @ui.Window, @ui.App) -> @ui.AnyElement) -> Self
+pub fn Tree::new(@ui.Entity[TreeState]) -> Self
+pub fn Tree::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub fn Tree::scroll_bounce(Self, Bool) -> Self
+pub impl @ui.IntoElement for Tree
+pub impl @ui.RenderOnce for Tree
+
+pub struct TreeEntry {
+  item : TreeItem
+  depth : Int32
+}
+pub fn TreeEntry::is_disabled(Self) -> Bool
+pub fn TreeEntry::is_expanded(Self) -> Bool
+pub fn TreeEntry::is_folder(Self) -> Bool
+pub fn TreeEntry::is_root(Self) -> Bool
+
+pub struct TreeEntryState {
+  selected : Bool
+  previous_selected : Bool
+  next_selected : Bool
+  lead : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TreeEvent {
+  Expanded(String)
+  Collapsed(String)
+  SelectionChanged
+  Confirmed(String)
+}
+
+pub struct TreeItem {
+  id : String
+  label : String
+  children : Array[TreeItem]
+  // private fields
+}
+pub fn TreeItem::ancestors(Self, String) -> Array[Self]?
+pub fn TreeItem::child(Self, Self) -> Self
+pub fn TreeItem::children(Self, Array[Self]) -> Self
+pub fn TreeItem::disabled(Self, Bool) -> Self
+pub fn TreeItem::expanded(Self, Bool) -> Self
+pub fn TreeItem::folder(Self, Bool) -> Self
+pub fn TreeItem::icon(Self, @icons.IconName) -> Self
+pub fn TreeItem::is_disabled(Self) -> Bool
+pub fn TreeItem::is_expanded(Self) -> Bool
+pub fn TreeItem::is_folder(Self) -> Bool
+pub fn TreeItem::is_loading(Self) -> Bool
+pub fn TreeItem::new(String, String) -> Self
+
+pub struct TreeState {
+  // private fields
+}
+pub fn TreeState::entries(Self) -> Array[TreeEntry]
+pub fn TreeState::entry(Self, Int32) -> TreeEntry?
+pub fn TreeState::events(Self) -> @ui.EventEmitter[TreeEvent]
+pub fn TreeState::focus(Self, @ui.Window) -> Unit
+pub fn TreeState::focus_handle(Self) -> @ui.FocusHandle
+pub fn TreeState::index_of(Self, String) -> Int32?
+pub fn TreeState::is_multiple(Self) -> Bool
+pub fn TreeState::new(@ui.Context[Self], multiple? : Bool, row_height? : Float) -> Self
+pub fn TreeState::reveal_item(Self, String, ListScrollStrategy, @ui.Context[Self]) -> Unit
+pub fn TreeState::scroll_to_item(Self, Int32, ListScrollStrategy) -> Unit
+pub fn TreeState::selected_ids(Self) -> Array[String]
+pub fn TreeState::selected_index(Self) -> Int32?
+pub fn TreeState::selected_indices(Self) -> Array[Int32]
+pub fn TreeState::selected_item(Self) -> TreeItem?
+pub fn TreeState::set_children(Self, String, Array[TreeItem], @ui.Context[Self]) -> Unit
+pub fn TreeState::set_items(Self, Array[TreeItem], @ui.Context[Self]) -> Unit
+pub fn TreeState::set_loading(Self, String, Bool, @ui.Context[Self]) -> Unit
+pub fn TreeState::set_selected_index(Self, Int32?, @ui.Context[Self]) -> Unit
+pub fn TreeState::set_selected_indices(Self, Array[Int32], @ui.Context[Self]) -> Unit
+pub fn TreeState::set_selected_item(Self, String?, @ui.Context[Self]) -> Unit
+pub fn TreeState::toggle_expand(Self, Int32, @ui.Context[Self]) -> Unit
 
 pub(all) enum ValueMapping {
   Linear
@@ -2601,6 +3929,7 @@ pub(open) trait ListDelegate {
   fn has_more(Self, @ui.App) -> Bool = _
   fn load_more_threshold(Self) -> Int32 = _
   fn load_more(Self, @ui.Window, @ui.Context[ListState[Self]]) -> Unit = _
+  fn row_semantics(Self, IndexPath, @ui.App) -> ListRowSemantics = _
 }
 
 pub(open) trait Selectable {
@@ -2613,6 +3942,7 @@ pub(open) trait Selectable {
 
 pub(open) trait TableChild {
   fn into_table_child(Self, Int32, Size) -> @ui.AnyElement
+  fn place(Self, Int32, Int32) -> (Int32, Int32) = _
 }
 
 pub(open) trait TableDelegate {
@@ -2644,4 +3974,8 @@ pub(open) trait TableDelegate {
   fn visible_rows_changed(Self, (Int32, Int32), @ui.Window, @ui.Context[TableState[Self]]) -> Unit = _
   fn visible_columns_changed(Self, (Int32, Int32), @ui.Window, @ui.Context[TableState[Self]]) -> Unit = _
   fn cell_text(Self, Int32, Int32, @ui.App) -> String = _
+}
+
+pub(open) trait ToolbarControl {
+  fn prepare(Self, Size) -> @ui.AnyElement
 }

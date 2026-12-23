@@ -8,7 +8,7 @@
 //
 // 和 gpui-kit 一样，放进组里的切换按钮自己的 `on_click` 会被组接管（组只记下点的是
 // 哪一项，再由组上的 `on_click` 汇总）；回车、空格触发的“键盘点击”不会传到组上的
-// `on_click`。没有读屏树，不登记按钮角色和按下状态。
+// `on_click`。读屏里每一项是带按下状态的按钮，语义点击走组的同一份汇总处理。
 
 ///|
 /// 切换按钮的样式。
@@ -40,6 +40,8 @@ pub struct Toggle {
   priv mut tooltip_show_delay : Double?
   priv mut on_click : ((Bool, @ui.Window, @ui.App) -> Unit)?
   priv mut refine : ((@ui.Div) -> @ui.Div)?
+  /// 读屏的点击在组里要走组的汇总处理（鼠标点击靠冒泡到组上，读屏的点击不冒泡）
+  priv mut a11y_activate : ((@ui.Window, @ui.App) -> Unit)?
 }
 
 ///|
@@ -57,6 +59,7 @@ pub fn Toggle::new(id : String) -> Toggle {
     tooltip_show_delay: None,
     on_click: None,
     refine: None,
+    a11y_activate: None,
   }
 }
 
@@ -254,7 +257,8 @@ pub impl @ui.RenderOnce for Toggle with fn render(self, window, app) {
   for child in self.children {
     match child {
       Label(text) => root.child(text) |> ignore
-      Icon(name) => root.child(@icons.icon(name).size(text_size)) |> ignore
+      Icon(name) =>
+        root.child(@icons.icon(name).size(text_size).decorative()) |> ignore
       Element(element) => root.child(element) |> ignore
     }
   }
@@ -266,7 +270,7 @@ pub impl @ui.RenderOnce for Toggle with fn render(self, window, app) {
     root.on_click((_, window, _) => window.stop_propagation()) |> ignore
   } else {
     let focus = window.use_focus_handle(self.id).tab_stop(true)
-    root.track_focus(focus).key_context("KitToggle") |> ignore
+    keep_typing(root).track_focus(focus).key_context("KitToggle") |> ignore
     if self.on_click is Some(handler) {
       root
       .on_click((_, window, app) => handler(!checked, window, app))
@@ -282,6 +286,25 @@ pub impl @ui.RenderOnce for Toggle with fn render(self, window, app) {
         border=if outline { 1.0 } else { 0.0 },
         line=Edge,
       )
+      |> ignore
+    }
+  }
+  if window.accessibility_recording() {
+    root.a11y_role(Button).a11y_toggled(if checked { True } else { False })
+    |> ignore
+    if disabled {
+      root.a11y_disabled() |> ignore
+    }
+    // 只有图标的切换按钮用提示文字当名字，否则读屏只能念“按钮”
+    if self.tooltip is Some(tip) {
+      if self.children.iter().all(child => child is Icon(_)) {
+        root.a11y_label(tip) |> ignore
+      } else {
+        root.a11y_hint(tip) |> ignore
+      }
+    }
+    if !disabled && self.a11y_activate is Some(activate) {
+      root.a11y_on_action(Click, (_, window, app) => activate(window, app))
       |> ignore
     }
   }
@@ -436,7 +459,7 @@ pub impl @ui.IntoElement for ToggleGroup with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for ToggleGroup with fn render(self, _window, app) {
+pub impl @ui.RenderOnce for ToggleGroup with fn render(self, window, app) {
   let disabled = self.disabled
   let single = self.single
   let count = self.items.length()
@@ -496,9 +519,11 @@ pub impl @ui.RenderOnce for ToggleGroup with fn render(self, _window, app) {
     row.child(item) |> ignore
   }
   let outer = @ui.div().id(self.id).child(row)
+  if window.accessibility_recording() {
+    outer.a11y_role(Group) |> ignore
+  }
   if !disabled && self.on_click is Some(handler) {
-    outer.on_click((_, window, app) => {
-      guard clicked.val is Some(ix) else { return }
+    let commit = (ix : Int32, window : @ui.Window, app : @ui.App) => {
       clicked.val = None
       // 单选的组清掉别的项；点选中的那项照样把它翻成没选中
       let next = if single {
@@ -508,8 +533,20 @@ pub impl @ui.RenderOnce for ToggleGroup with fn render(self, _window, app) {
       }
       next[ix] = !checks[ix]
       handler(next, window, app)
+    }
+    outer.on_click((_, window, app) => {
+      guard clicked.val is Some(ix) else { return }
+      commit(ix, window, app)
     })
     |> ignore
+    if window.accessibility_recording() {
+      // 读屏的点击只落在被点的那一项上，不会冒泡到组：直接走同一份汇总处理；组上的
+      // 处理只收冒泡，读屏里组本身不可点
+      outer.a11y_ignore_click() |> ignore
+      for ix, item in self.items {
+        item.a11y_activate = Some((window, app) => commit(ix, window, app))
+      }
+    }
   }
   outer.into_any()
 }

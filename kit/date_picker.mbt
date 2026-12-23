@@ -25,7 +25,18 @@ pub fn DatePicker::new(
 }
 
 ///|
-/// 自定义星期标题和单元格装饰，可用于显示节假日或日程标记。
+/// 当月的标题，按语言写：`March 2024`、`2024年3月`、`март 2024 г.`。月份名取自 `@i18n`
+/// 的数据包（`yMMMM` 骨架），传 `window.locale()` 就跟着界面语言。
+pub fn DatePicker::title(self : DatePicker, locale : @i18n.Locale) -> String {
+  let first_day = @i18n.DateTime::from_unix_millis(
+    self.first.to_int64() * 86400000L,
+  )
+  try! @i18n.format_skeleton(locale, first_day, "yMMMM")
+}
+
+///|
+/// 渲染月历。星期表头默认取 `window` 当前位置的语言对应的字符串表，`strings` 换成别的表，
+/// `weekday` 自定义表头文字（参数 0 是周一）；单元格装饰可用于显示节假日或日程标记。
 pub fn DatePicker::render(
   self : DatePicker,
   width : Float,
@@ -34,16 +45,38 @@ pub fn DatePicker::render(
   today? : Int32,
   adjacent~ : Bool = true,
   outline_today~ : Bool = false,
-  weekday~ : (Int32) -> String = i => ["M", "T", "W", "T", "F", "S", "S"][i],
+  weekday? : (Int32) -> String,
+  strings? : KitStrings,
+  window~ : @ui.Window,
   decorate? : (Int32, @ui.Div) -> Unit,
   foreground~ : @scene.Rgba = Theme::global().colors.foreground,
   muted~ : @scene.Rgba = Theme::global().colors.muted_foreground,
   accent~ : @scene.Rgba = Theme::global().colors.ring,
   hover~ : @scene.Rgba = Theme::global().colors.input,
 ) -> @ui.Div {
+  let labels = match strings {
+    Some(strings) => strings
+    None => KitStrings::of(window)
+  }
+  let weekday = match weekday {
+    Some(f) => f
+    // 字符串表里的星期周日在前，表头参数 0 是周一
+    None => i => labels.weekdays[(i + 1) % 7]
+  }
   let cw = width / 7
   let rh = row_height
   let grid = @ui.div().w(width).h(7 * rh).flex_none()
+  // 读屏要知道界面语言（日期的读法、“今天”）
+  let a11y : (@i18n.Locale, String)? = if window.accessibility_recording() {
+    Some((window.locale(), KitStrings::of(window).today))
+  } else {
+    None
+  }
+  if a11y is Some((locale, _)) {
+    // 行数含星期表头一行；日期格子报在网格里的行列，表头在第 0 行
+    grid.a11y_role(Grid).a11y_label(self.title(locale)).a11y_table_size(7, 7)
+    |> ignore
+  }
   let cell = (i : Int32) => {
     @ui.div()
     .absolute()
@@ -56,14 +89,15 @@ pub fn DatePicker::render(
     .justify_center()
   }
   for i in 0..<7 {
-    grid.child(
-      cell(i)
+    let head = cell(i)
       .text_color(muted)
       .text_size(10)
       .font_weight(600)
-      .child(weekday((self.week_start + i) % 7)),
-    )
-    |> ignore
+      .child(weekday((self.week_start + i) % 7))
+    if a11y is Some(_) {
+      head.a11y_role(ColumnHeader).a11y_cell(0, i) |> ignore
+    }
+    grid.child(head) |> ignore
   }
   let side = (rh - 2).min(cw - 2).min(26).max(0)
   for j in 0..<42 {
@@ -80,6 +114,17 @@ pub fn DatePicker::render(
       .hover(s => s.bg(hover))
       .active(s => s.bg(muted.opacity(0.25)))
       .on_click((_, w, app) => (self.select)(day, w, app))
+    if a11y is Some((locale, today_text)) {
+      b
+      .a11y_role(GridCell)
+      .a11y_label(date_label(locale, day))
+      .a11y_cell(j / 7 + 1, j % 7)
+      .a11y_selected(selected == Some(day))
+      |> ignore
+      if current {
+        b.a11y_description(today_text) |> ignore
+      }
+    }
     let n = @ui.div()
       .flex_row()
       .items_center()
@@ -116,4 +161,30 @@ pub fn DatePicker::render(
     grid.child(b) |> ignore
   }
   grid
+}
+
+///|
+/// 读屏读出的日期（`March 5, 2024`、`2024年3月5日`），按界面语言；数据包里没有这个
+/// 语言的格式时退回 `2024-03-05`。
+fn date_label(locale : @i18n.Locale, day : Int32) -> String {
+  let date = @i18n.DateTime::from_unix_millis(day.to_int64() * 86400000L)
+  @i18n.format_skeleton(locale, date, "yMMMMd") catch {
+    _ => {
+      let plain = try! @time.PlainDate::from_unix_day(day.to_int64())
+      "\{plain.year()}-\{plain.month()}-\{plain.day()}"
+    }
+  }
+}
+
+///|
+/// 上个月按钮的读屏名字，按界面语言。日期选择只画月历，翻月的按钮由使用方画：
+/// 图标按钮用 `Button::a11y_label(DatePicker::previous_month_label(window))`。
+pub fn DatePicker::previous_month_label(window : @ui.Window) -> String {
+  KitStrings::of(window).previous_month
+}
+
+///|
+/// 下个月按钮的读屏名字，见 `DatePicker::previous_month_label`。
+pub fn DatePicker::next_month_label(window : @ui.Window) -> String {
+  KitStrings::of(window).next_month
 }

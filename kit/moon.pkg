@@ -1,6 +1,7 @@
 import {
   "xlz-star/moonbow/icons",
   "xlz-star/moonbow/host",
+  "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/markdown",
   "xlz-star/moonbow/process",
   "xlz-star/moonbow/scene",
@@ -19,5 +20,3 @@ import {
 import {
   "xlz-star/moonbow/testing",
 } for "wbtest"
-
-supported_targets = "native"

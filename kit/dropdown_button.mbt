@@ -224,6 +224,9 @@ pub impl @ui.RenderOnce for DropdownButton with fn render(self, window, app) {
   if is_ghost {
     root.group(dropdown_button_group) |> ignore
   }
+  if window.accessibility_recording() {
+    root.a11y_role(Group) |> ignore
+  }
   if self.refine is Some(f) {
     f(root) |> ignore
   }
@@ -254,6 +257,9 @@ pub impl @ui.RenderOnce for DropdownButton with fn render(self, window, app) {
   }
   if self.menu is Some(menu) {
     let caret = Button::new(self.id + "-popup").dropdown_caret(true)
+    if window.accessibility_recording() {
+      caret.a11y_label(KitStrings::of(window).more) |> ignore
+    }
     // 菜单按钮：只有靠终点边的两个角圆，不画起点边的边框（和动作按钮的边框并成一条）
     caret.shape = {
       top_left: false,

@@ -317,6 +317,7 @@ pub impl @ui.RenderOnce for ListItem with fn render(self, window, app) {
       check.child(
         @icons.icon(icon)
         .size(Size::Small.icon_size())
+        .decorative()
         .text_color(c.muted_foreground),
       )
       |> ignore

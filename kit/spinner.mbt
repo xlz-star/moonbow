@@ -10,6 +10,8 @@ pub struct Spinner {
   priv mut speed : Double
   /// 缓动，默认缓入缓出
   priv mut easing : (Float) -> Float
+  /// 不给读屏登记（按钮里的转圈，按钮自己已经标成忙碌）
+  priv mut silent : Bool
 }
 
 ///|
@@ -20,6 +22,7 @@ pub fn Spinner::new() -> Spinner {
     color: None,
     speed: 800.0,
     easing: @ui.ease_in_out,
+    silent: false,
   }
 }
 
@@ -78,14 +81,22 @@ pub impl @ui.IntoElement for Spinner with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for Spinner with fn render(self, _window, _app) {
+pub impl @ui.RenderOnce for Spinner with fn render(self, window, _app) {
   let size = self.size.icon_size()
-  let icon = @icons.icon(self.icon).size(size)
+  let icon = @icons.icon(self.icon).size(size).decorative()
   if self.color is Some(color) {
     icon.text_color(color) |> ignore
   }
   let full_turn = Float::from_double(@math.PI * 2.0)
-  @ui.div().flex_none().size(size).child(icon)
+  let root = @ui.div().flex_none().size(size).child(icon)
+  if !self.silent && window.accessibility_recording() {
+    root
+    .a11y_role(ProgressIndicator)
+    .a11y_label(KitStrings::of(window).loading)
+    .a11y_busy()
+    |> ignore
+  }
+  root
   |> @ui.with_animation(
     "spinner",
     @ui.Animation::new(self.speed).repeat().with_easing(self.easing),

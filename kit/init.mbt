@@ -27,4 +27,11 @@ pub fn setup(app : @ui.App) -> Unit {
   app.bind_keys(table_bindings())
   app.bind_keys(list_bindings() + select_bindings() + combobox_bindings())
   app.bind_keys(radio_group_bindings())
+  app.bind_keys(
+    tree_bindings() +
+    sidebar_bindings() +
+    toolbar_bindings() +
+    form_bindings() +
+    hover_card_bindings(),
+  )
 }

@@ -5,7 +5,8 @@
 // 要不要真的合上由调用方决定。内容按弹簧展开（`motion_reveal`），收起之后等弹簧停稳才
 // 卸载，开了“减少动态效果”时一直挂着、直接跳到目标高度。
 //
-// 与 gpui-kit 的不同：没有读屏树，标题行不登记 `Button` 角色和展开状态。
+// 读屏里：标题行是带展开状态的按钮，读屏的点击、展开、收起和鼠标点标题走同一份
+// 逻辑；内容面板是分组，名字取标题。
 
 ///|
 /// 折叠面板的一项：标题行加点开才看得见的内容。用 `Accordion::item` 创建。
@@ -240,6 +241,8 @@ fn AccordionItem::render_item(
   size : Size,
   disabled : Bool,
   on_toggle : (Bool) -> Unit,
+  commit : (@ui.Window, @ui.App) -> Unit,
+  count : Int32,
 ) -> @ui.AnyElement {
   let theme = Theme::global()
   let c = theme.colors
@@ -287,7 +290,9 @@ fn AccordionItem::render_item(
       },
     )
   if self.icon is Some(icon) {
-    title_row.child(@icons.icon(icon).size(size.icon_size()).flex_none())
+    title_row.child(
+      @icons.icon(icon).size(size.icon_size()).flex_none().decorative(),
+    )
     |> ignore
   }
   trigger.child(title_row.child(self.title)) |> ignore
@@ -302,11 +307,43 @@ fn AccordionItem::render_item(
       .child(
         @icons.icon(ChevronDown)
         .size(Size::XSmall.icon_size())
+        .decorative()
         .text_color(c.muted_foreground),
       ),
     )
     |> ignore
     trigger.on_click((_, _, _) => on_toggle(!open)) |> ignore
+  }
+  if window.accessibility_recording() {
+    trigger
+    .a11y_role(Button)
+    .a11y_expanded(open)
+    .a11y_position(index + 1, count)
+    |> ignore
+    if open {
+      // 收起的面板不在树里，引用它会指到别处同名的面板上
+      trigger.a11y_controls(["panel-\{index}"]) |> ignore
+    }
+    if disabled {
+      trigger.a11y_disabled() |> ignore
+    } else {
+      // 读屏的点击不会冒泡到面板：把“交给调用方”也登记进来，和鼠标点标题一致
+      trigger
+      .a11y_on_action(Click, (_, window, app) => commit(window, app))
+      .a11y_on_expand((window, app) => {
+        if !open {
+          on_toggle(true)
+          commit(window, app)
+        }
+      })
+      .a11y_on_collapse((window, app) => {
+        if open {
+          on_toggle(false)
+          commit(window, app)
+        }
+      })
+      |> ignore
+    }
   }
   let item = v_flex()
     .id("item-\{index}")
@@ -333,8 +370,7 @@ fn AccordionItem::render_item(
       f(content) |> ignore
     }
     content.children(self.children) |> ignore
-    item.child(
-      @ui.div()
+    let panel = @ui.div()
       .id("panel-\{index}")
       .w_full()
       .child(
@@ -343,9 +379,15 @@ fn AccordionItem::render_item(
           progress,
           content.into_any(),
         ),
-      ),
-    )
-    |> ignore
+      )
+    if window.accessibility_recording() {
+      panel.a11y_role(Group).a11y_labelled_by(["trigger-\{index}"]) |> ignore
+      if !open {
+        // 收起动画里、开了“减少动态效果”时内容还挂着（高度为 0），读屏不该读到
+        panel.a11y_hidden() |> ignore
+      }
+    }
+    item.child(panel) |> ignore
   }
   if self.refine is Some(f) {
     f(item) |> ignore
@@ -367,7 +409,18 @@ pub impl @ui.RenderOnce for Accordion with fn render(self, window, app) {
       open_indices.val.push(i)
     }
   }
+  let commit = (window : @ui.Window, app : @ui.App) => {
+    if self.on_toggle_click is Some(handler) && !self.disabled {
+      let indices = open_indices.val.copy()
+      indices.sort()
+      handler(indices, window, app)
+    }
+  }
   let root = v_flex().id(self.id).size_full()
+  if window.accessibility_recording() {
+    // 根上的 `on_click` 只是收标题冒泡上来的点击（见下面），读屏里面板本身不可点
+    root.a11y_role(Group).a11y_ignore_click() |> ignore
+  }
   if self.bordered {
     root
     .border(1.0)
@@ -403,17 +456,14 @@ pub impl @ui.RenderOnce for Accordion with fn render(self, window, app) {
         self.size,
         disabled,
         on_toggle,
+        commit,
+        self.items.length(),
       ),
     )
     |> ignore
   }
-  if self.on_toggle_click is Some(handler) && !self.disabled {
-    root.on_click((_, window, app) => {
-      let indices = open_indices.val.copy()
-      indices.sort()
-      handler(indices, window, app)
-    })
-    |> ignore
+  if self.on_toggle_click is Some(_) && !self.disabled {
+    root.on_click((_, window, app) => commit(window, app)) |> ignore
   }
   root.into_any()
 }

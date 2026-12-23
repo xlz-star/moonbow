@@ -13,7 +13,7 @@ pub fn combobox_bindings() -> Array[@ui.KeyBinding] {
     @ui.KeyBinding::new("up", select_up, context="Combobox"),
     @ui.KeyBinding::new("down", select_down, context="Combobox"),
     @ui.KeyBinding::new("enter", confirm, context="Combobox"),
-    @ui.KeyBinding::new(secondary_key, confirm_secondary, context="Combobox"),
+    @ui.KeyBinding::new(secondary_key(), confirm_secondary, context="Combobox"),
     @ui.KeyBinding::new("escape", cancel, context="Combobox"),
   ]
 }

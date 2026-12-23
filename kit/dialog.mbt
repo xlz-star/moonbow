@@ -204,13 +204,13 @@ fn DialogButtonProps::close_handler(self : DialogButtonProps) -> DialogClosed {
 ///|
 fn DialogButtonProps::render_ok(
   self : DialogButtonProps,
-  _window : @ui.Window,
+  window : @ui.Window,
   _app : @ui.App,
 ) -> @ui.AnyElement {
   DialogButton::{
     anchor_key: "dialog-ok-anchor",
     button: Button::new("ok")
-    .label(self.ok_text.unwrap_or("确定"))
+    .label(self.ok_text.unwrap_or(KitStrings::of(window).ok))
     .with_variant(self.ok_variant.unwrap_or(ButtonVariant::Primary)),
     action: confirm,
   }
@@ -220,13 +220,13 @@ fn DialogButtonProps::render_ok(
 ///|
 fn DialogButtonProps::render_cancel(
   self : DialogButtonProps,
-  _window : @ui.Window,
+  window : @ui.Window,
   _app : @ui.App,
 ) -> @ui.AnyElement {
   DialogButton::{
     anchor_key: "dialog-cancel-anchor",
     button: Button::new("cancel")
-    .label(self.cancel_text.unwrap_or("取消"))
+    .label(self.cancel_text.unwrap_or(KitStrings::of(window).cancel))
     .with_variant(self.cancel_variant.unwrap_or(ButtonVariant::Default)),
     action: cancel,
   }
@@ -837,6 +837,13 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
       }
     })
     .popup(positioner)
+  if window.accessibility_recording() {
+    host.alert = self.alert
+    // 标题、描述零件的元素编号固定，读屏里它们是对话框的名字和说明
+    host.labelled_by = ["dialog-title"]
+    host.a11y_hidden = closing
+    host.described_by = ["dialog-description"]
+  }
   if props.overlay && !closing {
     host.backdrop(
       @ui.div()

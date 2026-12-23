@@ -216,16 +216,13 @@ pub fn AppMenuBar::menu_bounds(
 }
 
 ///|
-pub impl @ui.Render for AppMenuBar with fn render(self, _window, cx) {
+pub impl @ui.Render for AppMenuBar with fn render(self, window, cx) {
   for menu in self.stale {
     menu.read(cx.app()).release(cx.app())
     cx.app().release(menu)
   }
   self.stale.clear()
-  @ui.div()
-  .size_full()
-  .child(
-    h_flex()
+  let bar = h_flex()
     .id("app-menu-bar")
     .key_context(app_menu_bar_context)
     .on_action(
@@ -244,8 +241,13 @@ pub impl @ui.Render for AppMenuBar with fn render(self, _window, cx) {
     .gap_x(4.0)
     .overflow_x_scroll(self.scroll)
     .hide_scrollbars()
-    .children(self.menus),
-  )
+    .children(self.menus)
+  if window.accessibility_recording() {
+    bar.a11y_role(MenuBar) |> ignore
+  }
+  @ui.div()
+  .size_full()
+  .child(bar)
   .child(ScrollableMask::vertical_wheel(self.scroll))
   .into_any()
 }
@@ -340,6 +342,12 @@ fn AppMenu::build_popup_menu(
         menu.with_menu_items(items, window, cx)
       })
       popup_menu.update(app, (menu, _) => {
+        // 触屏上点别的菜单名直接换过去，不用点两次
+        menu.press_through = Some((position, app) => {
+          menu_bar.read(app).menus
+          .iter()
+          .any(name => name.read(app).bounds.contains(position.x, position.y))
+        })
         // 顶层菜单里按左右键没有子菜单可开合时，换到相邻的菜单
         menu.edge_handler = Some((is_left, window, app) => {
           menu_bar.update(app, (bar, cx) => {
@@ -442,8 +450,7 @@ impl @ui.Render for AppMenu with fn render(self, window, cx) {
         this.handle_hover(hovered, window, cx)
       }),
     )
-  root.child(
-    @ui.div()
+  let trigger = @ui.div()
     .id("trigger")
     // 点菜单名不拖动窗口
     .on_mouse_down(Left, (_, window, app) => {
@@ -470,9 +477,20 @@ impl @ui.Render for AppMenu with fn render(self, window, cx) {
           })
         },
       }),
-    ),
-  )
-  |> ignore
+    )
+  if window.accessibility_recording() {
+    // 菜单名合成一个“有弹出菜单的菜单项”：点击、展开、收起都切换它的菜单
+    trigger
+    .a11y_role(MenuItem)
+    .a11y_merge_descendants()
+    .a11y_has_popup(Menu)
+    .a11y_expanded(is_open)
+    .a11y_on_action(Click, (_, window, app) => toggle(window, app))
+    .a11y_on_expand((window, app) => if !is_open { toggle(window, app) })
+    .a11y_on_collapse((window, app) => if is_open { toggle(window, app) })
+    |> ignore
+  }
+  root.child(trigger) |> ignore
   if is_open {
     // 菜单画在菜单名下面，4 像素的间距
     root.child(

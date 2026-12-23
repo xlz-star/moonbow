@@ -65,6 +65,9 @@ pub struct PopupMenuItem {
   priv mut danger : Bool
   priv mut action : @ui.Action?
   priv mut handler : ((@ui.ClickEvent, @ui.Window, @ui.App) -> Unit)?
+  /// 勾选项：显式调用过 `checked`（不管勾没勾）。读屏里它是带勾选状态的菜单项，
+  /// 没勾的也要报“没勾选”，而不是普通的菜单项
+  priv mut checkable : Bool
 }
 
 ///|
@@ -77,6 +80,7 @@ fn PopupMenuItem::make(kind : ItemKind) -> PopupMenuItem {
     danger: false,
     action: None,
     handler: None,
+    checkable: false,
   }
 }
 
@@ -123,7 +127,7 @@ fn open_url(url : String) -> Unit {
     url.has_prefix("mailto:") else {
     return
   }
-  (@process.spawn(@host.opener(), [url]) catch { _ => return }) |> ignore
+  @process.open(url)
 }
 
 ///|
@@ -189,7 +193,10 @@ pub fn PopupMenuItem::checked(
   checked : Bool,
 ) -> PopupMenuItem {
   match self.kind {
-    Item(_, _) | Element(_) => self.checked = checked
+    Item(_, _) | Element(_) => {
+      self.checked = checked
+      self.checkable = true
+    }
     _ => ()
   }
   self
@@ -301,6 +308,9 @@ pub struct PopupMenu {
   priv dismiss_listeners : Array[(@ui.Window, @ui.App) -> Unit]
   /// 顶层菜单按左右键没人处理时（没有子菜单可开合）交给它：菜单栏用它切换菜单
   priv mut edge_handler : ((Bool, @ui.Window, @ui.App) -> Unit)?
+  /// 点在菜单外面的这个位置时，除了关闭菜单还要把这次按下交给下面的元素：菜单栏
+  /// 用它让触屏点别的菜单名时直接换过去
+  priv mut press_through : ((@ui.Point, @ui.App) -> Bool)?
 }
 
 ///|
@@ -335,6 +345,7 @@ pub fn PopupMenu::new(app : @ui.App) -> PopupMenu {
     pointer_selected: false,
     dismiss_listeners: [],
     edge_handler: None,
+    press_through: None,
   }
 }
 
@@ -797,13 +808,15 @@ pub fn PopupMenu::with_menu_items(
   for item in items {
     match item {
       // 应用菜单的每一项都有勾选状态，没勾选的不能当作“可勾选的选项”
-      Action(name~, action~, checked~, disabled~) =>
-        self.menu_items.push(
-          PopupMenuItem::new(name)
+      Action(name~, action~, checked~, disabled~) => {
+        let entry = PopupMenuItem::new(name)
           .action(action)
           .disabled(disabled)
-          .checked(checked),
-        )
+          .checked(checked)
+        // 应用菜单的每一项都有勾选状态，没勾选的不是“可勾选的选项”
+        entry.checkable = checked
+        self.menu_items.push(entry)
+      }
       Separator => self.separator() |> ignore
       Submenu(submenu) =>
         self.submenu(submenu.name, window, cx, (menu, window, cx) => {
@@ -1294,7 +1307,26 @@ fn PopupMenu::handle_dismiss(
   if self.active_submenu() is Some(_) {
     return
   }
+  // 常驻在页面里的菜单没有登记关闭，点外面关不掉它：吞掉的话整页都点不动。子菜单能收起
+  let closes = self.parent_menu is Some(_) || !self.dismiss_listeners.is_empty()
+  let consume = closes && !self.presses_through(position, cx.app())
   self.dismiss(window, cx)
+  if consume {
+    consume_touch_dismiss(window)
+  }
+}
+
+///|
+/// 按顶层菜单的 `press_through` 判断。
+fn PopupMenu::presses_through(
+  self : PopupMenu,
+  position : @ui.Point,
+  app : @ui.App,
+) -> Bool {
+  if self.parent_menu is Some(parent) && parent.upgrade() is Some(parent) {
+    return parent.read(app).presses_through(position, app)
+  }
+  self.press_through is Some(f) && f(position, app)
 }
 
 ///|
@@ -1401,7 +1433,7 @@ fn menu_icon_size() -> Float {
 
 ///|
 fn menu_icon(name : @icons.IconName, color : @scene.Rgba?) -> @ui.AnyElement {
-  let icon = @icons.icon(name).size(menu_icon_size())
+  let icon = @icons.icon(name).size(menu_icon_size()).decorative()
   match color {
     Some(color) => icon.text_color(color).into_any()
     None => icon.into_any()
@@ -1586,6 +1618,7 @@ fn PopupMenu::render_item(
           .child(
             @icons.icon(ExternalLink)
             .size(menu_icon_size())
+            .decorative()
             .text_color(theme.colors.muted_foreground),
           ),
         )
@@ -1624,6 +1657,7 @@ fn PopupMenu::render_item(
         .child(
           @icons.icon(menu_chevron(app))
           .size(menu_icon_size())
+          .decorative()
           .text_color(theme.colors.muted_foreground),
         ),
       )
@@ -1633,6 +1667,50 @@ fn PopupMenu::render_item(
         div.child(self.render_submenu(ix, menu)) |> ignore
       }
       div
+    }
+  }
+  if window.accessibility_recording() {
+    match item.kind {
+      // 分隔线是纯装饰；小标题是不能选的静态文字
+      Separator | Label(_) => ()
+      Item(_, _) | Element(_) =>
+        if item.checkable || item.checked {
+          div
+          .a11y_role(MenuItemCheckBox)
+          .a11y_toggled(if item.checked { True } else { False })
+          |> ignore
+        } else {
+          div.a11y_role(MenuItem) |> ignore
+        }
+      Submenu(_, _) => {
+        div
+        .a11y_role(MenuItem)
+        .a11y_has_popup(Menu)
+        .a11y_expanded(selected && !item.disabled)
+        |> ignore
+        if !item.disabled {
+          // 展开：和键盘的右键一样选中这一项并把焦点交给子菜单；收起：取消选中
+          div
+          .a11y_on_expand(
+            cx.handler((this, window, cx) => {
+              this.selected_index = Some(ix)
+              this.pointer_selected = false
+              this.select_submenu(window, cx) |> ignore
+            }),
+          )
+          .a11y_on_collapse(
+            cx.handler((this, window, cx) => {
+              this.selected_index = None
+              this.focus_handle.focus(window)
+              cx.notify()
+            }),
+          )
+          |> ignore
+        }
+      }
+    }
+    if item.disabled {
+      div.a11y_disabled() |> ignore
     }
   }
   div.child(
@@ -1745,45 +1823,54 @@ pub impl @ui.Render for PopupMenu with fn render(self, window, cx) {
     items.child(self.render_item(ix, item, options, window, cx)) |> ignore
   }
   let app = cx.app()
-  popover_style(v_flex())
-  .id("popup-menu")
-  .key_context(menu_context)
-  .track_focus(self.focus_handle)
-  .on_action(select_up, cx.handler((this, _, cx) => this.select_up(cx)))
-  .on_action(select_down, cx.handler((this, _, cx) => this.select_down(cx)))
-  .on_action(
-    select_left,
-    cx.handler((this, window, cx) => this.select_left(window, cx)),
-  )
-  .on_action(
-    select_right,
-    cx.handler((this, window, cx) => this.select_right(window, cx)),
-  )
-  .on_action(
-    confirm,
-    cx.handler((this, window, cx) => this.confirm(window, cx)),
-  )
-  .on_action(cancel, cx.handler((this, window, cx) => this.dismiss(window, cx)))
-  .on_mouse_down_out(
-    cx.listener((this, event : @ui.MouseDownEvent, window, cx) => {
-      this.handle_dismiss(event.position, window, cx)
-    }),
-  )
-  .occlude()
-  .child(items)
-  // 量菜单自己：不放在滚动的 `items` 容器里，铺满的探针会算进可滚动的内容，
-  // 加上容器的内边距，装得下的菜单也变得能滚动
-  .child(
-    MenuProbe::new(bounds => {
-      let width_changed = self.bounds.width != bounds.width
-      self.bounds = bounds
-      // 菜单变宽、变窄会改变父菜单里子菜单的位置：让父菜单重画
-      if width_changed && self.parent_menu is Some(parent) {
-        if parent.upgrade() is Some(parent) {
-          parent.notify(app)
+  let root = popover_style(v_flex())
+    .id("popup-menu")
+    .key_context(menu_context)
+    .track_focus(self.focus_handle)
+    .on_action(select_up, cx.handler((this, _, cx) => this.select_up(cx)))
+    .on_action(select_down, cx.handler((this, _, cx) => this.select_down(cx)))
+    .on_action(
+      select_left,
+      cx.handler((this, window, cx) => this.select_left(window, cx)),
+    )
+    .on_action(
+      select_right,
+      cx.handler((this, window, cx) => this.select_right(window, cx)),
+    )
+    .on_action(
+      confirm,
+      cx.handler((this, window, cx) => this.confirm(window, cx)),
+    )
+    .on_action(
+      cancel,
+      cx.handler((this, window, cx) => this.dismiss(window, cx)),
+    )
+    .on_mouse_down_out(
+      cx.listener((this, event : @ui.MouseDownEvent, window, cx) => {
+        this.handle_dismiss(event.position, window, cx)
+      }),
+    )
+    .occlude()
+    .child(items)
+    // 量菜单自己：不放在滚动的 `items` 容器里，铺满的探针会算进可滚动的内容，
+    // 加上容器的内边距，装得下的菜单也变得能滚动
+    .child(
+      MenuProbe::new(bounds => {
+        let width_changed = self.bounds.width != bounds.width
+        self.bounds = bounds
+        // 菜单变宽、变窄会改变父菜单里子菜单的位置：让父菜单重画
+        if width_changed && self.parent_menu is Some(parent) {
+          if parent.upgrade() is Some(parent) {
+            parent.notify(app)
+          }
         }
-      }
-    }),
-  )
-  .into_any()
+      }),
+    )
+  if window.accessibility_recording() {
+    root
+    .a11y_role(Menu)
+    .a11y_on_dismiss(cx.handler((this, window, cx) => this.dismiss(window, cx)))
+    |> ignore
+  }
+  root.into_any()
 }

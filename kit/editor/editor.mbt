@@ -11,6 +11,8 @@ pub struct Editor {
   priv mut first : Int32
   priv mut inset : Float
   priv mut scroll_x : Float
+  /// 上一帧横向最多能滚到哪里
+  priv mut max_scroll_x : Float
   priv mut reveal : Bool
   priv mut dragging : Bool
   priv mut goal : Float?
@@ -46,6 +48,7 @@ pub fn Editor::new(
     first: 1,
     inset: 0,
     scroll_x: 0,
+    max_scroll_x: 0,
     reveal: true,
     dragging: false,
     goal: None,
@@ -207,81 +210,142 @@ fn Editor::register(self : Editor, w : @ui.Window, change : () -> Unit) -> Unit 
 }
 
 ///|
+/// 读屏语义：文本框的值、选区和占位文字，读屏设值、替换选中文字、改选区走和键盘、
+/// 输入法同一份编辑逻辑（`Document`）。只在读屏订阅时调用。
+fn Editor::describe(
+  self : Editor,
+  root : @ui.Div,
+  label : String?,
+  placeholder : String?,
+  multiline : Bool,
+  on_change : () -> Unit,
+) -> Unit {
+  let doc = self.doc
+  let edited = (change : () -> Unit, w : @ui.Window) => {
+    let old = doc.revision()
+    change()
+    self.changed()
+    w.refresh()
+    if old != doc.revision() {
+      on_change()
+    }
+  }
+  root.a11y_text_area(
+    doc.text(),
+    doc.anchor(),
+    doc.cursor(),
+    multiline~,
+    placeholder?,
+    on_set_value=(value, w, _) => {
+      edited(
+        () => doc.insert(self.normalize(value), target=(0, doc.text().length())),
+        w,
+      )
+    },
+    on_replace_selection=(value, w, _) => {
+      edited(() => doc.insert(self.normalize(value)), w)
+    },
+    on_select=(anchor, focus, w, _) => {
+      edited(() => doc.select(anchor, focus), w)
+    },
+  )
+  |> ignore
+  if label is Some(name) {
+    root.a11y_label(name) |> ignore
+  }
+}
+
+///|
+/// 读屏里编辑器是文本框：有占位文字时是单行，否则是多行，带值、选区，以及设值、替换
+/// 选中、改选区的动作。`a11y_label` 是读屏读出的名字，没设时单行输入取占位文字，多行
+/// 没有名字。
 pub fn Editor::element(
   self : Editor,
   style : Style,
   hits~ : Array[(Int32, Int32)] = [],
   on_change~ : () -> Unit = () => (),
+  window~ : @ui.Window,
+  a11y_label? : String,
 ) -> @ui.Div {
   let doc = self.doc
-  @ui.div()
-  .flex_row()
-  .items_stretch()
-  .min_h(0)
-  .min_w(0)
-  .flex_1()
-  .cursor(Text)
-  .track_focus(self.focus)
-  .on_key_down((e, w, _) => {
-    let old = doc.revision()
-    if self.key(e.keystroke, w) {
-      w.stop_propagation()
-    }
-    if old != doc.revision() {
-      on_change()
-    }
-  })
-  .on_blur((_, w, _) => {
-    self.dragging = false
-    doc.break_group()
-    if doc.marked() is Some(_) {
-      doc.cancel_composition()
-      w.reset_ime()
-      on_change()
-    }
-  })
-  .on_mouse_down(Left, (e, w, _) => {
-    guard self.page is Some(p) else { return }
-    self.activate(w)
-    if doc.marked() is Some(_) {
-      doc.cancel_composition()
-      w.reset_ime()
-      on_change()
-    }
-    let at = self.index(p, e.position)
-    let clicks = w.click_count()
-    if clicks >= 3 ||
-      (
-        self.placeholder is None &&
-        style.numbers &&
-        e.position.x < p.bounds.x - 4
-      ) {
-      doc.select_line(at)
-    } else if clicks == 2 {
-      doc.select_word(at)
-    } else {
-      doc.move_to(at, selecting=e.modifiers.shift)
-      self.dragging = true
-    }
-    w.stop_propagation()
-  })
-  .on_scroll_wheel((e, w, _) => {
-    if self.placeholder is None {
-      if e.modifiers.shift && !style.wrap {
-        self.scroll_x -= e.delta_y
-      } else {
-        self.inset -= e.delta_y
+  let root = @ui.div()
+    .flex_row()
+    .items_stretch()
+    .min_h(0)
+    .min_w(0)
+    .flex_1()
+    .cursor(Text)
+    .track_focus(self.focus)
+    .on_key_down((e, w, _) => {
+      let old = doc.revision()
+      if self.key(e.keystroke, w) {
+        w.stop_propagation()
       }
-      self.scroll_x -= e.delta_x
-      self.reveal = false
-      w.refresh()
+      if old != doc.revision() {
+        on_change()
+      }
+    })
+    .on_blur((_, w, _) => {
+      self.dragging = false
+      doc.break_group()
+      if doc.marked() is Some(_) {
+        doc.cancel_composition()
+        w.reset_ime()
+        on_change()
+      }
+    })
+    .on_mouse_down(Left, (e, w, _) => {
+      guard self.page is Some(p) else { return }
+      self.activate(w)
+      if doc.marked() is Some(_) {
+        doc.cancel_composition()
+        w.reset_ime()
+        on_change()
+      }
+      let at = self.index(p, e.position)
+      let clicks = w.click_count()
+      if clicks >= 3 ||
+        (
+          self.placeholder is None &&
+          style.numbers &&
+          e.position.x < p.bounds.x - 4
+        ) {
+        doc.select_line(at)
+      } else if clicks == 2 {
+        doc.select_word(at)
+      } else {
+        doc.move_to(at, selecting=e.modifiers.shift)
+        self.dragging = true
+      }
       w.stop_propagation()
-    }
-  })
-  .child(
-    @ui.canvas((bounds, w) => {
-      self.paint(w, bounds, style, hits)
-      self.register(w, on_change)
-    }).flex_1(),
-  )
+    })
+    .on_scroll_wheel((e, w, _) => {
+      if self.placeholder is None {
+        let (dx, dy) = if e.modifiers.shift && !style.wrap {
+          (e.delta_x + e.delta_y, 0.0F)
+        } else {
+          (e.delta_x, e.delta_y)
+        }
+        if self.scroll_by(dx, dy) {
+          w.refresh()
+        }
+        w.stop_propagation()
+      }
+    })
+    .child(
+      @ui.canvas((bounds, w) => {
+        self.paint(w, bounds, style, hits)
+        self.register(w, on_change)
+      }).flex_1(),
+    )
+  if window.accessibility_recording() {
+    self.describe(
+      root,
+      a11y_label,
+      self.placeholder,
+      self.placeholder is None,
+      on_change,
+    )
+  }
+  root
 }

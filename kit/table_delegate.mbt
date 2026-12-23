@@ -216,7 +216,7 @@ impl TableDelegate with fn render_empty(_self, _window, _cx) {
   .size_full()
   .justify_center()
   .text_color(Theme::global().colors.muted_foreground.opacity(0.6))
-  .child(@icons.icon(Inbox).size(rem(3.0)))
+  .child(@icons.icon(Inbox).size(rem(3.0)).decorative())
   .into_any()
 }
 

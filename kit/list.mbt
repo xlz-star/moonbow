@@ -17,7 +17,7 @@ pub fn list_bindings() -> Array[@ui.KeyBinding] {
   [
     @ui.KeyBinding::new("escape", cancel, context="List"),
     @ui.KeyBinding::new("enter", confirm, context="List"),
-    @ui.KeyBinding::new(secondary_key, confirm_secondary, context="List"),
+    @ui.KeyBinding::new(secondary_key(), confirm_secondary, context="List"),
     @ui.KeyBinding::new("up", select_up, context="List"),
     @ui.KeyBinding::new("down", select_down, context="List"),
   ]
@@ -32,6 +32,16 @@ pub(all) enum ListEvent {
   Confirm(IndexPath)
   /// 按 Esc 取消选中
   Cancel
+}
+
+///|
+/// 列表的一行给读屏的补充信息，见 `ListDelegate::row_semantics`。
+pub(all) struct ListRowSemantics {
+  /// 这一行是不是“已选中的值”（下拉框里确认过、画了对勾的那一项）；`None` 时读屏
+  /// 报的选中状态取键盘光标所在的行
+  checked : Bool?
+  /// 禁用的行：读屏读得到，点不动
+  disabled : Bool
 }
 
 ///|
@@ -97,6 +107,9 @@ pub(open) trait ListDelegate {
   /// 加载更多数据。滚到接近底部时会一直调用，所以要自己检查是否还有、是否
   /// 正在加载。
   fn load_more(Self, @ui.Window, @ui.Context[ListState[Self]]) -> Unit = _
+  /// 读屏用：第 `ix` 行的补充信息（是不是已选中的值、是不是禁用），默认没有额外
+  /// 信息：行的“选中”取键盘光标所在的行。只在读屏订阅时调用。
+  fn row_semantics(Self, IndexPath, @ui.App) -> ListRowSemantics = _
 }
 
 ///|
@@ -120,13 +133,19 @@ impl ListDelegate with fn render_section_footer(_, _, _, _) {
 }
 
 ///|
-impl ListDelegate with fn render_empty(_, _, _) {
+impl ListDelegate with fn render_empty(_, window, _) {
   let theme = Theme::global()
   h_flex()
   .size_full()
   .justify_center()
   .text_color(theme.colors.muted_foreground.opacity(0.6))
-  .child(@icons.icon(Inbox).size(rem(3.0)))
+  .child(
+    v_flex()
+    .items_center()
+    .gap(rem(0.5))
+    .child(@icons.icon(Inbox).size(rem(3.0)).decorative())
+    .child(KitStrings::of(window).empty),
+  )
   .into_any()
 }
 
@@ -176,6 +195,11 @@ impl ListDelegate with fn load_more(_, _, _) {
 }
 
 ///|
+impl ListDelegate with fn row_semantics(_, _, _) {
+  { checked: None, disabled: false, }
+}
+
+///|
 priv struct ListOptions {
   mut size : Size
   mut search_placeholder : String?
@@ -186,6 +210,8 @@ priv struct ListOptions {
   mut padding : Float
   /// 纵向到头时是否回弹；没设置时按平台默认，见 `ScrollBounce::enabled_by_default`
   mut scroll_bounce : Bool?
+  /// 读屏读出的列表名字
+  mut a11y_label : String?
 }
 
 ///|
@@ -198,12 +224,9 @@ fn ListOptions::new() -> ListOptions {
     hold_items_height: false,
     padding: 0.0,
     scroll_bounce: None,
+    a11y_label: None,
   }
 }
-
-///|
-/// 搜索框默认的提示文字。
-let list_search_placeholder : String = "搜索"
 
 ///|
 /// 列表的状态，对应 gpui-kit 的 `ListState`：用 `ListState::new` 在实体里创建，
@@ -232,6 +255,8 @@ pub struct ListState[D] {
   priv mut search_timer : @ui.Timer?
   priv mut load_more_timer : @ui.Timer?
   priv events : @ui.EventEmitter[ListEvent]
+  /// 弹出的选项列表（下拉框、组合框）：读屏里是列表框和选项，不是普通列表
+  priv mut listbox : Bool
 }
 
 ///|
@@ -269,6 +294,7 @@ pub fn[D : ListDelegate] ListState::new(
     search_timer: None,
     load_more_timer: None,
     events: @ui.EventEmitter::new(),
+    listbox: false,
   }
 }
 
@@ -282,7 +308,7 @@ fn[D : ListDelegate] ListState::make_query_input(
     @ui.TextInput::new(
       cx,
       style=list_input_style(Medium),
-      placeholder=list_search_placeholder,
+      placeholder=KitStrings::for_locale(cx.app().locale()).search_placeholder,
     )
   })
   // 通过上下文建立的订阅随列表实体一起释放
@@ -813,27 +839,49 @@ fn[D : ListDelegate] ListState::prepare_items_if_needed(
       .layout_as_root(item_root, MinContent, MinContent, window)
     measured = { ..measured, item: height, }
   }
-  if self.delegate.render_section_header(0, window, cx) is Some(el) {
-    let (_, height) = el.layout_as_root(
-      header_root,
-      MinContent,
-      MinContent,
-      window,
-    )
-    measured = { ..measured, section_header: height, }
+  // 分区头、尾不是每个分区都有（命令面板里顶层命令的分区没有标题）：没有的不占高度，
+  // 有的按第一个有的那个量
+  let headers : Array[Bool] = []
+  let footers : Array[Bool] = []
+  for section in 0..<sections_count {
+    match self.delegate.render_section_header(section, window, cx) {
+      Some(el) => {
+        if !headers.contains(true) {
+          let (_, height) = el.layout_as_root(
+            header_root,
+            MinContent,
+            MinContent,
+            window,
+          )
+          measured = { ..measured, section_header: height, }
+        }
+        headers.push(true)
+      }
+      None => headers.push(false)
+    }
+    match self.delegate.render_section_footer(section, window, cx) {
+      Some(el) => {
+        if !footers.contains(true) {
+          let (_, height) = el.layout_as_root(
+            footer_root,
+            MinContent,
+            MinContent,
+            window,
+          )
+          measured = { ..measured, section_footer: height, }
+        }
+        footers.push(true)
+      }
+      None => footers.push(false)
+    }
   }
-  if self.delegate.render_section_footer(0, window, cx) is Some(el) {
-    let (_, height) = el.layout_as_root(
-      footer_root,
-      MinContent,
-      MinContent,
-      window,
-    )
-    measured = { ..measured, section_footer: height, }
-  }
-  self.rows_cache.prepare_if_needed(sections_count, measured, section => {
-    self.delegate.items_count(section, app)
-  })
+  self.rows_cache.prepare_if_needed(
+    sections_count,
+    measured,
+    section => self.delegate.items_count(section, app),
+    headers~,
+    footers~,
+  )
 }
 
 ///|
@@ -859,6 +907,18 @@ fn[D : ListDelegate] ListState::render_list_item(
   match self.delegate.render_item(ix, window, cx) {
     Some(row) => wrapper.child(row.build(selected, right_clicked)) |> ignore
     None => ()
+  }
+  if window.accessibility_recording() {
+    let semantics = self.delegate.row_semantics(ix, cx.app())
+    // 弹出的选项列表报“已选中的值”（对勾那一项），普通列表报键盘光标所在的行
+    wrapper
+    .a11y_role(if self.listbox { ListBoxOption } else { ListItem })
+    .a11y_position(self.rows_cache.ordinal(ix), self.rows_cache.items_count)
+    .a11y_selected(semantics.checked.unwrap_or(selected))
+    |> ignore
+    if semantics.disabled {
+      wrapper.a11y_disabled() |> ignore
+    }
   }
   if self.selectable {
     wrapper
@@ -943,6 +1003,12 @@ fn[D : ListDelegate] ListState::render_items(
       Auto
     }
   }
+  if window.accessibility_recording() {
+    container.a11y_role(if self.listbox { ListBox } else { List }) |> ignore
+    if self.options.a11y_label is Some(label) {
+      container.a11y_label(label) |> ignore
+    }
+  }
   let item_to_measure_index = match
     rows_cache.position_of(self.item_to_measure_index) {
     Some(position) => position
@@ -1004,7 +1070,7 @@ fn[D : ListDelegate] ListState::render_query_row(
   }
   // 提示文字变了：换到输入框上；没变不碰
   let placeholder = self.options.search_placeholder.unwrap_or(
-    list_search_placeholder,
+    KitStrings::of(self.window).search_placeholder,
   )
   if input.read(cx.app()).placeholder() != placeholder {
     input.update(cx.app(), (t, input_cx) => {
@@ -1023,6 +1089,7 @@ fn[D : ListDelegate] ListState::render_query_row(
       @icons.icon(Search)
       .size(size.icon_size())
       .flex_none()
+      .decorative()
       .text_color(theme.colors.muted_foreground),
     )
   let field = @ui.div().flex_1().min_w(0.0).child(input)
@@ -1032,8 +1099,7 @@ fn[D : ListDelegate] ListState::render_query_row(
     |> ignore
   }
   if !text.is_empty() {
-    row.child(
-      Button::new("list-clear")
+    let clear = Button::new("list-clear")
       .icon(X)
       .text()
       .xsmall()
@@ -1043,9 +1109,11 @@ fn[D : ListDelegate] ListState::render_query_row(
           this.set_query("", cx)
           this.focus(window, cx.app())
         }),
-      ),
-    )
-    |> ignore
+      )
+    if window.accessibility_recording() {
+      clear.a11y_label(KitStrings::of(window).clear) |> ignore
+    }
+    row.child(clear) |> ignore
   }
   row.into_any()
 }
@@ -1206,6 +1274,13 @@ pub fn[D] List::scroll_bounce(self : List[D], enabled : Bool) -> List[D] {
 }
 
 ///|
+/// 读屏读出的列表名字。没设时读屏只能念“列表”。
+pub fn[D] List::a11y_label(self : List[D], label : String) -> List[D] {
+  self.options.a11y_label = Some(label)
+  self
+}
+
+///|
 /// 记下行区域第一次画出来的高度，`hold` 为真时行区域不会比它矮：搜索筛掉了
 /// 一些行，向上弹出的菜单也不会缩小、跟着挪位置。用 `reset_held_items_height`
 /// 忘掉记下的高度。
@@ -1242,6 +1317,7 @@ pub impl[D : ListDelegate] @ui.RenderOnce for List[D] with fn render(
     state.options.padding = options.padding
     state.options.search_placeholder = options.search_placeholder
     state.options.scroll_bounce = options.scroll_bounce
+    state.options.a11y_label = options.a11y_label
   })
   let root = @ui.div().id("list")
   if options.max_height is Some(_) {

@@ -53,6 +53,9 @@ priv struct RowsCache {
   /// 拍平后每一项的高度，下标同 `entities`
   mut entries_sizes : Array[Float]
   mut measured : MeasuredEntrySize
+  /// 各分区有没有分区头、尾
+  mut headers : Array[Bool]
+  mut footers : Array[Bool]
 }
 
 ///|
@@ -63,6 +66,8 @@ fn RowsCache::new() -> RowsCache {
     sections: [],
     entries_sizes: [],
     measured: Default::default(),
+    headers: [],
+    footers: [],
   }
 }
 
@@ -86,6 +91,17 @@ fn RowsCache::len(self : RowsCache) -> Int32 {
 /// `path` 那一行在拍平后的位置。
 fn RowsCache::position_of(self : RowsCache, path : IndexPath) -> Int32? {
   self.entities.search_by(entry => entry.is_entry() && entry.eq_index_path(path))
+}
+
+///|
+/// `path` 那一行在所有行里的序号，从 1 数起，不含分区头、尾；读屏念“第几项，共几项”
+/// 用它，虚拟化时没画出来的行也算在内。
+fn RowsCache::ordinal(self : RowsCache, path : IndexPath) -> Int32 {
+  let mut before = 0
+  for section in 0..<path.section.min(self.sections.length()) {
+    before += self.sections[section]
+  }
+  before + path.row + 1
 }
 
 ///|
@@ -141,19 +157,25 @@ fn RowsCache::next(self : RowsCache, path : IndexPath?) -> IndexPath {
 }
 
 ///|
-/// 分区数、各分区的行数或量到的高度变了就重新拍平；没变什么都不做。
-/// `rows_count` 给出各分区当前的行数。
+/// 分区数、各分区的行数、量到的高度或各分区有没有头尾变了就重新拍平；没变什么都不做。
+/// `rows_count` 给出各分区当前的行数；`headers`、`footers` 里为假的分区头、尾高度是 0
+/// （没列到的分区算有）。
 fn RowsCache::prepare_if_needed(
   self : RowsCache,
   sections_count : Int32,
   measured : MeasuredEntrySize,
   rows_count : (Int32) -> Int32,
+  headers~ : Array[Bool] = [],
+  footers~ : Array[Bool] = [],
 ) -> Unit {
   let new_sections : Array[Int32] = []
   for section in 0..<sections_count {
     new_sections.push(rows_count(section))
   }
-  if new_sections == self.sections && measured == self.measured {
+  if new_sections == self.sections &&
+    measured == self.measured &&
+    headers == self.headers &&
+    footers == self.footers {
     return
   }
   let entities : Array[RowEntry] = []
@@ -165,15 +187,29 @@ fn RowsCache::prepare_if_needed(
       continue
     }
     entities.push(SectionHeader(section))
-    sizes.push(measured.section_header)
+    sizes.push(
+      if headers.get(section) is Some(false) {
+        0.0
+      } else {
+        measured.section_header
+      },
+    )
     for row in 0..<count {
       entities.push(Entry({ section, row, column: 0, }))
       sizes.push(measured.item)
     }
     entities.push(SectionFooter(section))
-    sizes.push(measured.section_footer)
+    sizes.push(
+      if footers.get(section) is Some(false) {
+        0.0
+      } else {
+        measured.section_footer
+      },
+    )
   }
   self.measured = measured
+  self.headers = headers
+  self.footers = footers
   self.sections = new_sections
   self.entities = entities
   self.entries_sizes = sizes

@@ -167,7 +167,7 @@ pub impl @ui.RenderOnce for Badge with fn render(self, _window, app) {
       .size(size)
       .border(1.0)
       .border_color(theme.colors.background)
-      .child(@icons.icon(icon).size(text_size))
+      .child(@icons.icon(icon).size(text_size).decorative())
       |> ignore
   }
   root.child(mark).into_any()

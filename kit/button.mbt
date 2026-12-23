@@ -510,6 +510,14 @@ pub struct Button {
   priv mut on_click_event : ((@ui.ClickEvent, @ui.Window, @ui.App) -> Unit)?
   priv mut on_click : ((@ui.Window, @ui.App) -> Unit)?
   priv mut refine : ((@ui.Div) -> @ui.Div)?
+  /// 读屏读出的名字：没设时取标签文字；只有图标的按钮取提示文字
+  priv mut a11y_label : String?
+  /// 读屏要报“按下 / 没按下”：按钮组的按钮是一组可选中的按钮，没选中的也要报没按下
+  priv mut pressable : Bool
+  /// 点出的弹层种类（下拉菜单的触发按钮），读屏据此报“有弹出菜单”
+  priv mut has_popup : @ui.HasPopup?
+  /// 只有图标、又没有提示文字时读屏读的名字（关闭按钮的“关闭”），由组件内部填写
+  priv mut fallback_label : String?
 }
 
 ///|
@@ -547,6 +555,10 @@ pub fn Button::new(id : String) -> Button {
     shape: alone_shape,
     on_click: None,
     refine: None,
+    a11y_label: None,
+    pressable: false,
+    has_popup: None,
+    fallback_label: None,
   }
 }
 
@@ -859,6 +871,14 @@ pub fn Button::refine(self : Button, f : (@ui.Div) -> @ui.Div) -> Button {
 }
 
 ///|
+/// 读屏读出的名字。只有图标的按钮没有文字，用它或者 `tooltip` 给名字；有文字标签的
+/// 按钮不用设，名字就是标签。
+pub fn Button::a11y_label(self : Button, label : String) -> Button {
+  self.a11y_label = Some(label)
+  self
+}
+
+///|
 pub impl @ui.IntoElement for Button with fn into_any(self) {
   @ui.component(self)
 }
@@ -1034,11 +1054,13 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
       },
     )
   match self.icon {
-    Some(name) => content.child(@icons.icon(name).size(icon_size)) |> ignore
+    Some(name) =>
+      content.child(@icons.icon(name).size(icon_size).decorative()) |> ignore
     None =>
       if self.loading {
         // 加载中没有图标时，图标的位置是转圈
         let spinner = Spinner::new().with_size(Px(icon_size))
+        spinner.silent = true
         if self.loading_icon is Some(name) {
           spinner.icon(name) |> ignore
         }
@@ -1056,6 +1078,7 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
     content.child(
       @icons.icon(ChevronDown)
       .size(icon_size)
+      .decorative()
       .text_color(normal.fg.opacity(0.75)),
     )
     |> ignore
@@ -1074,7 +1097,7 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
         .tab_stop(self.tab_stop)
         .tab_index(self.tab_index)
     }
-    root.track_focus(focus).key_context("KitButton") |> ignore
+    keep_typing(root).track_focus(focus).key_context("KitButton") |> ignore
     if interactive && self.on_hover is Some(handler) {
       root.on_hover(handler) |> ignore
     }
@@ -1121,6 +1144,42 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
         line~,
       )
       |> ignore
+    }
+  }
+  if window.accessibility_recording() {
+    root.a11y_role(Button) |> ignore
+    let name = match self.a11y_label {
+      Some(_) as label => label
+      None =>
+        if icon_only {
+          match self.tooltip {
+            Some(_) as tip => tip
+            None => self.fallback_label
+          }
+        } else {
+          None
+        }
+    }
+    if name is Some(name) {
+      root.a11y_label(name) |> ignore
+    }
+    if self.tooltip is Some(tip) && name != self.tooltip {
+      root.a11y_hint(tip) |> ignore
+    }
+    if disabled || self.loading {
+      root.a11y_disabled() |> ignore
+    }
+    if self.loading {
+      root.a11y_busy() |> ignore
+    }
+    if self.has_popup is Some(popup) {
+      // 下拉菜单的触发按钮：打开时画成选中，但那是“展开”不是“按下”
+      root.a11y_has_popup(popup).a11y_expanded(self.open || self.selected)
+      |> ignore
+    } else if self.selected {
+      root.a11y_toggled(True) |> ignore
+    } else if self.pressable {
+      root.a11y_toggled(False) |> ignore
     }
   }
   if !interactive {
@@ -1390,10 +1449,13 @@ pub impl @ui.IntoElement for ButtonGroup with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for ButtonGroup with fn render(self, _window, app) {
+pub impl @ui.RenderOnce for ButtonGroup with fn render(self, window, app) {
   let vertical = self.vertical
   let count = self.buttons.length()
   let root = @ui.div().id(self.id).flex()
+  if window.accessibility_recording() {
+    root.a11y_role(Group) |> ignore
+  }
   if vertical {
     root.flex_col().justify_center() |> ignore
   } else {
@@ -1436,6 +1498,9 @@ pub impl @ui.RenderOnce for ButtonGroup with fn render(self, _window, app) {
     }
     if self.outline {
       button.outline = true
+    }
+    if self.on_click is Some(_) {
+      button.pressable = true
     }
     if self.on_click is Some(on_click) && !self.disabled {
       let own = button.on_click

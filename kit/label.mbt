@@ -5,7 +5,7 @@
 // 与 gpui-kit 的不同：
 //
 // - 区间是 UTF-16 偏移（`String` 的下标），不是 UTF-8 字节；
-// - 没有读屏树，不登记 `Label` 角色和文字的值；
+// - 读屏里是静态文字（`Label` 角色，内容在值里；遮盖的文字读出来也是圆点）；
 // - 元素编号默认没有（gpui-kit 取调用处的位置），要编号用 `Label::id`。
 
 ///|
@@ -291,7 +291,7 @@ fn Label::measure_highlights(
 }
 
 ///|
-pub impl @ui.RenderOnce for Label with fn render(self, _window, app) {
+pub impl @ui.RenderOnce for Label with fn render(self, window, app) {
   let theme = Theme::global()
   let mut text = self.full_text()
   if self.masked {
@@ -314,6 +314,10 @@ pub impl @ui.RenderOnce for Label with fn render(self, _window, app) {
   }
   if self.refine is Some(f) {
     f(root) |> ignore
+  }
+  if window.accessibility_recording() {
+    // 高亮文字走自绘的 `StyledText`，它自己不登记语义，这里给整段文字登记一个静态文字
+    root.a11y_role(Label).a11y_value(text) |> ignore
   }
   let styled = @ui.styled_text(text)
   if highlights is Some(highlights) {
