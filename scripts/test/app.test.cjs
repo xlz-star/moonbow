@@ -107,6 +107,8 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
     const run = spawnSync("sh", [path.join(root, "scripts/app/ohos.sh"), action], {
       encoding: "utf8",
       env: {
+        // macOS 的 sh 在 UTF-8 环境里会把紧跟在 $name 后面的全角标点当成变量名
+        LANG: "en_US.UTF-8",
         PATH: process.env.PATH, HOME: dir, DEVECO_SDK_HOME: path.join(tools, "sdk"),
         MOONBOW_APP_ROOT: app, MOONBOW_PLUGINS: plugins, FAKE_ZIP_ARGS: args,
       },

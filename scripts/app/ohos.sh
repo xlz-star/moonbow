@@ -136,9 +136,9 @@ else
 fi
 for lib in "$project"/entry/libs/*/*.so; do
   lib=${lib#"$project/entry/"}
-  printf '%s\n' "$packed" | grep -Fxq "$lib" || die "$(basename "$built") 里缺少 $lib，请检查 build-profile.json5 的 abiFilters 和打包选项"
+  printf '%s\n' "$packed" | grep -Fxq "$lib" || die "$(basename "$built") 里缺少 ${lib}，请检查 build-profile.json5 的 abiFilters 和打包选项"
   [ -f "$project/entry/${lib%/*}/libgpui.so" ] \
-    || warn "包里有 $lib，但这次没有编译这个 ABI 的 libgpui.so，在这种设备上无法启动。用 MOONBOW_OHOS_ABIS 加上这个 ABI，或者移走这个文件。"
+    || warn "包里有 ${lib}，但这次没有编译这个 ABI 的 libgpui.so，在这种设备上无法启动。用 MOONBOW_OHOS_ABIS 加上这个 ABI，或者移走这个文件。"
 done
 case "$built" in *-unsigned.*) suffix=-unsigned ;; *) suffix= ;; esac
 mkdir -p "$dest"
