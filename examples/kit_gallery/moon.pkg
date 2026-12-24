@@ -1,13 +1,24 @@
 import {
+  "xlz-star/moonbow/host",
   "xlz-star/moonbow/icons",
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/tools/websocket_check",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket/system" @websocket_system,
+  "xlz-star/moonbow/worker",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/x/time",
 }
 
 import {
   "xlz-star/moonbow/testing",
 } for "test"
+
+import {
+  "xlz-star/moonbow/testing",
+} for "wbtest"
 
 supported_targets = "native+wasm-gc"

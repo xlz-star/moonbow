@@ -108,3 +108,33 @@ test "无障碍：通知页" {
 test "无障碍：停靠面板页" {
   check_page(15)
 }
+
+///|
+test "无障碍：手机滚动页" {
+  check_page(16)
+}
+
+///|
+test "无障碍：剪贴板与文件页" {
+  check_page(17)
+}
+
+///|
+test "无障碍：窗口页" {
+  check_page(18)
+}
+
+///|
+test "无障碍：WebSocket 页" {
+  check_page(19)
+}
+
+///|
+test "无障碍：生命周期与链接页" {
+  check_page(20)
+}
+
+///|
+test "无障碍：后台计算页" {
+  check_page(21)
+}

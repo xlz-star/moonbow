@@ -2,11 +2,14 @@
 package "xlz-star/moonbow/examples/kit_gallery"
 
 import {
+  "moonbitlang/core/json",
   "moonbitlang/core/ref",
   "moonbitlang/x/time",
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/tools/websocket_check",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/worker",
 }
 
 // Values
@@ -54,6 +57,8 @@ pub let navigation_demo_height : Float
 
 pub let navigation_demo_width : Float
 
+pub fn register_workers(@worker.Registry) -> Unit
+
 pub let select_demo_height : Float
 
 pub let select_demo_width : Float
@@ -67,6 +72,9 @@ pub let width : Float
 // Errors
 
 // Types and methods
+#derive(Eq, @json.FromJson, @json.ToJson)
+type BookRoute
+
 pub struct CarouselDemo {
   mut selected : Int32
 }
@@ -104,6 +112,18 @@ pub struct DemoListDelegate {
   mut matched : Array[Array[String]]
   mut last_event : String
 }
+
+type DemoMail
+
+pub struct DesktopIoDemo {
+  log : Array[String]
+  focus : @ui.FocusHandle
+  mut prompt : @ui.FilePrompt?
+  mut ticks : Int32
+  mut held : String
+}
+pub fn DesktopIoDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for DesktopIoDemo
 
 pub struct DialogDemo {
   mut last : String
@@ -174,11 +194,30 @@ pub struct KitGallery {
   settings_page : @ui.Entity[SettingsDemo]
   notifications_page : @ui.Entity[NotificationsDemo]
   dock_page : @ui.Entity[DockDemo]
+  scroll_page : @ui.Entity[ScrollDemo]
+  io_page : @ui.Entity[DesktopIoDemo]
+  windows_page : @ui.Entity[WindowsDemo]
+  websocket_page : @ui.Entity[WebSocketDemo]
+  lifecycle_page : @ui.Entity[LifecycleDemo]
+  worker_page : @ui.Entity[WorkerDemo]
 }
 pub fn KitGallery::content_overflow(Self) -> Float
 pub fn KitGallery::new(@ui.Context[Self]) -> Self
 pub fn KitGallery::set_page(Self, Int32, @ui.Context[Self]) -> Unit
 pub impl @ui.Render for KitGallery
+
+pub struct LifecycleDemo {
+  states : Array[String]
+  links : Array[String]
+  mut location : String
+  mut visits : Int32
+  nav : @kit.Navigation[BookRoute]
+  stack : Array[BookRoute]
+  draft : @ui.Entity[@ui.TextInput]
+  list : @ui.ListState
+}
+pub fn LifecycleDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for LifecycleDemo
 
 pub struct MenuDemo {
   mut last : String
@@ -225,6 +264,30 @@ pub struct OverlayDemo {
 pub fn OverlayDemo::new(@ui.Context[Self]) -> Self
 pub impl @ui.Render for OverlayDemo
 
+pub struct ScrollDemo {
+  mut page : Int32
+  mut bounce : Bool
+  tabs : @kit.TabScroll
+  mails : Array[DemoMail]
+  mut next_mail : Int32
+  mail_list : @ui.ListState
+  mail_refresh : @kit.PullRefreshState
+  swipes : @kit.SwipeActionsState
+  contacts : @ui.ScrollHandle
+  contact_refresh : @kit.PullRefreshState
+  nested : @kit.NestedScrollState
+  home_refresh : @kit.PullRefreshState
+  mut home_tab : Int32
+  posts : @ui.ListState
+  likes : @ui.ScrollHandle
+  photos : @ui.GridState
+  album : @ui.GridState
+  album_refresh : @kit.PullRefreshState
+}
+pub fn ScrollDemo::new(@ui.Context[Self]) -> Self
+pub fn ScrollDemo::set_page(Self, Int32, @ui.Context[Self]) -> Unit
+pub impl @ui.Render for ScrollDemo
+
 pub struct SelectDemo {
   // private fields
 }
@@ -270,6 +333,43 @@ pub struct TabsSliderDemo {
 }
 pub fn TabsSliderDemo::new(@ui.Context[Self]) -> Self
 pub impl @ui.Render for TabsSliderDemo
+
+pub struct WebSocketDemo {
+  address : @ui.Entity[@ui.TextInput]
+  outcomes : Array[@websocket_check.Outcome]
+  mut running : Bool
+}
+pub fn WebSocketDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for WebSocketDemo
+
+pub struct WindowsDemo {
+  mut popup : @ui.Window?
+  mut on_top : Bool
+  mut resizable : Bool
+  mut observing : Bool
+}
+pub fn WindowsDemo::new(@ui.Context[Self]) -> Self
+pub impl @ui.Render for WindowsDemo
+
+pub struct WorkerDemo {
+  compute : @worker.Pool
+  data : @worker.Pool
+  limit : Int32
+  rows : Int32
+  mut running : @worker.Call?
+  mut percent : Int32
+  mut status : String
+  mut last_tick : Double
+  mut longest_gap : Double
+  mut table : @worker.Table?
+  mut loading : @worker.Call?
+  mut list_status : String
+  query : @ui.Entity[@ui.TextInput]
+  mut searched : String
+  scroll : @ui.ScrollHandle
+}
+pub fn WorkerDemo::new(@ui.Context[Self], limit? : Int32, rows? : Int32) -> Self
+pub impl @ui.Render for WorkerDemo
 
 // Type aliases
 

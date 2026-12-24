@@ -543,6 +543,10 @@ pub impl @ui.Render for MenuDemo with fn render(self, window, cx) {
   }
   let theme = @kit.Theme::global()
   let c = theme.colors
+  // 菜单摆在固定宽度的格子里：文字放大时格子跟着变宽，不超过菜单默认的最大宽度
+  let widen = (width : Float) => {
+    (width * window.text_scale().max(1.0)).min(@kit.rem(31.25))
+  }
   let handle = (action : @ui.Action) => {
     cx.handler((this, window, cx) => this.handle(action, window, cx))
   }
@@ -574,7 +578,7 @@ pub impl @ui.Render for MenuDemo with fn render(self, window, cx) {
       "窗口菜单栏", "点菜单名打开；打开后鼠标移到别的菜单名、或按左右键就换菜单；Esc 关闭",
     ).child(
       @ui.div()
-      .h(36.0)
+      .h(@kit.fit_text_height(window, 36.0, @kit.rem(1.25)))
       .rounded(theme.radius)
       .border(1.0)
       .border_color(c.border)
@@ -590,19 +594,23 @@ pub impl @ui.Render for MenuDemo with fn render(self, window, cx) {
       .child(
         md_cell(
           "图标 · 快捷键 · 禁用 · 危险 · 子菜单",
-          240.0,
+          widen(240.0),
           self.panels[0],
         ),
       )
       .child(
         md_cell(
           "勾选 · 小标题 · 链接 · 自定义内容",
-          280.0,
+          widen(280.0),
           self.panels[1],
         ),
       )
       .child(
-        md_cell("小尺寸 · 勾选在右 · 可滚动", 200.0, self.panels[2]),
+        md_cell(
+          "小尺寸 · 勾选在右 · 可滚动",
+          widen(200.0),
+          self.panels[2],
+        ),
       ),
     ),
   )

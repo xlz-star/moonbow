@@ -1,24 +1,28 @@
-// 展示页的页签和窄屏排版：16 页在窄窗口里也够得着，手机竖屏上内容不排到屏幕外。
+// 展示页的页签和窄屏排版：各页在窄窗口里也够得着，手机竖屏上内容不排到屏幕外。
 
 ///|
 test "展示页页签：窄窗口里当前页的标签滚进可见区域，键盘能换页，菜单按钮在窗口里" {
   @testing.run(width=600.0, height=700.0, setup=gallery_setup, t => {
     let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
     t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
-    t.update(gallery, (this, cx) => this.set_page(15, cx))
+    t.update(gallery, (this, cx) => this.set_page(21, cx))
     // 页签画过一帧才知道位置，下一帧滚过去
     t.redraw()
     t.redraw()
-    let last = t.one(@testing.by_text("停靠面板")).node.bounds
-    assert_true(last.x >= 0.0 && last.x + last.width <= 600.0)
+    let last = t.semantic(@testing.by_role(Tab, name="后台计算")).node
+      .bounds()
+      .unwrap()
+    assert_true(last.x0 >= 0.0 && last.x1 <= 600.0)
     let menu = t.semantic(@testing.by_role(Button, name="More tabs"))
     assert_true(menu.node.bounds().unwrap().x1 <= 600.0)
     // Tab 先到深色主题开关，再到页签条（落在当前页的标签上），左键移到前一页，回车打开
     t.press("tab tab left enter")
     t.redraw()
-    t.expect_one(@testing.by_text("全部关闭"))
+    t.expect_one(@testing.by_text("经过的状态"))
     assert_eq(
-      t.semantic(@testing.by_role(Tab, name="通知")).is_selected(),
+      t
+      .semantic(@testing.by_role(Tab, name="生命周期与链接"))
+      .is_selected(),
       Some(true),
     )
     t.allow_pending()
@@ -30,7 +34,7 @@ test "展示页页签：窄窗口里当前页的标签滚进可见区域，键�
 /// 容器（标签条、数据表格、轮播）里面的内容不算，容器本身要算。
 fn check_narrow(width : Float) -> Unit raise {
   let outside : Array[String] = []
-  for page in 0..<16 {
+  for page in 0..<22 {
     @testing.run(width~, height=3600.0, setup=gallery_setup, t => {
       let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
       t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
@@ -132,7 +136,7 @@ test "手机横屏：左下角的通知在可见区里" {
 test "触屏：每一页刚打开时，点页面外的开关都有反应，再点一次又切回来" {
   for size in [((402.0 : Float), (874.0 : Float)), (874.0, 402.0)] {
     let (width, height) = size
-    for page in 0..<16 {
+    for page in 0..<22 {
       @testing.run(width~, height~, input=Touch, setup=gallery_setup, t => {
         let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
         t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
@@ -152,7 +156,7 @@ test "触屏：每一页刚打开时，点页面外的开关都有反应，再�
 
 ///|
 test "触屏：每一页快速滑到底、再滑回顶以后都停得下来，不会一直要求重画" {
-  for page in 0..<16 {
+  for page in 0..<22 {
     @testing.run(width=402.0, height=874.0, input=Touch, setup=gallery_setup, t => {
       let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
       t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
@@ -171,7 +175,22 @@ test "触屏：每一页快速滑到底、再滑回顶以后都停得下来，�
           touch_phase: phase,
         })
       }
+      // 手指划一下就抬起，之后都是惯性
+      let finger = (phase : @ui.PointerPhase) => {
+        t
+        .window()
+        .dispatch_pointer({
+          id: 0,
+          phase,
+          position: { x: 200.0, y: 500.0, },
+          time: t.now(),
+          more: false,
+        })
+        |> ignore
+      }
+      finger(Down)
       scroll(Started, 0.0) |> ignore
+      finger(Up)
       for dy in ([-2000.0, 2000.0] : Array[Float]) {
         let mut frames = 0
         while scroll(Moved, dy) && frames < 400 {
@@ -187,8 +206,11 @@ test "触屏：每一页快速滑到底、再滑回顶以后都停得下来，�
 
 ///|
 test "触屏：每一页里竖滑都留给页面滚动，只有竖向轮播自己接" {
-  // 最后一页是停靠面板：分隔条和标签要能往任何方向拖
-  for page in 0..<15 {
+  // 停靠面板那一页除外：分隔条和标签要能往任何方向拖
+  for page in 0..<22 {
+    if page == 15 {
+      continue
+    }
     @testing.run(width=402.0, height=874.0, input=Touch, setup=gallery_setup, t => {
       let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
       t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
@@ -257,6 +279,103 @@ test "设置页的“深色模式”和页面外的主题开关一致，点它�
     t.redraw()
     assert_false(@kit.Theme::global().is_dark())
     assert_eq(t.semantic(setting).toggled(), Some(False))
+    t.allow_pending()
+  })
+}
+
+///|
+/// 两块区域的公共部分有没有超过取整误差。
+fn overlaps(a : @scene.Bounds, b : @scene.Bounds) -> Bool {
+  a.right().min(b.right()) - a.x.max(b.x) > 1.0 &&
+  a.bottom().min(b.bottom()) - a.y.max(b.y) > 1.0
+}
+
+///|
+test "手机滚动页：大字号下文字不重叠，上下不超出所在的行、标题栏和格子" {
+  let wrong : Array[String] = []
+  for scale in [1.0F, 1.3, 2.0, 3.1] {
+    // 收件箱、通讯录、主页（标题栏展开、收起一半、收起）、相册
+    for shot in [(0, 0.0F), (1, 0.0), (2, 0.0), (2, 0.5), (2, 1.0), (3, 0.0)] {
+      let (page, progress) = shot
+      @testing.run(
+        width=402.0,
+        height=874.0,
+        text_scale=scale,
+        setup=gallery_setup,
+        t => {
+          let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
+          t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
+          t.update(gallery, (this, cx) => this.set_page(16, cx))
+          let demo = t.read(gallery).scroll_page
+          t.update(demo, (this, cx) => this.set_page(page, cx))
+          t.redraw()
+          let nested = t.read(demo).nested
+          while nested.progress() < progress {
+            @ui.ScrollTarget::scroll_content(nested, 8.0) |> ignore
+          }
+          t.redraw()
+          let at = "\{scale} 倍，第 \{page} 页，收起 \{progress}"
+          // 顶栏和切换条不能把演示挤出屏幕
+          let tabs = t.one(@testing.by_id("scroll-pages")).node.bounds
+          if tabs.bottom() > 874.0 / 2.0 {
+            wrong.push("\{at}：演示从 \{tabs.bottom()} 才开始")
+          }
+          let texts = t.all(
+            @testing.by_predicate("看得见的文字", n => {
+              n.text is Some(s) && s != "" && n.visible is Some(_)
+            }),
+          )
+          for i, e in texts {
+            let b = e.node.bounds
+            let label = "\{at}：\{e.node.text.unwrap()}"
+            let parent = e.ancestors[e.ancestors.length() - 1].bounds
+            if b.y < parent.y - 0.5 || b.bottom() > parent.bottom() + 0.5 {
+              wrong.push("\{label} 超出所在的元素")
+            }
+            for j in (i + 1)..<texts.length() {
+              let other = texts[j].node
+              if overlaps(e.node.visible.unwrap(), other.visible.unwrap()) {
+                wrong.push("\{label} 和 \{other.text.unwrap()} 重叠")
+              }
+            }
+          }
+          t.allow_pending()
+        },
+      )
+    }
+  }
+  assert_eq(wrong, [])
+}
+
+///|
+test "剪贴板与文件页：复制后读出各种格式，对话框开着时计数在走，拖出后记录结果" {
+  @testing.run(width=900.0, height=1200.0, setup=gallery_setup, t => {
+    let gallery = t.app().new_entity(@kit_gallery.KitGallery::new)
+    t.mount(_ => @kit.Root::from_view(gallery)) |> ignore
+    t.update(gallery, (this, cx) => this.set_page(17, cx))
+    t.redraw()
+    t.redraw()
+    t.tap(@testing.by_text("复制几种格式"))
+    t.tap(@testing.by_text("读剪贴板"))
+    t.expect_one(@testing.by_text("HTML：<b>粗体</b>"))
+    t.expect_one(@testing.by_text("dev.moonbow.gallery：3 字节"))
+    t.tap(@testing.by_text("选文件夹"))
+    for _ in 0..<3 {
+      t.pump(ms=100.0)
+    }
+    t.expect_one(@testing.by_text("等待 3"))
+    t.file_prompts()[0].answer(Selected(["/tmp/项目"]))
+    t.pump(ms=200.0)
+    t.expect_one(@testing.by_text("选文件夹：/tmp/项目"))
+    t.expect_one(@testing.by_text("等待 3"))
+    let gesture = t.start_gesture(t.center(@testing.by_id("io-drag-fail")))
+    gesture.move_by(5.0, 5.0)
+    gesture.move_to({ x: -5.0, y: 300.0, })
+    let drag = t.drag_out().unwrap()
+    assert_eq(drag.take_file(0), None)
+    drag.drop(Copied)
+    t.pump()
+    t.expect_one(@testing.by_text("导出失败：接收方复制了"))
     t.allow_pending()
   })
 }

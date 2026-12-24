@@ -6,6 +6,10 @@ pub let width : Float = 1180.0
 pub let height : Float = 1180.0
 
 ///|
+/// 不跟着演示滚动的外壳（顶栏、演示的开关和切换条）里，文字最多放大几倍。
+let chrome_text_cap : Float = 1.5
+
+///|
 /// 窗口底色，跟着主题走。
 pub fn background() -> @scene.Rgba {
   @kit.Theme::global().colors.background
@@ -17,8 +21,13 @@ pub fn background() -> @scene.Rgba {
 let page_titles : Array[String] = [
   "基础组件", "标签与滑块", "弹层与提示", "对话框", "菜单", "下拉选择",
   "组合框", "表格", "导航", "数据", "输入与选择", "轮播", "图表",
-  "设置页", "通知", "停靠面板",
+  "设置页", "通知", "停靠面板", "手机滚动", "剪贴板与文件", "窗口",
+  "WebSocket", "生命周期与链接", "后台计算",
 ]
+
+///|
+/// “生命周期与链接”的页号，用链接打开应用时切到这一页。
+const LIFECYCLE_PAGE : Int32 = 20
 
 ///|
 /// 组件库展示页：第 0 页是按钮、表单控件、展示类组件、提示条、标签栏、折叠
@@ -45,7 +54,7 @@ pub struct KitGallery {
   input : @ui.Entity[@ui.TextInput]
   scroll : @ui.ScrollHandle
   mut page : Int32
-  /// 页面标签条的滚动；窄窗口里放不下 16 个标签时横向滚动
+  /// 页面标签条的滚动；窄窗口里放不下全部标签时横向滚动
   tab_scroll : @kit.TabScroll
   /// `set_page` 之后还没把当前页的标签滚进可见区域（要等标签条画过一帧）
   mut reveal_tab : Bool
@@ -64,10 +73,39 @@ pub struct KitGallery {
   settings_page : @ui.Entity[SettingsDemo]
   notifications_page : @ui.Entity[NotificationsDemo]
   dock_page : @ui.Entity[DockDemo]
+  scroll_page : @ui.Entity[ScrollDemo]
+  io_page : @ui.Entity[DesktopIoDemo]
+  windows_page : @ui.Entity[WindowsDemo]
+  websocket_page : @ui.Entity[WebSocketDemo]
+  lifecycle_page : @ui.Entity[LifecycleDemo]
+  worker_page : @ui.Entity[WorkerDemo]
 }
 
 ///|
 pub fn KitGallery::new(cx : @ui.Context[KitGallery]) -> KitGallery {
+  let this = cx.weak_entity()
+  cx
+  .app()
+  .on_open_link((url, app) => {
+    guard this.upgrade() is Some(gallery) else { return }
+    gallery.update(app, (gallery, cx) => {
+      gallery.lifecycle_page.update(app, (page, cx) => page.receive(url, cx))
+      // 网页一打开就有一个地址，不因此换页
+      if !url.has_prefix("http") {
+        gallery.set_page(LIFECYCLE_PAGE, cx)
+      }
+    })
+  })
+  // 在后台被系统回收后再打开时回到原来的页面
+  let page = match cx.app().take_restored("gallery/page") {
+    Some(Number(page, ..)) =>
+      page.to_int().clamp(min=0, max=page_titles.length() - 1)
+    _ => 0
+  }
+  cx.restorable("gallery/page", gallery => {
+    Some(Json::number(gallery.page.to_double()))
+  })
+  |> ignore
   {
     clicks: 0,
     align: 0,
@@ -91,9 +129,9 @@ pub fn KitGallery::new(cx : @ui.Context[KitGallery]) -> KitGallery {
       })
     }),
     scroll: @ui.ScrollHandle::new(),
-    page: 0,
+    page,
     tab_scroll: @kit.TabScroll::new(),
-    reveal_tab: false,
+    reveal_tab: page > 0,
     tabs_page: cx.new_entity(TabsSliderDemo::new),
     overlay_page: cx.new_entity(OverlayDemo::new),
     dialog_page: cx.new_entity(DialogDemo::new),
@@ -109,6 +147,12 @@ pub fn KitGallery::new(cx : @ui.Context[KitGallery]) -> KitGallery {
     settings_page: cx.new_entity(SettingsDemo::new),
     notifications_page: cx.new_entity(NotificationsDemo::new),
     dock_page: cx.new_entity(DockDemo::new),
+    scroll_page: cx.new_entity(ScrollDemo::new),
+    io_page: cx.new_entity(DesktopIoDemo::new),
+    windows_page: cx.new_entity(WindowsDemo::new),
+    websocket_page: cx.new_entity(WebSocketDemo::new),
+    lifecycle_page: cx.new_entity(LifecycleDemo::new),
+    worker_page: cx.new_entity(cx => WorkerDemo::new(cx)),
   }
 }
 
@@ -511,7 +555,7 @@ fn KitGallery::form(self : KitGallery, cx : @ui.Context[KitGallery]) -> @ui.Div 
     )
     .child(
       @ui.div()
-      .w(32.0)
+      .min_w(32.0)
       .text_color(@kit.Theme::global().colors.muted_foreground)
       .child(self.volume.to_int().to_string()),
     )
@@ -869,7 +913,7 @@ pub impl @ui.Render for KitGallery with fn render(self, window, cx) {
       window.refresh()
     }
   }
-  // 16 个页签放不下时标签条横向滚动，末尾的菜单按钮列出全部页面
+  // 页签放不下时标签条横向滚动，末尾的菜单按钮列出全部页面
   let pages = @kit.TabBar::new("gallery-pages")
     .underline()
     .small()
@@ -881,7 +925,9 @@ pub impl @ui.Render for KitGallery with fn render(self, window, cx) {
     .on_click((index, _, app) => {
       entity.update(app, (this, cx) => this.set_page(index, cx))
     })
+  // 顶栏一直占着位置，字号再大也给下面的演示留出大半屏
   let header = @kit.v_flex()
+    .max_text_scale(chrome_text_cap)
     .gap(8.0)
     .px(20.0)
     .pt(12.0)
@@ -937,6 +983,12 @@ pub impl @ui.Render for KitGallery with fn render(self, window, cx) {
     // 停靠面板铺满自己的根元素，要给定高度
     15 =>
       @ui.div().h(dock_demo_height).child(@ui.view(self.dock_page)).into_any()
+    16 => @ui.view(self.scroll_page)
+    17 => @ui.view(self.io_page)
+    18 => @ui.view(self.windows_page)
+    19 => @ui.view(self.websocket_page)
+    LIFECYCLE_PAGE => @ui.view(self.lifecycle_page)
+    21 => @ui.view(self.worker_page)
     _ => {
       let left = flow_block(@kit.v_flex(), 400.0)
         .gap(16.0)
@@ -952,9 +1004,9 @@ pub impl @ui.Render for KitGallery with fn render(self, window, cx) {
     }
   }
   let body = @ui.div().flex_1().min_h(0.0)
-  if self.page == 13 || self.page == 14 {
-    // 设置页、通知自己滚动，填满剩下的高度：放进整页滚动里侧栏会跟着滚走，贴着底边的通知
-    // 会落在可见区外
+  if self.page is (13 | 14 | 16) {
+    // 设置页、通知、手机滚动自己滚动，填满剩下的高度：放进整页滚动里侧栏会跟着滚走，贴着
+    // 底边的通知会落在可见区外
     body.child(content) |> ignore
   } else {
     // 演示页的根元素多用 `size_full`：放进高度随内容的容器里，按内容算高

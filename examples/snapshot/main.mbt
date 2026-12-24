@@ -1,14 +1,15 @@
 ///|
 /// 离屏渲染演示画面并写成 BMP，不需要窗口。
 ///
-/// 用法：`moon run examples/snapshot --target native -- <输出路径> [缩放系数] [showcase | counter | todo | motion | kit[/页号] | kit-dark[/页号] | kit-rtl[/页号] | kit-dark-rtl[/页号] | kit-en[/页号] | kit-dark-en[/页号] | kit-interact] [毫秒]`
+/// 用法：`moon run examples/snapshot --target native -- <输出路径> [缩放系数] [showcase | counter | todo | motion | kit[/页号] | kit-dark[/页号] | kit-rtl[/页号] | kit-dark-rtl[/页号] | kit-en[/页号] | kit-dark-en[/页号] | kit-interact] [毫秒] [文字倍数]`
 ///
 /// `motion` 用假时钟：初始动画播完后点一次“全部演示”，画出之后第 `毫秒` 毫秒
 /// （默认 150）的样子。`kit`、`kit-dark` 是浅色、深色主题的组件库展示页，带
 /// `-rtl` 的按从右往左布局；组件自带的文字用简体中文，带 `-en` 的用英语（演示内容本身
-/// 总是中文）；带页号（`kit/7`，0 到 15）时截那一页并按内容加高到整页；
+/// 总是中文）；带页号（`kit/7`，0 到 21）时截那一页并按内容加高到整页；
 /// `kit-interact` 经由真实的输入路径打开弹出框、让提示气泡出现、用 Tab 把焦点
-/// 移到第一个按钮上显示焦点环。
+/// 移到第一个按钮上显示焦点环。`文字倍数`（默认 1）是文字缩放倍数，看大字号下的样子
+/// 用，如 `kit/3 0 2`。
 fn main {
   let args = @env.args()
   guard args.length() >= 2 else {
@@ -56,7 +57,18 @@ fn main {
   } else {
     150.0
   }
+  let text_scale : Float = if args.length() >= 6 {
+    Float::from_double(@string.parse_double(args[5])) catch {
+      _ => {
+        println("文字倍数不是数字: \{args[5]}")
+        return
+      }
+    }
+  } else {
+    1.0
+  }
   let app = @ui.App::new()
+  app.set_text_scale(text_scale)
   if app.text_system().load_system_fonts() == 0 {
     println("没有找到系统字体，文字不会显示")
   }

@@ -3,6 +3,7 @@ import {
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/ohos",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/worker",
 }
 
 supported_targets = "native"

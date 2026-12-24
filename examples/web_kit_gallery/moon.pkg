@@ -3,6 +3,7 @@ import {
   "xlz-star/moonbow/kit",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/web",
+  "xlz-star/moonbow/worker",
 }
 
 supported_targets = "wasm-gc"
