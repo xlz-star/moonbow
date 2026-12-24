@@ -129,6 +129,8 @@ priv struct DragOutSource {
   content : (Window, App) -> DragOut?
   on_event : (DragOutEvent, Window, App) -> Unit
   immediately : Bool
+  /// `ClipboardImage::to_png`。从这里取，没用 `Div::drag_out` 的应用就不会链接 PNG 编码器
+  to_png : (ClipboardImage) -> Bytes raise
 }
 
 ///|
@@ -191,6 +193,7 @@ pub fn[T] Div::drag_out(
     },
     on_event,
     immediately,
+    to_png: image => image.to_png(),
   })
   self
 }
@@ -244,10 +247,10 @@ fn Window::update_drag_out(
     return
   }
   let (image, preview) = (
-    content.image.map(image => Png(image.to_png())),
+    content.image.map(image => Png((out.to_png)(image))),
     content.preview.map(preview => {
       ..preview,
-      image: Png(preview.image.to_png()),
+      image: Png((out.to_png)(preview.image)),
     }),
   ) catch {
     e => {

@@ -289,7 +289,7 @@ fn Window::replay_phase(self : Window, record : PhaseRecord) -> Unit {
     self.caches.states.push(key)
   }
   for image in record.images {
-    self.use_image(image.key, image.source, image.target) |> ignore
+    self.register_image(image.key, image.source, image.target) |> ignore
   }
   if record.frame_at is Some(at) {
     self.request_frame_at(at)

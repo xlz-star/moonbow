@@ -203,6 +203,9 @@ priv struct ImageCache {
   /// 每个窗口每画一帧加一，用来比较最近使用的先后
   mut frame : Int64
   mut fetcher : ImageFetcher?
+  /// `Window::load_image`，第一次用到图片时由 `Window::use_image` 填上。每帧都执行的代码
+  /// 只能通过它加载：直接调用的话，没有图片的应用也会链接整套解码器
+  mut load : ((Window, ImageEntry) -> Unit)?
   /// 在下载和排队的地址，按请求的先后
   downloads : Map[String, ImageDownload]
   mut running : Int32
@@ -215,6 +218,7 @@ fn ImageCache::new() -> ImageCache {
     bytes: 0L,
     frame: 0L,
     fetcher: None,
+    load: None,
     downloads: {},
     running: 0,
   }
@@ -383,6 +387,20 @@ fn Window::evict_image(self : Window, entry : ImageEntry) -> Unit {
 /// 登记本帧用到了这张图片。`target` 是显示的尺寸，只问尺寸时是 `None`。第一次用到
 /// 时建立登记；加载在画完这一帧时才开始，那时才知道它最大要显示成多大。
 fn Window::use_image(
+  self : Window,
+  key : String,
+  source : ImageSource,
+  target : @image.Target?,
+) -> ImageEntry {
+  if self.app.images.load is None {
+    self.app.images.load = Some((window, entry) => window.load_image(entry))
+  }
+  self.register_image(key, source, target)
+}
+
+///|
+/// 同 `use_image`，给重放录制用：里面的图片录制时已经用过。
+fn Window::register_image(
   self : Window,
   key : String,
   source : ImageSource,
@@ -850,6 +868,14 @@ fn Window::begin_image_frame(self : Window) -> Unit {
 }
 
 ///|
+/// 通过 `ImageCache::load` 开始加载。登记过图片时它一定有值。
+fn Window::start_image_load(self : Window, entry : ImageEntry) -> Unit {
+  if self.app.images.load is Some(load) {
+    load(self, entry)
+  }
+}
+
+///|
 fn Window::end_image_frame(self : Window) -> Unit {
   let images = self.images
   images.drawing = false
@@ -871,7 +897,7 @@ fn Window::end_image_frame(self : Window) -> Unit {
     }
     if entry.preload {
       images.active.push(entry)
-      self.load_image(entry)
+      self.start_image_load(entry)
       continue
     }
     // 不再显示：取消加载，忘掉失败，下次出现时重试
@@ -888,7 +914,7 @@ fn Window::end_image_frame(self : Window) -> Unit {
   for entry in images.active {
     if entry.used == images.frame && !entry.released {
       self.fit_image(entry)
-      self.load_image(entry)
+      self.start_image_load(entry)
     }
   }
   images.retired.retain(texture => {

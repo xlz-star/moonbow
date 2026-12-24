@@ -2,6 +2,12 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 未发布
+
+**改进**
+
+- 没用到位图的应用不再带图片解码器，不用设置。arm64 的 release 库小约 440 KB（示例计数器从 3.98 MB 降到 3.53 MB）。用了 `img()`、`Window::paint_image`、`Window::image_size`，或者 `kit`、`markdown` 里显示图片的组件时照常链接，行为不变。文字里的彩色 emoji 在 Android 和 Linux 上是 PNG，解它的约 56 KB 代码始终保留。
+
 ## 框架 0.11.2、CLI 0.12.1（2026-12-25）
 
 **新增**
