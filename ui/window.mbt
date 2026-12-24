@@ -261,6 +261,10 @@ struct Window {
   mut pending_title : (String, Bool)?
   /// 应用设置的底色，见 `Window::set_background`
   mut background : @scene.Rgba?
+  /// 被系统栏和软键盘占住的地方，见 `Window::insets`
+  mut insets : WindowInsets
+  /// 应用指定的系统栏图标颜色，见 `Window::set_system_bars`
+  mut system_bars : (SystemBarIcons?, SystemBarIcons?)
   mut raise_window : Bool
   // ---- 重绘调度 ----
   mut dirty : Bool
@@ -393,6 +397,8 @@ pub fn Window::new(app : App) -> Window {
     closed: [],
     pending_title: None,
     background: None,
+    insets: WindowInsets::none(),
+    system_bars: (None, None),
     raise_window: false,
     dirty: true,
     redraw_requests: 0,
@@ -491,7 +497,8 @@ pub fn Window::scale(self : Window) -> Float {
 
 ///|
 /// 窗口内容区的尺寸（宽, 高，逻辑像素）：最近一次绘制传入的尺寸，布局和预绘制
-/// 期间就是本帧的尺寸。还没画过时是 (0, 0)。`Positioner` 按它把弹出层收进窗口。
+/// 期间就是本帧的尺寸。还没画过时是 (0, 0)。被系统栏和软键盘盖住的部分也算在内，
+/// 要扣掉它们用 `Window::safe_bounds`。
 pub fn Window::viewport_size(self : Window) -> (Float, Float) {
   let (width, height, _) = self.last_frame
   (width, height)

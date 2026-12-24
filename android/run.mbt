@@ -96,12 +96,14 @@ extern "C" fn render_unavailable(visible : Bool) -> Unit = "gpui_android_render_
 /// 调用一次 `init`，重建 Surface 时保留应用状态。视口以 dp 表示，已避开系统栏和键盘。
 /// `background` 是启动时的窗口底色，画布外的条带（状态栏、导航栏、键盘后面）用它。应用用
 /// `Window::set_background` 在运行中换底色（例如跟着深浅色主题）时，宿主同步换掉条带的颜色
-/// 和系统栏图标的明暗，并在 Activity 重建时沿用最新的颜色。
+/// 和系统栏图标的明暗，并在 Activity 重建时沿用最新的颜色。`edge_to_edge` 为真时视口铺满屏幕，
+/// 被系统栏和键盘盖住的尺寸由应用从 `Window::insets` 读取并留出。
 pub fn run(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
   scroll_physics~ : ScrollPhysics = Android,
+  edge_to_edge~ : Bool = false,
 ) -> Unit {
   if @worker_host.refuse_ui() {
     return
@@ -126,6 +128,7 @@ pub fn run(
       attach_accessibility(window)
     },
     background,
+    edge_to_edge~,
   )
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),

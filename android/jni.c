@@ -25,6 +25,7 @@ typedef moonbit_string_t (*Hit)(float, float);
 typedef int32_t (*Access)(int32_t, int64_t, int32_t, double, double, moonbit_string_t);
 typedef void (*Locale)(moonbit_string_t);
 typedef void (*TextScale)(float);
+typedef void (*InsetsChanged)(float, float, float, float, float);
 typedef void (*Lifecycle)(int32_t);
 typedef void (*TextEvent)(moonbit_string_t);
 typedef moonbit_string_t (*SavedState)(void);
@@ -40,6 +41,9 @@ static Hit host_hit;
 static Access host_access;
 static Locale host_locale;
 static TextScale host_text_scale;
+static InsetsChanged host_insets;
+static jboolean edge_to_edge;
+static jint status_icons, navigation_icons;
 static Lifecycle host_lifecycle;
 static TextEvent host_open_link, host_restore;
 static SavedState host_saved_state;
@@ -56,6 +60,7 @@ static ANativeWindow *window;
 static jmethodID wake, sync_editor, clipboard_text, clipboard_has_text, set_clipboard_text;
 static jmethodID sync_platform_views, show_edit_menu, hide_edit_menu, show_magnifier;
 static jmethodID accessibility_update, accessibility_announce, apply_background, render_unavailable;
+static jmethodID apply_system_bars;
 static int wake_fd;
 
 // 后台线程只写计数器，多次完成合并为一次唤醒。只有主线程能访问 JNI 和 MoonBit。
@@ -110,6 +115,12 @@ void gpui_mobile_bind_app_events(Lifecycle lifecycle, TextEvent open_link, Saved
   host_restore = restore;
 }
 
+// 画布要不要铺满屏幕，以及安全区和键盘尺寸的入口，见 internal/mobile/insets.mbt。
+void gpui_mobile_bind_insets(int32_t edge, InsetsChanged insets) {
+  edge_to_edge = edge != 0;
+  host_insets = insets;
+}
+
 static void fail(JNIEnv *env, const char *reason) {
   (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), reason);
 }
@@ -135,6 +146,9 @@ JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeStart(JNIEnv *env, jclas
   // 旧的 GPUIActivity 没有这个方法，那时只写日志。
   render_unavailable = (*env)->GetMethodID(env, cls, "setRenderUnavailable", "(Z)V");
   if (!render_unavailable) (*env)->ExceptionClear(env);
+  // 旧的 GPUIActivity 不能指定系统栏图标的颜色，始终跟着底色。
+  apply_system_bars = (*env)->GetMethodID(env, cls, "setSystemBars", "(II)V");
+  if (!apply_system_bars) (*env)->ExceptionClear(env);
   ALooper *looper = ALooper_forThread();
   wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   if (!looper || wake_fd < 0 || ALooper_addFd(looper, wake_fd, ALOOPER_POLL_CALLBACK,
@@ -159,6 +173,35 @@ void gpui_mobile_set_background(float r, float g, float b, float a) {
   background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
   if (!activity) return;
   (*main_env)->CallVoidMethod(main_env, activity, apply_background, background);
+}
+
+// 应用指定的系统栏图标颜色（`Window::set_system_bars`）：0 跟着底色，1 浅色，2 深色。在 `frame` 里
+// 同步调用。记在静态变量里，Activity 重建时由 nativeSystemBars 取回。
+void gpui_mobile_set_system_bars(int32_t status, int32_t navigation) {
+  status_icons = status;
+  navigation_icons = navigation;
+  if (!activity || !apply_system_bars) return;
+  (*main_env)->CallVoidMethod(main_env, activity, apply_system_bars, (jint)status, (jint)navigation);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_gpui_GPUIActivity_nativeEdgeToEdge(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  return edge_to_edge;
+}
+
+// 状态栏的值乘 3 加导航栏的值。
+JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeSystemBars(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  return status_icons * 3 + navigation_icons;
+}
+
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeInsets(JNIEnv *env, jclass cls, jfloat top,
+    jfloat right, jfloat bottom, jfloat left, jfloat ime) {
+  (void)env;
+  (void)cls;
+  host_insets(top, right, bottom, left, ime);
 }
 
 // 应用从来没有画出过画面，或者后来画出来了：在 `frame` 里同步调用，Java 侧等 nativeFrame 返回之后

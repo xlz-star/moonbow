@@ -1377,17 +1377,16 @@ fn PopupMenu::update_submenu_anchor(
       }
     }
   }
-  let (viewport_width, viewport_height) = window.viewport_size()
-  let viewport = @scene.Bounds::new(0.0, 0.0, viewport_width, viewport_height)
+  let viewport = window.safe_bounds()
   let room = submenu_gap + submenu_width + submenu_gap
   let fits_left = (area : @scene.Bounds) => bounds.x - room >= area.x
   let fits_right = (area : @scene.Bounds) => {
     bounds.right() + room <= area.right()
   }
-  let inside = bounds.x >= 0.0 &&
-    bounds.y >= 0.0 &&
-    bounds.right() <= viewport_width &&
-    bounds.bottom() <= viewport_height
+  let inside = bounds.x >= viewport.x &&
+    bounds.y >= viewport.y &&
+    bounds.right() <= viewport.right() &&
+    bounds.bottom() <= viewport.bottom()
   let area = if inside && (fits_left(viewport) || fits_right(viewport)) {
     viewport
   } else {

@@ -61,10 +61,12 @@ extern "C" fn set_clipboard_text(text : String) -> Unit = "gpui_mobile_set_clipb
 ///|
 /// 登记应用，之后由宿主驱动 `frame` 和 `event`。渲染出错时按 `@recovery.Backoff` 的节奏重建，
 /// 应用照常运行；立即重建也失败时调用一次 `on_render_error`，默认写进系统日志。
+/// `edge_to_edge` 为真时画布铺满屏幕，见 `Window::insets`。
 pub fn start(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background : @scene.Rgba,
+  edge_to_edge~ : Bool = false,
   on_render_error~ : (String) -> Unit = @native_gpu.log,
 ) -> Unit {
   app.set_clipboard(
@@ -94,6 +96,12 @@ pub fn start(
     () => saved_state(),
     text => restore(text),
   )
+  system_bars.sink = Some((status, navigation) => {
+    show_system_bars(status, navigation)
+  })
+  bind_insets(edge_to_edge, (top, right, bottom, left, ime) => {
+    set_insets(top, right, bottom, left, ime)
+  })
 }
 
 ///|
@@ -213,6 +221,7 @@ fn Host::draw(
   |> ignore
   let background = window.background().unwrap_or(self.background)
   flush_background(background)
+  flush_system_bars(window)
   // 原生视图的位置和裁剪随这一帧一起生效：先通知宿主，再提交画面
   flush_platform_views(window)
   if ready && self.presented_frame != window.frame_count() {

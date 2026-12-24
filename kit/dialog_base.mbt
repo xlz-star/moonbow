@@ -414,6 +414,7 @@ pub impl @ui.RenderOnce for BaseDialog with fn render(self, window, _app) {
   let handle = self.handle
   let on_open_change = self.on_open_change
   let (width, height) = window.viewport_size()
+  let covered = window.insets().effective()
   let host = @ui.div()
     .id("dialog-host")
     .absolute()
@@ -421,7 +422,12 @@ pub impl @ui.RenderOnce for BaseDialog with fn render(self, window, _app) {
     .left(0.0)
     .w(width)
     .h(height)
-    // 表面落在宿主中间；样式层用 `Positioner` 自己定位时用不上
+    // 表面落在没被系统栏和软键盘盖住的部分中间，遮罩仍然铺满窗口；样式层用 `Positioner`
+    // 自己定位时用不上
+    .pt(covered.top)
+    .pr(covered.right)
+    .pb(covered.bottom)
+    .pl(covered.left)
     .flex()
     .items_center()
     .justify_center()

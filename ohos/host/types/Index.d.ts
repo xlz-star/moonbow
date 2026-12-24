@@ -36,6 +36,13 @@ export const locale: (tags: string) => void
 export const directories: (files: string, cache: string, temp: string) => void
 // 系统设置里的字体大小，1 是标准大小
 export const textScale: (scale: number) => void
+// 应用要不要把画布铺满屏幕（run 的 edge_to_edge），start 之后才有意义
+export const edgeToEdge: () => boolean
+// 画布铺满屏幕时，四边被系统占住的宽度和从屏幕底边量起的键盘高度，单位 vp
+export const insets: (top: number, right: number, bottom: number, left: number, ime: number) => void
+// 应用指定的系统栏图标颜色：状态栏的值乘 3 加导航栏的值，0 跟着底色 1 浅色 2 深色。变化时
+// 宿主会收到一次 bind 的 backgroundChanged
+export const systemBars: () => number
 // 应用级事件，由 GPUIAbility 调用。应用的状态：0 在前台 1 不能操作 2 在后台 3 即将结束
 export const lifecycle: (state: number) => void
 export const openLink: (url: string) => void

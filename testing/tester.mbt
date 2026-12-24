@@ -382,6 +382,21 @@ pub fn Tester::set_appearance(
 }
 
 ///|
+/// 模拟移动端铺满屏幕时被系统占住的地方，画一帧：`safe_area` 是状态栏、刘海和手势条，
+/// `keyboard` 是软键盘从屏幕底边量起的高度。不传的是 0，见 `Window::insets`。
+pub fn Tester::set_insets(
+  self : Tester,
+  safe_area~ : @scene.Edges = @scene.Edges::all(0.0),
+  keyboard~ : Float = 0.0,
+) -> Unit {
+  self.window.set_insets({
+    safe_area,
+    ime: { ..@scene.Edges::all(0.0), bottom: keyboard, },
+  })
+  self.pump()
+}
+
+///|
 /// 切换布局方向（整个应用），画一帧。
 pub fn Tester::set_direction(
   self : Tester,

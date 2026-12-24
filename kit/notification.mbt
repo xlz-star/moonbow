@@ -557,7 +557,7 @@ fn NotificationCenter::build_card(
   let card = dir_row(window.app())
     .id("notification-\{id}")
     .w(notification_width)
-    .max_w(window.viewport_size().0 - notification_margin * 2.0)
+    .max_w(window.safe_bounds().width - notification_margin * 2.0)
     .items_start()
     .gap(12.0)
     .p(16.0)
@@ -763,14 +763,16 @@ pub impl @ui.Render for NotificationCenter with fn render(self, window, cx) {
   let placed = samples.map(pair => {
     @ui.logical_anchor(pair.0.notification.placement, direction)
   })
-  let width = window.viewport_size().0
+  let width = window.safe_bounds().width
+  // 避开状态栏、手势条和软键盘
+  let covered = window.insets().effective()
   let root = @ui.div()
     .id("notifications")
     .absolute()
-    .top(0.0)
-    .left(0.0)
-    .right(0.0)
-    .bottom(0.0)
+    .top(covered.top)
+    .left(covered.left)
+    .right(covered.right)
+    .bottom(covered.bottom)
   for ai in 0..<notification_anchors.length() {
     let anchor = notification_anchors[ai]
     // 新的在最靠近锚点的一端：顶部的新通知在上，底部的新通知在下

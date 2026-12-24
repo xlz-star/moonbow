@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn run(@ui.App, (@ui.Window, @ui.App) -> Unit, background? : @scene.Rgba) -> Unit
+pub fn run(@ui.App, (@ui.Window, @ui.App) -> Unit, background? : @scene.Rgba, edge_to_edge? : Bool) -> Unit
 
 pub fn send_binary(String, Bytes, (Result[Bytes, @channel.ChannelError]) -> Unit) -> @channel.ChannelTask
 

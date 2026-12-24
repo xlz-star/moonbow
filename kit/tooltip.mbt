@@ -177,7 +177,7 @@ pub impl @ui.RenderOnce for Tooltip with fn render(self, window, app) {
   let line_height = rem(1.25)
   // 气泡四周的外边距把它和触发元素隔开（gpui-kit 的 `m_3`）
   let margin = rem(0.75)
-  let (viewport_width, _) = window.viewport_size()
+  let viewport_width = window.safe_bounds().width
   // 气泡能超出窗口时，窄窗口里不必挤成很多行
   let viewport_width = if window.app().popup_windows() {
     viewport_width.max(rem(24.0))

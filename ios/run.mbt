@@ -98,6 +98,7 @@ pub fn run(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
+  edge_to_edge~ : Bool = false,
 ) -> Unit {
   if @worker_host.refuse_ui() {
     return
@@ -113,7 +114,7 @@ pub fn run(
     set_background_native(color.r, color.g, color.b, color.a)
   })
   register_accessibility()
-  @mobile.start(app, init, background)
+  @mobile.start(app, init, background, edge_to_edge~)
   install_clipboard(app)
   bind_host(
     (phase, id, x, y, time, more) => {

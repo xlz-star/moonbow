@@ -297,6 +297,7 @@ pub fn Tester::set_clipboard_support(Self, (@ui.ClipboardFormat) -> Bool) -> Uni
 pub fn Tester::set_direction(Self, @ui.LayoutDirection) -> Unit
 pub fn Tester::set_displays(Self, Array[@ui.DisplayInfo], positioned? : Bool) -> Unit
 pub fn Tester::set_file_picker_result(Self, @ui.FileSelection) -> Unit
+pub fn Tester::set_insets(Self, safe_area? : @scene.Edges, keyboard? : Float) -> Unit
 pub fn Tester::set_lifecycle(Self, @ui.Lifecycle) -> Unit
 pub fn Tester::set_text_scale(Self, Float) -> Unit
 pub fn Tester::size(Self) -> (Float, Float)

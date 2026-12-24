@@ -292,6 +292,9 @@ pub fn platform_views_reset() -> Unit
    ```c
    void gpui_mobile_sync_platform_views(moonbit_string_t json);
    void gpui_mobile_set_background(float r, float g, float b, float a);
+   // 铺满屏幕：要不要铺满、尺寸的入口（上、右、下、左、键盘，逻辑像素），和系统栏图标的颜色
+   void gpui_mobile_bind_insets(int32_t edge_to_edge, void (*insets)(float, float, float, float, float));
+   void gpui_mobile_set_system_bars(int32_t status, int32_t navigation);
    void gpui_mobile_show_edit_menu(int32_t token, float x, float y, float w, float h, int32_t available);
    void gpui_mobile_hide_edit_menu(void);
    void gpui_mobile_magnifier(int32_t visible, float focus_x, float focus_y,

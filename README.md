@@ -406,7 +406,7 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 只想接收链接时不用写子类，见[链接](docs/links.md)。需要读取其他启动参数时，在子类的 `onCreate(Bundle state)` 里先调用 `super.onCreate(state)`，首次启动时通过 `getIntent()` 读取。重建时用 `state == null` 区分首次启动，避免重复处理。热启动时覆写 `onNewIntent(Intent intent)`，先调用 `super.onNewIntent(intent)`，再调用 `setIntent(intent)` 更新 `getIntent()` 的返回值。两处都应校验外部数据。
 
-`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，用 `restorable` 登记过的导航、滚动位置和草稿会恢复，见[生命周期](docs/lifecycle.md)。
+`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘；要让画面铺到它们后面，见[铺满屏幕](docs/safe-area.md)。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，用 `restorable` 登记过的导航、滚动位置和草稿会恢复，见[生命周期](docs/lifecycle.md)。
 
 默认使用 Android 原生滚动。单指拖动超过系统触摸阈值时开始滚动，首次只滚动超出阈值的部分。抬手后是否继续滑动取决于 Android `VelocityTracker` 测得的速度，惯性距离由系统 `OverScroller` 计算。按住页面可以停止惯性滚动。
 
@@ -2072,7 +2072,7 @@ test "提示条两秒后消失" {
 | 键盘和文字 | `press("cmd-a backspace")`、`type_text`、`enter_text(输入框, 文字)`、`dispatch_action` |
 | 移动端输入法 | `t.text_input()` 模拟原生编辑器：`compose` 组字、`commit` 提交、`delete_surrounding`、`key` 按软键盘的键；`log()` 是框架同步给原生编辑器的每一次状态 |
 | 时间 | `pump(ms=)` 推进时钟并画一帧；`pump_and_settle()` 一直推进到动画和定时器都结束，超过时限报错并说明还有什么在动 |
-| 窗口 | `resize`、`set_appearance(Dark)`、`set_direction(Rtl)`；`run` 和 `variants` 的 `input=Touch` 按触屏方式交付输入（轻点一下，没有悬停） |
+| 窗口 | `resize`、`set_appearance(Dark)`、`set_direction(Rtl)`、`set_insets(safe_area=..., keyboard=...)`；`run` 和 `variants` 的 `input=Touch` 按触屏方式交付输入（轻点一下，没有悬停） |
 | 多个窗口 | `let other = t.open_window(width=, height=)` 在同一个应用里再开一个窗口，返回操作它的 `Tester`，挂视图、找元素、点击都只作用在那个窗口；时钟、后台任务和假平台共用，从任何一个窗口 `pump` 都推进所有窗口，测试结束时一起检查、释放。新开的窗口是活动窗口，`activate()` 换活动窗口，`close_window()` 关掉一个窗口 |
 | 假平台 | `clipboard()`、`clipboard_item()`、`notifications()`、`set_file_picker_result(Selected([...]))`、`file_prompts()`、`drag_out()` |
 | 快照 | `inspect(t.dump(), content=...)` 把元素树写成文本，`moon test --update` 更新 |

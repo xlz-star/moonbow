@@ -38,6 +38,7 @@ typedef int32_t (*HostAccessibilityAction)(moonbit_string_t, int32_t, int32_t, m
 typedef int32_t (*HostAccessibilityDismiss)(void);
 typedef void (*HostLocales)(moonbit_string_t);
 typedef void (*HostTextScale)(float);
+typedef void (*HostInsets)(float, float, float, float, float);
 int32_t (*gpui_host_pointer)(int32_t, int32_t, float, float, double, int32_t);
 int32_t (*gpui_host_edit_menu_action)(int32_t, int32_t);
 void (*gpui_host_edit_menu_dismissed)(int32_t);
@@ -49,6 +50,15 @@ int32_t (*gpui_host_accessibility_action)(moonbit_string_t, int32_t, int32_t, mo
 int32_t (*gpui_host_accessibility_dismiss)(void);
 void (*gpui_host_locales)(moonbit_string_t);
 static HostTextScale host_text_scale;
+static HostInsets host_insets;
+static BOOL edge_to_edge;
+static int32_t status_icons;
+
+// 画布要不要铺满屏幕，以及安全区和键盘尺寸的入口，见 internal/mobile/insets.mbt。
+void gpui_mobile_bind_insets(int32_t edge, HostInsets insets) {
+  edge_to_edge = edge != 0;
+  host_insets = insets;
+}
 
 void gpui_ios_bind_host(HostPointer pointer, HostMenuAction menuAction, HostMenuDismissed menuDismissed,
                         HostViewEvent viewEvent, HostViewHitTest viewHitTest, HostViewsReset viewsReset,
@@ -308,11 +318,15 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   NSString *_locales;
   // 上次交给框架的系统文字大小档位
   UIContentSizeCategory _contentSize;
+  // 画布铺满屏幕时量键盘用：从键盘上沿到屏幕底边
+  UIView *_keyboard;
 }
 
 - (UIView *)surface { return _surface; }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
+  // 应用用 `Window::set_system_bars` 指定过：1 浅色，2 深色
+  if (status_icons) return status_icons == 1 ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
   CGFloat r, g, b;
   [background getRed:&r green:&g blue:&b alpha:NULL];
   return 0.299 * r + 0.587 * g + 0.114 * b > 0.5 ? UIStatusBarStyleDarkContent : UIStatusBarStyleLightContent;
@@ -334,16 +348,33 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   // 多指手势需要一次收到所有触点
   _surface.multipleTouchEnabled = YES;
   [self.view addSubview:_surface];
-  UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-  NSLayoutConstraint *bottom = [_surface.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
-  bottom.priority = UILayoutPriorityDefaultHigh;
-  [NSLayoutConstraint activateConstraints:@[
-    [_surface.topAnchor constraintEqualToAnchor:safe.topAnchor],
-    [_surface.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-    [_surface.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-    [_surface.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
-    bottom,
-  ]];
+  if (edge_to_edge) {
+    _keyboard = [[UIView alloc] init];
+    _keyboard.userInteractionEnabled = NO;
+    _keyboard.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view insertSubview:_keyboard belowSubview:_surface];
+    [NSLayoutConstraint activateConstraints:@[
+      [_surface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+      [_surface.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+      [_surface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+      [_surface.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+      [_keyboard.topAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+      [_keyboard.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+      [_keyboard.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+      [_keyboard.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+  } else {
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *bottom = [_surface.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
+    bottom.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+      [_surface.topAnchor constraintEqualToAnchor:safe.topAnchor],
+      [_surface.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+      [_surface.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+      [_surface.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+      bottom,
+    ]];
+  }
   __weak GPUIViewController *weak = self;
   void (^wake)(void) = ^{ [weak wake]; };
   _editMenu = [[GPUIEditMenu alloc] initWithView:_surface wake:wake];
@@ -665,6 +696,27 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   [self wake];
 }
 
+- (void)viewSafeAreaInsetsDidChange {
+  [super viewSafeAreaInsetsDidChange];
+  [self wake];
+}
+
+// 画布铺满屏幕时把安全区和键盘的尺寸交给框架，重复传同样的值没有代价。键盘动画期间按呈现层当时的
+// 高度算，正在输入的框跟着键盘走；返回真表示动画还没走完，要再来一帧。
+- (BOOL)pushInsets {
+  UIEdgeInsets safe = self.view.safeAreaInsets;
+  CGFloat height = _keyboard.bounds.size.height;
+  BOOL following = NO;
+  if (CACurrentMediaTime() < _keyboardUntil && _keyboard.layer.animationKeys.count) {
+    CALayer *shown = _keyboard.layer.presentationLayer;
+    following = shown && fabs(shown.bounds.size.height - height) > 0.5;
+    if (following) height = shown.bounds.size.height;
+  }
+  // 键盘收起时参考线停在安全区底边，这时没有键盘
+  host_insets(safe.top, safe.right, safe.bottom, safe.left, height > safe.bottom + 0.5 ? height : 0);
+  return following;
+}
+
 - (void)tick:(CADisplayLink *)link {
   if (!_active) return;
   link.paused = YES;
@@ -699,6 +751,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   uint32_t height = (uint32_t)lrint(size.height * scale);
   if (!width || !height) return;
   [self pushTextScale];
+  if (edge_to_edge) following = [self pushInsets];
   int traits = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0)
     | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0)
     // “增强对比度”打开时系统自己的半透明材质也变得不透明，一起算
@@ -931,6 +984,14 @@ void gpui_mobile_accessibility_tree(moonbit_string_t json) {
 void gpui_mobile_set_background(float r, float g, float b, float a) {
   background = [UIColor colorWithRed:r green:g blue:b alpha:a];
   [current applyBackground];
+}
+
+// 应用指定的状态栏图标颜色（`Window::set_system_bars`）：0 跟着底色，1 浅色，2 深色。手势条的颜色
+// 由系统按它后面的画面决定，不能指定。
+void gpui_mobile_set_system_bars(int32_t status, int32_t navigation) {
+  (void)navigation;
+  status_icons = status;
+  [current setNeedsStatusBarAppearanceUpdate];
 }
 
 void gpui_mobile_accessibility_announce(moonbit_string_t text, int32_t assertive) {

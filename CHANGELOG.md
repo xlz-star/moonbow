@@ -7,6 +7,8 @@
 **新增**
 
 - `App::reduce_transparency`：跟随系统的“降低透明度”设置，改变时重绘，`set_reduce_transparency` 由应用接管。半透明和玻璃效果要应用自己换成不透明的底色。自己复制了宿主文件的 Android 工程要更新 `GPUIActivity.java`。
+- `android`、`ios`、`ohos` 的 `run` 新增 `edge_to_edge` 参数，默认关闭。打开后画面铺到状态栏、手势条和软键盘后面，应用用 `Window::insets` 读取被盖住的尺寸并留出位置，`Window::set_system_bars` 指定系统栏图标的深浅，见[铺满屏幕](docs/safe-area.md)。`kit` 的对话框、菜单、提示、通知和 `Sheet` 自动避开它们。自己复制了宿主文件的 Android 工程要更新 `GPUIActivity.java`，鸿蒙工程要更新 `GPUIController.ets` 和 `types/Index.d.ts`。
+- `testing` 的 `Tester::set_insets` 模拟安全区和软键盘。
 
 **修复**
 

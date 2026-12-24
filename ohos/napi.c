@@ -29,6 +29,7 @@ typedef void (*EmbedReset)(void);
 typedef void (*AccessActive)(int32_t);
 typedef void (*Locale)(moonbit_string_t);
 typedef void (*TextScale)(float);
+typedef void (*InsetsChanged)(float, float, float, float, float);
 static Pointer pointer_hook;
 static HitTest hit_test_hook;
 static EmbedEvent embed_event_hook;
@@ -36,6 +37,9 @@ static EmbedReset embed_reset_hook;
 static AccessActive access_active_hook;
 static Locale locale_hook;
 static TextScale text_scale_hook;
+static InsetsChanged insets_hook;
+static bool edge_to_edge;
+static int32_t status_icons, navigation_icons;
 typedef void (*Lifecycle)(int32_t);
 typedef void (*TextEvent)(moonbit_string_t);
 typedef moonbit_string_t (*SavedState)(void);
@@ -99,6 +103,12 @@ void gpui_mobile_bind_app_events(Lifecycle lifecycle, TextEvent open_link, Saved
   open_link_hook = open_link;
   saved_state_hook = saved_state;
   restore_hook = restore;
+}
+
+// 画布要不要铺满屏幕，以及安全区和键盘尺寸的入口，见 internal/mobile/insets.mbt。
+void gpui_mobile_bind_insets(int32_t edge, InsetsChanged insets) {
+  edge_to_edge = edge != 0;
+  insets_hook = insets;
 }
 
 static napi_value fail(napi_env env, const char *reason) {
@@ -425,10 +435,44 @@ void gpui_mobile_set_background(float r, float g, float b, float a) {
   call(background_changed, 1, &value);
 }
 
+// 应用指定的系统栏图标颜色（`Window::set_system_bars`）：0 跟着底色，1 浅色，2 深色。借底色的回调
+// 让 ArkTS 重设系统栏，它从 `systemBars` 取这里的值，页面重建时也一样。
+void gpui_mobile_set_system_bars(int32_t status, int32_t navigation) {
+  status_icons = status;
+  navigation_icons = navigation;
+  if (!ui || !background_changed) return;
+  napi_value value = number(background);
+  call(background_changed, 1, &value);
+}
+
 static napi_value boolean(napi_env env, bool value) {
   napi_value result;
   napi_get_boolean(env, value, &result);
   return result;
+}
+
+static napi_value is_edge_to_edge(napi_env env, napi_callback_info info) {
+  (void)info;
+  return boolean(env, edge_to_edge);
+}
+
+// 状态栏的值乘 3 加导航栏的值。
+static napi_value system_bars(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_value result;
+  napi_create_int32(env, status_icons * 3 + navigation_icons, &result);
+  return result;
+}
+
+static napi_value system_insets(napi_env env, napi_callback_info info) {
+  napi_value a[5];
+  if (!args(env, info, 5, a)) return NULL;
+  if (insets_hook) {
+    insets_hook((float)numeric(a[0]), (float)numeric(a[1]), (float)numeric(a[2]), (float)numeric(a[3]),
+                (float)numeric(a[4]));
+    call(wake, 0, NULL);
+  }
+  return NULL;
 }
 
 // 原始触点：返回 true 表示框架已接管这个触摸序列，宿主要取消自己的单指识别。
@@ -587,7 +631,8 @@ static napi_value init(napi_env env, napi_value exports) {
     {.utf8name = "embedReset", .method = embed_reset}, {.utf8name = "accessibility", .method = set_accessibility},
     {.utf8name = "accessibilityGeometry", .method = accessibility_geometry},
     {.utf8name = "locale", .method = system_locale}, {.utf8name = "directories", .method = directories},
-    {.utf8name = "textScale", .method = system_text_scale},
+    {.utf8name = "textScale", .method = system_text_scale}, {.utf8name = "insets", .method = system_insets},
+    {.utf8name = "edgeToEdge", .method = is_edge_to_edge}, {.utf8name = "systemBars", .method = system_bars},
     {.utf8name = "lifecycle", .method = app_lifecycle}, {.utf8name = "openLink", .method = app_open_link},
     {.utf8name = "restoreState", .method = restore_state}, {.utf8name = "savedState", .method = saved_state}
   };

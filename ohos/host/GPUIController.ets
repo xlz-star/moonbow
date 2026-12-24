@@ -1,4 +1,4 @@
-import { AnimatorResult, FrameCallback, UIContext, window } from '@kit.ArkUI'
+import { AnimatorResult, FrameCallback, KeyboardAvoidMode, UIContext, window } from '@kit.ArkUI'
 import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { accessibility } from '@kit.AccessibilityKit'
 import { KeyCode } from '@kit.InputKit'
@@ -87,6 +87,9 @@ export class GPUIController extends XComponentController {
   private height: number = 0
   private traits: number = 0
   private motionProbe?: AnimatorResult
+  // 画布铺满屏幕时的窗口，读避让区用；没打开 edge_to_edge 时没有
+  private fullScreen?: window.Window
+  private readonly avoidListener: () => void = (): void => this.pushInsets()
   private showOnTap: boolean = false
   private readonly gestures: GPUITouch = new GPUITouch(
     (kind: Input, x: number, y: number, dx: number, dy: number) => {
@@ -111,6 +114,7 @@ export class GPUIController extends XComponentController {
     native.directories(this.context.filesDir, this.context.cacheDir, this.context.tempDir)
     this.appearance = new GPUIAppearance(native.start(wake, receive))
     this.applyWindowColors(this.appearance.background)
+    if (native.edgeToEdge()) this.fillScreen()
     GPUIMessenger.shared().started()
     GPUIAbility.start(this.context)
     // 原生视图的同步随每帧到达；读屏动作到达前要让随后的聚焦弹出键盘
@@ -122,8 +126,59 @@ export class GPUIController extends XComponentController {
       })
   }
 
-  // 窗口底色铺在状态栏和导航条后面（页面内容只占避让区以内），系统栏文字的明暗按底色的亮度换：
-  // 深底色用浅色文字，浅底色用深色文字。
+  // 应用用 edge_to_edge 启动：画布铺到系统栏后面。
+  private fillScreen(): void {
+    const name = this.ui.getWindowName()
+    if (name === undefined) return
+    try {
+      const target = window.findWindow(name)
+      target.setWindowLayoutFullScreen(true).catch((error: Error) => {
+        console.warn(`GPUI: 无法让画布铺满屏幕 ${String(error)}`)
+      })
+      this.fullScreen = target
+    } catch (error) {
+      console.warn(`GPUI: 无法让画布铺满屏幕 ${String(error)}`)
+    }
+  }
+
+  // 系统栏、挖孔和键盘占住的尺寸交给框架。避让区的单位是 px，框架要 vp。
+  private pushInsets(): void {
+    const target = this.fullScreen
+    if (target === undefined) return
+    const edges: window.AvoidAreaType[] = [window.AvoidAreaType.TYPE_SYSTEM, window.AvoidAreaType.TYPE_CUTOUT,
+      window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR]
+    let top = 0
+    let right = 0
+    let bottom = 0
+    let left = 0
+    try {
+      for (const type of edges) {
+        const area = target.getWindowAvoidArea(type)
+        if (!area.visible) continue
+        top = Math.max(top, area.topRect.height)
+        right = Math.max(right, area.rightRect.width)
+        bottom = Math.max(bottom, area.bottomRect.height)
+        left = Math.max(left, area.leftRect.width)
+      }
+      const keyboard = target.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height
+      const scale = this.ui.vp2px(1)
+      native.insets(top / scale, right / scale, bottom / scale, left / scale, keyboard / scale)
+    } catch (error) {
+      console.warn(`GPUI: 无法读取窗口避让区 ${String(error)}`)
+    }
+  }
+
+  private observeInsets(observe: boolean): void {
+    try {
+      if (observe) this.fullScreen?.on('avoidAreaChange', this.avoidListener)
+      else this.fullScreen?.off('avoidAreaChange', this.avoidListener)
+    } catch (error) {
+      console.warn(`GPUI: 无法订阅窗口避让区 ${String(error)}`)
+    }
+  }
+
+  // 窗口底色铺在状态栏和导航条后面，系统栏文字的明暗按底色的亮度换：深底色用浅色文字，浅底色用
+  // 深色文字。应用用 Window::set_system_bars 指定过的那一栏听应用的。
   private applyWindowColors(argb: number): void {
     const name = this.ui.getWindowName()
     if (name === undefined) return
@@ -135,11 +190,15 @@ export class GPUIController extends XComponentController {
     // 和底色合成到白色上再算亮度，半透明的深色底在系统栏里仍然偏亮
     const mix = (value: number): number => Math.round((value * alpha + 255 * (255 - alpha)) / 255)
     const luma = 0.299 * mix(red) + 0.587 * mix(green) + 0.114 * mix(blue)
-    const content = luma < 128 ? '#FFFFFF' : '#000000'
+    const icons = native.systemBars()
+    const content = (chosen: number): string =>
+      (chosen === 0 ? luma < 128 : chosen === 1) ? '#FFFFFF' : '#000000'
     try {
       const target = window.findWindow(name)
       target.setWindowBackgroundColor(`#${hex(alpha)}${hex(red)}${hex(green)}${hex(blue)}`)
-      target.setWindowSystemBarProperties({ statusBarContentColor: content, navigationBarContentColor: content })
+      target.setWindowSystemBarProperties({
+        statusBarContentColor: content(Math.floor(icons / 3)), navigationBarContentColor: content(icons % 3)
+      })
     } catch (error) {
       console.warn(`GPUI: 无法设置窗口底色和系统栏 ${String(error)}`)
     }
@@ -176,6 +235,8 @@ export class GPUIController extends XComponentController {
 
   setVisible(value: boolean): void {
     this.visible = value
+    // 页面在 aboutToAppear 里设的是 RESIZE，那样键盘弹出时画布会变矮
+    if (value && this.fullScreen !== undefined) this.ui.setKeyboardAvoidMode(KeyboardAvoidMode.NONE)
     this.updateActive()
   }
 
@@ -193,6 +254,7 @@ export class GPUIController extends XComponentController {
     native.locale(languages.join(','))
     // 系统设置里的字体大小。应用要在 AppScope 的 configuration.json 里声明 followSystem，否则始终是 1
     native.textScale(this.context.config.fontSizeScale ?? 1)
+    this.pushInsets()
     this.request()
   }
 
@@ -260,6 +322,7 @@ export class GPUIController extends XComponentController {
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL,
       (_: ChannelValue, token: Cancellation) => this.editor.requestPaste(this.ui, token))
     this.surface = id
+    this.observeInsets(true)
     this.configure()
     this.observeAccessibility()
   }
@@ -298,6 +361,7 @@ export class GPUIController extends XComponentController {
     if (current !== this) return
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL, null)
     this.stopAccessibility()
+    this.observeInsets(false)
     this.motionProbe?.cancel()
     this.motionProbe = undefined
     GPUIPlatformViews.shared().reset()

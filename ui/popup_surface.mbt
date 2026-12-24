@@ -132,7 +132,8 @@ pub fn Window::screen_area(
 
 ///|
 /// 弹层可以占用的范围（窗口坐标）：弹层能超出窗口时是 `near` 所在屏幕的可用区域，否则是
-/// 窗口。自己算弹层大小、决定往哪边展开的控件用它代替 `viewport_size`。
+/// 窗口没有被系统栏和软键盘盖住的部分。自己算弹层大小、决定往哪边展开的控件用它代替
+/// `viewport_size`。
 pub fn Window::overlay_area(
   self : Window,
   near : @scene.Bounds,
@@ -140,8 +141,7 @@ pub fn Window::overlay_area(
   if self.app.popup_windows() {
     self.screen_area(near)
   } else {
-    let (width, height) = self.viewport_size()
-    @scene.Bounds::new(0.0, 0.0, width, height)
+    self.safe_bounds()
   }
 }
 

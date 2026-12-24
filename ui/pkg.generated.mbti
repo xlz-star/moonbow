@@ -2186,6 +2186,12 @@ pub fn Svg::w(Self, Float) -> Self
 pub impl Element for Svg
 pub impl IntoElement for Svg
 
+#derive(Eq, @debug.Debug)
+pub(all) enum SystemBarIcons {
+  Light
+  Dark
+}
+
 pub struct Task[R] {
   // private fields
 }
@@ -2488,6 +2494,7 @@ pub fn Window::ime_cursor_bounds(Self) -> @scene.Bounds?
 pub fn Window::inert_element(Self, () -> AnyElement) -> AnyElement
 pub fn Window::inherited_text_color(Self, @scene.Rgba) -> @scene.Rgba
 pub fn Window::insert_hitbox(Self, @scene.Bounds, occlude? : Bool, cursor? : CursorStyle) -> HitboxId
+pub fn Window::insets(Self) -> WindowInsets
 pub fn Window::inspect(Self) -> InspectNode
 pub fn Window::is_active(Self) -> Bool
 pub fn Window::is_blocked(Self) -> Bool
@@ -2572,6 +2579,7 @@ pub fn Window::reset_platform_views(Self) -> Unit
 pub fn Window::resize_to(Self, Float, Float) -> Bool
 pub fn Window::restore(Self) -> Bool
 pub fn Window::retain_accessibility(Self) -> Subscription
+pub fn Window::safe_bounds(Self) -> @scene.Bounds
 pub fn Window::scale(Self) -> Float
 pub fn Window::scene(Self) -> @scene.Scene
 pub fn Window::screen_area(Self, @scene.Bounds) -> @scene.Bounds
@@ -2583,6 +2591,7 @@ pub fn Window::set_appearance(Self, WindowAppearance) -> Unit
 pub fn Window::set_background(Self, @scene.Rgba) -> Unit
 pub fn Window::set_fullscreen(Self, Bool) -> Bool
 pub fn Window::set_geometry(Self, WindowGeometry) -> Unit
+pub fn Window::set_insets(Self, WindowInsets) -> Unit
 pub fn Window::set_inspect(Self, Bool) -> Unit
 pub fn[T] Window::set_keyed_state(Self, KeyedState[T], String, T) -> Unit
 pub fn Window::set_layout_rounding(Self, Bool) -> Unit
@@ -2591,12 +2600,14 @@ pub fn Window::set_minimum_size(Self, (Float, Float)?) -> Bool
 pub fn Window::set_modifiers(Self, Modifiers) -> Unit
 pub fn Window::set_resizable(Self, Bool) -> Bool
 pub fn[V : Render] Window::set_root(Self, Entity[V]) -> Unit
+pub fn Window::set_system_bars(Self, status? : SystemBarIcons, navigation? : SystemBarIcons) -> Unit
 pub fn Window::set_system_edit_menu(Self, Bool) -> Unit
 pub fn Window::set_text_baseline_rounding(Self, Bool) -> Unit
 pub fn Window::set_title(Self, String, edited? : Bool) -> Unit
 pub fn[T : Animatable] Window::spring(Self, String, T, Spring) -> T
 pub fn Window::state(Self) -> WindowState
 pub fn Window::stop_propagation(Self) -> Unit
+pub fn Window::system_bars(Self) -> (SystemBarIcons?, SystemBarIcons?)
 pub fn Window::take_accessibility_announcements(Self) -> Array[(String, Politeness)]
 pub fn Window::take_activation_request(Self) -> Bool
 pub fn Window::take_commands(Self) -> Array[WindowCommand]
@@ -2692,6 +2703,14 @@ pub(all) struct WindowGeometry {
 }
 pub fn WindowGeometry::content_bounds(Self) -> @scene.Bounds?
 pub fn WindowGeometry::outer_bounds(Self) -> @scene.Bounds?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WindowInsets {
+  safe_area : @scene.Edges
+  ime : @scene.Edges
+}
+pub fn WindowInsets::effective(Self) -> @scene.Edges
+pub fn WindowInsets::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WindowKind {

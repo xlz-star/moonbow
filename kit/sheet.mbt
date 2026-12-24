@@ -27,16 +27,19 @@ pub fn Sheet::new(
 }
 
 ///|
+/// `inset` 是卡片离窗口底边的距离，默认避开手势条和软键盘（`Window::insets`）；遮罩总是铺满窗口。
+/// 要让卡片的底色一直铺到屏幕底边，传 0，并在卡片里自己留出底部的内边距。
 pub fn Sheet::render(
   self : Sheet,
   card : @ui.Div,
   dismiss : (@ui.Window, @ui.App) -> Unit,
   backdrop~ : @ui.Div = @ui.div().bg(@scene.rgba(0x00000066U)),
-  inset~ : Float = 0,
+  inset? : Float,
   distance~ : Float = 26,
   draggable~ : Bool = false,
   handle_height~ : Float = 48,
 ) -> @ui.Div {
+  let inset = inset.unwrap_or(self.window.insets().effective().bottom)
   let t = self.progress
   let drag = self.drag
   let open = self.open

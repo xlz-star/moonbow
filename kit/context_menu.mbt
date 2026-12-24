@@ -293,6 +293,8 @@ pub impl @ui.RenderOnce for ContextMenu with fn render(self, window, app) {
   if state.open && state.menu is Some(menu) {
     // 打开期间滚轮不穿过菜单去滚下面的界面；`occlude` 时点击也不穿过
     let (width, height) = window.viewport_size()
+    // 挡板铺满整个窗口，系统栏后面也要挡住
+    let covered = window.insets().effective()
     let backdrop = @ui.div()
       .w(width)
       .h(height)
@@ -303,7 +305,12 @@ pub impl @ui.RenderOnce for ContextMenu with fn render(self, window, app) {
     element.child(
       @ui.deferred(
         @ui.Positioner::corner(TopLeft, { x: 0.0, y: 0.0, })
-        .margin(0.0)
+        .margin_edges({
+          top: -covered.top,
+          right: -covered.right,
+          bottom: -covered.bottom,
+          left: -covered.left,
+        })
         .child(backdrop),
       ).with_priority(menu_layer_priority),
     )

@@ -650,15 +650,16 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
   }
   let theme = Theme::global()
   let props = self.props
-  let (view_width, view_height) = window.viewport_size()
+  // 窗口里没被系统栏和软键盘盖住的部分
+  let area = window.safe_bounds()
   let margin = dialog_margin
   let layer_offset = Float::from_int(self.stack_depth) * 16.0
   // 竖直方向：居中时以窗口中线为准，否则离顶部 `margin_top`（默认十分之一
   // 窗口高度）；叠着的对话框每层再向下错开 16
   let (anchor, base_y) : (@ui.Anchor, Float) = if props.centered {
-    (LeftCenter, view_height / 2.0)
+    (LeftCenter, area.y + area.height / 2.0)
   } else {
-    (TopLeft, props.margin_top.unwrap_or(view_height / 10.0))
+    (TopLeft, area.y + props.margin_top.unwrap_or(area.height / 10.0))
   }
   let y = base_y + layer_offset
   let entrance = props.entrance
@@ -668,9 +669,9 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
   }
   let fade_overlay = closing && props.overlay_visible
   // 不比窗口减去两边的边距更宽：小窗口里表面缩小，不会跑出窗口
-  let width = props.width.min((view_width - margin * 2.0).max(0.0))
-  let x = (view_width - width) / 2.0
-  let max_height = (view_height - margin * 2.0 - layer_offset).max(0.0)
+  let width = props.width.min((area.width - margin * 2.0).max(0.0))
+  let x = area.x + (area.width - width) / 2.0
+  let max_height = (area.height - margin * 2.0 - layer_offset).max(0.0)
   let pad_top = self.padding_top.unwrap_or(dialog_padding)
   let pad_right = self.padding_right.unwrap_or(dialog_padding)
   let pad_bottom = self.padding_bottom.unwrap_or(dialog_padding)
@@ -811,7 +812,7 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
     let style = surface.style()
     let travel = theme.motion.distance_short
     positioner.on_position(resolved => {
-      let available = (resolved.bounds.y - margin).max(0.0)
+      let available = (resolved.bounds.y - area.y - margin).max(0.0)
       let travel = travel.max(0.0).min(available)
       style.transform = @scene.Transform::translate(
         0.0,

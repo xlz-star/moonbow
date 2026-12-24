@@ -40,6 +40,7 @@ import android.view.ViewConfiguration;
 import android.view.Window;
 import android.view.ViewStructure;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.autofill.AutofillManager;
@@ -78,6 +79,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private static native boolean nativeAccessibility(int op, long node, int action, double a, double b, String text);
     private static native void nativeLocale(String tags);
     private static native void nativeTextScale(float scale);
+    private static native boolean nativeEdgeToEdge();
+    private static native int nativeSystemBars();
+    private static native void nativeInsets(float top, float right, float bottom, float left, float ime);
     // 应用级事件：生命周期、链接、状态恢复，和 internal/mobile/app_events.mbt 对应。
     private static native void nativeLifecycle(int state);
     private static native void nativeOpenLink(String url);
@@ -231,23 +235,93 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // `run` 给的 `background`，之后由 `Window::set_background` 换（jni.c 在 frame 里同步调用）。
     // 只改界面，不回调框架。
     private FrameLayout rootView;
+    private int backgroundColor;
+    // 键盘动画进行中：最终尺寸先到，画面却要跟着每一帧的高度走
+    private boolean imeAnimating;
+    private boolean followingKeyboard;
 
     private void setBackground(int color) {
+        backgroundColor = color;
         rootView.setBackgroundColor(color);
         configureInsets(rootView, color);
+    }
+
+    // 应用指定了系统栏图标的颜色（`Window::set_system_bars`），jni.c 在 frame 里同步调用。
+    // 参数已经记在 jni.c 里，configureInsets 从那里取，Activity 重建时也一样。
+    private void setSystemBars(int status, int navigation) {
+        configureInsets(rootView, backgroundColor);
+    }
+
+    // `icons`：0 跟着底色，1 浅色图标，2 深色图标。
+    private static boolean darkIcons(int icons, boolean lightBackground) {
+        return icons == 0 ? lightBackground : icons == 2;
+    }
+
+    // 画布铺满屏幕时，把遮挡的尺寸按逻辑像素交给框架。键盘从屏幕底边量起。
+    private void pushInsets(int top, int right, int bottom, int left, int ime) {
+        nativeInsets(top / scale, right / scale, bottom / scale, left / scale, ime / scale);
+        wake();
+    }
+
+    @android.annotation.TargetApi(30)
+    private void pushInsets(WindowInsets insets) {
+        Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        pushInsets(safe.top, safe.right, safe.bottom, safe.left, insets.getInsets(WindowInsets.Type.ime()).bottom);
+    }
+
+    // 键盘弹出、收起时逐帧更新高度，正在输入的框跟着键盘走。
+    @android.annotation.TargetApi(30)
+    private void followKeyboard(FrameLayout root) {
+        // 换底色时会再来一次。动画中途换掉回调就收不到 onEnd，所以只登记一次
+        if (followingKeyboard) return;
+        followingKeyboard = true;
+        root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            @Override public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) imeAnimating = true;
+            }
+
+            @Override public WindowInsets onProgress(WindowInsets insets,
+                    java.util.List<WindowInsetsAnimation> running) {
+                if (imeAnimating) pushInsets(insets);
+                return insets;
+            }
+
+            @Override public void onEnd(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                imeAnimating = false;
+                root.requestApplyInsets();
+            }
+        });
     }
 
     @SuppressWarnings("deprecation")
     private void configureInsets(FrameLayout root, int color) {
         Window window = getWindow();
         boolean light = 299 * Color.red(color) + 587 * Color.green(color) + 114 * Color.blue(color) > 127500;
+        boolean edge = nativeEdgeToEdge();
+        int icons = nativeSystemBars();
+        boolean darkStatus = darkIcons(icons / 3, light);
+        boolean darkNavigation = darkIcons(icons % 3, light);
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
             int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            window.getInsetsController().setSystemBarsAppearance(light ? flags : 0, flags);
+            window.getInsetsController().setSystemBarsAppearance(
+                    (darkStatus ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0)
+                            | (darkNavigation ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0), flags);
+            if (edge) {
+                // 三键导航时系统默认在按钮后面垫一层半透明底色，应用自己的画面就透不过去
+                window.setNavigationBarContrastEnforced(false);
+                root.setOnApplyWindowInsetsListener((v, insets) -> {
+                    if (!imeAnimating) pushInsets(insets);
+                    return WindowInsets.CONSUMED;
+                });
+                followKeyboard(root);
+                return;
+            }
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 // 底部系统栏与键盘重叠，只取各边最大的遮挡宽度。
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
@@ -256,11 +330,28 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
                 return WindowInsets.CONSUMED;
             });
         } else {
-            // Android 10 由 DecorView 和 adjustResize 扣除安全区和键盘。
-            window.setStatusBarColor(color);
-            window.setNavigationBarColor(color);
-            window.getDecorView().setSystemUiVisibility(light
-                    ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            int flags = (darkStatus ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
+                    | (darkNavigation ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            if (edge) {
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                window.setNavigationBarContrastEnforced(false);
+                flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                root.setOnApplyWindowInsetsListener((v, insets) -> {
+                    // Android 10 不区分键盘和导航栏：比导航栏高出来的就是键盘，没有逐帧的动画回调
+                    int bottom = insets.getStableInsetBottom();
+                    int covered = insets.getSystemWindowInsetBottom();
+                    pushInsets(insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), bottom,
+                            insets.getSystemWindowInsetLeft(), covered > bottom ? covered : 0);
+                    return insets.consumeSystemWindowInsets();
+                });
+            } else {
+                // Android 10 由 DecorView 和 adjustResize 扣除安全区和键盘。
+                window.setStatusBarColor(color);
+                window.setNavigationBarColor(color);
+            }
+            window.getDecorView().setSystemUiVisibility(flags);
         }
     }
 

@@ -72,11 +72,13 @@ fn split_locale_tags(tags : String) -> Array[String] {
 
 ///|
 /// 在 ArkUI 主线程注册单窗口应用。首次获得 XComponent 表面时载入字体，
-/// 调用一次 `init`，重建表面时保留实体。视口以 vp 表示，已避开系统栏和键盘。
+/// 调用一次 `init`，重建表面时保留实体。视口以 vp 表示，已避开系统栏和键盘。`edge_to_edge`
+/// 为真时视口铺满屏幕，被系统栏和键盘盖住的尺寸由应用从 `Window::insets` 读取并留出。
 pub fn run(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
+  edge_to_edge~ : Bool = false,
 ) -> Unit {
   if @worker_host.refuse_ui() {
     return
@@ -84,7 +86,7 @@ pub fn run(
   guard @host.OHOS else {
     abort("请使用 scripts/ohos.sh 为 HarmonyOS NEXT 构建应用")
   }
-  @mobile.start(app, init, background)
+  @mobile.start(app, init, background, edge_to_edge~)
   // 普通应用没有读剪贴板的权限，别的应用复制的内容要用户点系统的粘贴按钮
   app.set_paste_request((window, input) => {
     request_paste(window, input) |> ignore

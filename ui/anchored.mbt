@@ -172,7 +172,8 @@ pub fn Positioner::anchor_bounds_with(
 }
 
 ///|
-/// 弹出层和窗口边缘（或 `boundary`）之间至少留出的距离，默认 4。
+/// 弹出层和窗口边缘（或 `boundary`）之间至少留出的距离，默认 4。窗口边缘不含系统栏和
+/// 软键盘盖住的部分，见 `Window::safe_bounds`。
 pub fn Positioner::margin(self : Positioner, margin : Float) -> Positioner {
   self.margin = @scene.Edges::all(margin)
   self
@@ -288,16 +289,24 @@ pub impl ParentElement for Positioner with fn add_children(self, children) {
 }
 
 ///|
-/// 窗口范围换算到当前局部坐标（`Window::with_transform` 里是逆变换后的包围盒）。
+/// 窗口范围换算到当前局部坐标。
 fn Window::local_viewport(self : Window) -> @scene.Bounds {
   let (width, height) = self.viewport_size()
-  let viewport = @scene.Bounds::new(0.0, 0.0, width, height)
+  self.to_local_bounds(@scene.Bounds::new(0.0, 0.0, width, height))
+}
+
+///|
+/// 窗口坐标的矩形换算到当前局部坐标（`Window::with_transform` 里是逆变换后的包围盒）。
+fn Window::to_local_bounds(
+  self : Window,
+  bounds : @scene.Bounds,
+) -> @scene.Bounds {
   if self.transform.is_identity() {
-    return viewport
+    return bounds
   }
   match self.transform.inverse() {
-    Some(inverse) => inverse.map_bounds(viewport)
-    None => viewport
+    Some(inverse) => inverse.map_bounds(bounds)
+    None => bounds
   }
 }
 
@@ -400,7 +409,11 @@ pub impl Element for Positioner with fn prepaint(self, _bounds, window) {
         )
     }
   }
-  let limits = Limits::new(window.local_viewport(), self.margin, self.boundary)
+  let limits = Limits::new(
+    window.to_local_bounds(window.safe_bounds()),
+    self.margin,
+    self.boundary,
+  )
   let in_window = place(limits)
   let popup = match self.popup {
     Some(options) if self.boundary is None &&

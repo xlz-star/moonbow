@@ -1,4 +1,4 @@
-// 让正在输入的地方看得见：软键盘弹出使视口变矮、转屏使内容重新折行、焦点移到看不见的
+// 让正在输入的地方看得见：软键盘弹出使视口变矮或盖住下半部分、转屏使内容重新折行、焦点移到看不见的
 // 输入框、在看不见的输入框里打字时，滚动它外层的容器，把光标露出来。
 //
 // 用户自己把输入框滚走时不拉回来：视口变矮、变宽变窄时，只有光标原来看得见才滚。
@@ -22,7 +22,7 @@ priv struct InputReveal {
   mut focus : Int32?
   /// 光标看得见
   mut visible : Bool
-  /// 视口大小
+  /// 视口没有被系统占住的大小，见 `Window::safe_bounds`
   mut width : Float
   mut height : Float
   /// 上一帧之后有文字输入
@@ -72,7 +72,8 @@ fn InputReveal::track_scroll(
 /// 每帧画完后调用。滚动了就请求再画一帧。
 fn Window::reveal_input(self : Window) -> Unit {
   let state = self.input_reveal
-  let (width, height, _) = self.last_frame
+  let viewport = self.safe_bounds()
+  let { width, height, .. } = viewport
   // 宽度变了内容会重新折行，视口变高时输入框也可能被推到外面
   let squeezed = height < state.height || width != state.width
   let typed = state.typed
@@ -97,7 +98,6 @@ fn Window::reveal_input(self : Window) -> Unit {
     state.taken = true
   }
   let scrolling = moved_by_user || (state.dragging && state.taken)
-  let viewport = @scene.Bounds::new(0.0, 0.0, width, height)
   state.visible = input.scrollers.all(frame => {
     let view = frame.view.intersect(viewport)
     caret.y >= view.y && caret.bottom() <= view.bottom()
