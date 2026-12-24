@@ -1,4 +1,4 @@
-import { FrameCallback, UIContext, window } from '@kit.ArkUI'
+import { AnimatorResult, FrameCallback, UIContext, window } from '@kit.ArkUI'
 import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { accessibility } from '@kit.AccessibilityKit'
 import { KeyCode } from '@kit.InputKit'
@@ -86,6 +86,7 @@ export class GPUIController extends XComponentController {
   private width: number = 0
   private height: number = 0
   private traits: number = 0
+  private motionProbe?: AnimatorResult
   private showOnTap: boolean = false
   private readonly gestures: GPUITouch = new GPUITouch(
     (kind: Input, x: number, y: number, dx: number, dy: number) => {
@@ -180,7 +181,8 @@ export class GPUIController extends XComponentController {
 
   private configure(): void {
     const dark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-    this.traits = dark ? 1 : 0
+    this.traits = (this.traits & 2) | (dark ? 1 : 0)
+    this.checkMotion()
     // 系统语言偏好从高到低，界面语言、kit 文案和布局方向都由框架按它决定
     let languages: string[]
     try {
@@ -192,6 +194,28 @@ export class GPUIController extends XComponentController {
     // 系统设置里的字体大小。应用要在 AppScope 的 configuration.json 里声明 followSystem，否则始终是 1
     native.textScale(this.context.config.fontSizeScale ?? 1)
     this.request()
+  }
+
+  // 系统设置“辅助功能 > 过渡动画”。SDK 没有给三方应用查询它的接口，settings 里的动画缩放常量已废弃，
+  // 也不随它变。关掉时 ArkUI 的动画第一帧就到终点，所以放一个动画，看第一帧走到哪里就取消。
+  // 时长取得很长，启动时卡一下也不会被当成关掉。
+  private checkMotion(): void {
+    this.motionProbe?.cancel()
+    const probe = this.ui.createAnimator({
+      duration: 60000, easing: 'linear', delay: 0, fill: 'forwards', direction: 'normal', iterations: 1,
+      begin: 0, end: 1
+    })
+    probe.onFrame = (value: number): void => {
+      if (this.motionProbe !== probe) return
+      this.motionProbe = undefined
+      probe.cancel()
+      const reduced = value >= 1 ? 2 : 0
+      if ((this.traits & 2) === reduced) return
+      this.traits = (this.traits & 1) | reduced
+      this.request()
+    }
+    this.motionProbe = probe
+    probe.play()
   }
 
   // 系统读屏（无障碍服务）开关：开启时框架开始生成语义树，经 XComponent 的无障碍 provider 交给系统
@@ -274,6 +298,8 @@ export class GPUIController extends XComponentController {
     if (current !== this) return
     GPUIMessenger.shared().setMessageHandler(PASTE_CHANNEL, null)
     this.stopAccessibility()
+    this.motionProbe?.cancel()
+    this.motionProbe = undefined
     GPUIPlatformViews.shared().reset()
     this.width = this.height = 0
     this.updateActive()
