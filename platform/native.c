@@ -81,7 +81,10 @@ moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height, 
   queued = false;
   SDL_UnlockSpinlock(&wake_lock);
   gpui_bg_set_waker(wake_main);
+#ifdef _WIN32
+  // Linux 用 wgpu 画图，用不到 native_gpu：引用它会让 GNU ld 报找不到符号
   gpui_native_set_waker(wake_main);
+#endif
   return moonbit_empty_int8_array;
 }
 
