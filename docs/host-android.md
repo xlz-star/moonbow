@@ -13,13 +13,13 @@
 | 文件 | 作用 |
 |---|---|
 | `android/accessibility.mbt` | 语义树翻译：订阅 `Window::observe_accessibility`，把 `TreeUpdate` 翻成宿主能直接填 `AccessibilityNodeInfo` 的 JSON，把读屏的动作换回 `ActionRequest` |
-| `android/run.mbt` | 登记出口（原生视图、编辑菜单、放大镜、读屏），把入口交给 `gpui_android_run` |
-| `android/jni.c` | JNI 桥：新增的入口（`nativePointer`、`nativeEditMenu`、`nativePlatformView`、`nativePlatformViewHitTest`、`nativeAccessibility`、`nativeLocale`）和出口（`syncPlatformViews`、`showEditMenu`、`hideEditMenu`、`showMagnifier`、`accessibilityUpdate`、`accessibilityAnnounce`、`setBackground`）；`gpui_mobile_set_background` 接 `Window::set_background` |
+| `android/run.mbt` | 登记出口（原生视图、编辑菜单、放大镜、读屏、无法显示的提示），把入口交给 `gpui_android_run` |
+| `android/jni.c` | JNI 桥：新增的入口（`nativePointer`、`nativeEditMenu`、`nativePlatformView`、`nativePlatformViewHitTest`、`nativeAccessibility`、`nativeLocale`、`nativeTextScale`）和出口（`syncPlatformViews`、`showEditMenu`、`hideEditMenu`、`showMagnifier`、`accessibilityUpdate`、`accessibilityAnnounce`、`setBackground`、`setRenderUnavailable`）；`gpui_mobile_set_background` 接 `Window::set_background` |
 | `android/host/dev/gpui/GPUIAccessibility.java` | `AccessibilityNodeProvider`：虚拟视图层级、节点增量更新、事件、动作、触摸探索命中测试 |
 | `android/host/dev/gpui/GPUIEditMenu.java` | 浮动 `ActionMode` 编辑菜单和 `android.widget.Magnifier` 放大镜 |
 | `android/host/dev/gpui/GPUIPlatformViews.java` | 原生视图的工厂注册表、透明容器、位置/裁剪/圆角/挖空、触摸转交 |
-| `android/host/dev/gpui/GPUIActivity.java` | 把以上接到 Activity：原始触点转交、长按识别、读屏开关监听、系统语言 |
-| `android/host/AndroidManifest.xml`、`templates/android/app/src/main/AndroidManifest.xml` | `configChanges` 增加 `locale` |
+| `android/host/dev/gpui/GPUIActivity.java` | 把以上接到 Activity：原始触点转交、长按识别、读屏开关监听、系统语言、系统字体大小、无法显示的提示 |
+| `android/host/AndroidManifest.xml`、`templates/android/app/src/main/AndroidManifest.xml` | `configChanges` 增加 `locale`、`fontScale`；`glEsVersion` 是 `0x00030000`，和渲染器实际需要的 OpenGL ES 3.0 一致 |
 | `examples/android_embed/` | 演示：计数器、滑块、WebView、弹层（带 `a11y_on_dismiss`）、捏合/旋转、可选文字、输入框；`WebViewPlugin.java` 是内置示例 kind |
 | `examples/android_kit_gallery/` | kit 画廊的 Android 入口，验收系统语言用 |
 
@@ -168,6 +168,18 @@ public interface PlatformView {
 
 宿主不再传布局方向位：`GPUIActivity` 的 `traits` 去掉了原来的 `4`（`View.LAYOUT_DIRECTION_RTL`），布局方向由语言标签决定（`ar`、`he`、`fa`……是从右到左）。`internal/mobile/run.mbt` 里读这个位的那一行已经不在了。
 
+## 系统字体大小
+
+`GPUIActivity` 在 `onCreate`、`onResume`、`onConfigurationChanged` 里读 `Configuration.fontScale`，变了才交给 `nativeTextScale`，MoonBit 侧调用 `App::set_system_text_scale`。`configChanges` 里要有 `fontScale`，否则在系统设置里改字体大小会重建 Activity（应用状态在进程里，不会丢）。
+
+## 渲染出错后恢复
+
+EGL 上下文丢失、呈现失败、创建渲染器失败都不断开窗口：`internal/mobile` 释放渲染器，立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次，成功一帧后重新计数。等待期间输入、输入法和读屏照常工作。立即重建也失败时在 logcat 里写一条 `Moonbow: 移动端呈现失败：…`（`adb logcat -d | grep 'Moonbow GLES'`）。
+
+这个进程里从来没有画出过画面时，立即重建也失败还会弹出“无法显示应用界面”：清单里的 `glEsVersion` 拦不住侧载和模拟器，不提示的话用户只看到空白页。提示显示期间照常重试，画出来之后自动关掉；用户点确定或按返回键，关闭 Activity。画出过一次之后再出错，只静默重试。
+
+判断在 `internal/mobile/render_notice.mbt`，经 `gpui_android_render_unavailable` 调用 `GPUIActivity.setRenderUnavailable(boolean)`。这次调用发生在 `nativeFrame` 里，Java 侧 post 到它返回之后再弹窗，避免重入。旧的 `GPUIActivity` 没有这个方法，只写日志。
+
 ## 窗口底色
 
 画布之外的条带（状态栏、导航栏后面、键盘后面）和系统栏图标的明暗，跟着框架的窗口底色走，宿主自己不判断系统深浅色：
@@ -189,11 +201,12 @@ scripts/android.sh run examples/android_counter     # 计数器
 ## 已有工程迁移
 
 1. 同步整个 `android/host/dev/gpui` 目录（新增 `GPUIAccessibility.java`、`GPUIEditMenu.java`、`GPUIPlatformViews.java`，`GPUIActivity.java` 有改动）和 `libgpui.so`。Gradle 工程用 `mb` 生成的 `:moonbow` 模块时不用手动复制，模块把 `android/host` 整个当源码目录，`dev.gpui.**` 的混淆规则也已经保留新类。
-2. 应用 Manifest 里主 Activity 的 `android:configChanges` 末尾加上 `|locale`（模板和 `android/host/AndroidManifest.xml` 已经改了）。不加也能工作，只是系统语言变化时 Activity 会重建。
+2. 应用 Manifest 里主 Activity 的 `android:configChanges` 末尾加上 `|locale|fontScale`（模板和 `android/host/AndroidManifest.xml` 已经改了）。不加也能工作，只是系统语言、字体大小变化时 Activity 会重建。`uses-feature` 的 `glEsVersion` 写着 `0x00030001` 的可以改成 `0x00030000`，否则应用商店会挡住只支持 OpenGL ES 3.0 的设备。
 3. `GPUIActivity` 的子类：不要覆写 `getAccessibilityNodeProvider`、`dispatchHoverEvent`（在内部的 `SurfaceView` 上，不在 Activity 上）；覆写 `onConfigurationChanged`、`onResume`、`onDestroy` 时保留对 `super` 的调用，系统语言、读屏开关和原生视图的释放都在那里。
 4. 要用原生视图的应用：在插件的 `onAttach` 里 `GPUIPlatformViews.register(kind, 工厂)`，在 MoonBit 里用 `@ui.platform_view`。视图需要的权限（例如 `INTERNET`）写进插件清单的 `android.permissions`。
 5. 应用自己调用 `nativeEvent` 类 JNI 的不受影响；JNI 方法名没有变，只是 `libgpui.so` 里 `gpui_android_run` 多了几个回调参数，必须和 `GPUIActivity.java` 一起更新。
 6. 窗口底色：JNI 多了 `setBackground` 出口和 `gpui_mobile_set_background`，`GPUIActivity` 多了 `setBackground(int)`，随第 1、5 步一起同步即可。应用要在运行中换底色（例如跟随深浅色主题）时调用 `Window::set_background`，没调用就一直是 `run` 的 `background`。
+7. 生命周期、链接和状态恢复：`GPUIActivity` 覆写了 `onStart`、`onStop`、`onSaveInstanceState`，子类覆写它们和 `onNewIntent` 时要调用 `super`。用法见[生命周期和状态恢复](lifecycle.md)、[链接](links.md)。
 
 ## 验收
 

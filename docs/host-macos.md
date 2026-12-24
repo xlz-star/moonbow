@@ -30,6 +30,7 @@ moon run examples/macos_host --target native
 | 文件 | 内容 |
 |---|---|
 | `platform/run.mbt` | `run`、`WindowOptions`、窗口事件分发、重绘；启动时接上本文的各项 |
+| `platform/macos_windows.mbt`、`platform/macos_windows.c` | 显示器、窗口位置和状态、窗口种类、弹层窗口，见 `docs/windows.md` |
 | `platform/macos_host.mbt` | 外部函数声明、宿主事件队列、菜单同步、读屏订阅和动作、原生视图同步、给 `@ui.WindowChrome` 接系统窗口操作 |
 | `platform/macos_accessibility.mbt` | 语义树 → NSAccessibility 的角色、属性（纯函数，有单元测试） |
 | `platform/macos_menu.mbt` | 菜单栏、托盘 → JSON（纯函数，有单元测试） |
@@ -38,6 +39,7 @@ moon run examples/macos_host --target native
 | `platform/macos_notify.c` | `UNUserNotificationCenter` |
 | `platform/macos_accessibility.c` | `NSAccessibilityElement` 树 |
 | `platform/macos_views.c` | 原生视图容器、蒙版、命中转交、工厂注册 |
+| `platform/links.mbt`、`platform/macos_links.c` | 用链接打开应用（`kAEGetURL`）、应用级生命周期，用法见[链接](links.md)和[生命周期](lifecycle.md) |
 | `ui/desktop_shell.mbt`、`ui/menu.mbt`、`ui/trackpad.mbt` | 平台无关的数据模型（通知、菜单栏、托盘、触控板手势） |
 
 **AppKit 的回调里不执行 MoonBit 代码**（读屏动作和原生视图命中测试除外，见下）：菜单选中、托盘点击、通知点击、
@@ -46,8 +48,11 @@ moon run examples/macos_host --target native
 
 ```
 about_to_wait:
+  poll_host_events     menu / tray_menu / tray_click / notification / locale / scrollers / view_event / open_link，
+                       以及文件对话框、拖放、键盘布局的结果（见 clipboard-and-files.md）
+  poll_background      到点的定时器、后台任务的结果
   run_deferred         窗口外壳的最小化、缩放（见 2）
-  poll_host_events     menu / tray_menu / tray_click / notification / locale / scrollers / view_event
+  sync_lifecycle       由各窗口的焦点、最小化和应用是否隐藏算出应用的状态
   sync_windows         打开新窗口、标题、定时器
   sync_menus           菜单栏、托盘有变化才交给 AppKit
   sync_accessibility   辅助技术在用才订阅语义树
@@ -344,6 +349,8 @@ sh scripts/app/macos.sh <构建出的可执行文件> build/MyApp.app --id com.e
 - 模拟语言变化（不碰系统设置）：`defaults write <进程名> AppleLanguages -array en-US` 写进应用自己的偏好域，
   `NSLocale.preferredLanguages` 随即变化，再发一次 `NSCurrentLocaleDidChangeNotification`（应用域的改动系统不会自己发）。
   测完 `defaults delete <进程名> AppleLanguages`。
+- 文字大小：macOS 没有对应的系统设置，`App::text_scale` 保持 1，应用可以自己调 `App::set_text_scale`。
+- 渲染出错后恢复和 [Windows、Linux](host-windows-linux.md) 相同：不关窗口，释放渲染器后按立即、250 毫秒、1 秒、之后每 4 秒一次重建。
 
 ## 8. 原生视图（NSView）
 
@@ -444,7 +451,7 @@ void gpui_mbt_view_register_factory(const char *kind, gpui_view_create_fn create
 
 - 屏幕锁定时系统只对任何应用的窗口返回应用级的辅助功能元素,窗口里面的树只能在进程内读。
 - 从 `/tmp` 里启动的 `.app` 申请通知授权直接失败(`UNErrorDomain` 1,系统日志里是客户端身份校验不通过);换到普通目录、
-  换一个 bundle id 之后授权框才弹出来。
+  换一个 bundle id 之后授权框才弹出来。放在 `/tmp` 里的 `.app` 也打不开自己声明的链接。
 - 红绿灯的位置依赖系统标题栏的视图结构（`NSTitlebarContainerView` 下的 `NSTitlebarView`），系统换了实现时放弃调整。
 - `AXValue` 设值只支持文字和数字；文本框的 `AXSelectedTextRange`、逐字符的位置没有（框架的文本节点只有整段文字）。
 - 原生视图的位置和 Metal 画面可能差一帧。

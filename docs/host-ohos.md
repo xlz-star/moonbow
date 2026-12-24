@@ -17,7 +17,7 @@
 | 位置 | 内容 |
 |---|---|
 | `internal/mobile/accessibility.mbt`（三平台共享） | 读屏入口：`set_accessibility_sink`、`accessibility_set_active`、`accessibility_perform`、`accessibility_dismiss`、`accessibility_node` |
-| `internal/mobile/locale.mbt`（三平台共享） | `set_system_locale_tags` |
+| `internal/mobile/locale.mbt`（三平台共享） | `set_system_locale_tags`、`set_system_text_scale` |
 | `ohos/accessibility.mbt` | 语义树到 ArkUI 概念的翻译（组件类型、状态位、动作位、边界、选区）和读屏动作到框架动作的翻译 |
 | `ohos/accessibility.c`、`accessibility.h` | 节点表、`ArkUI_AccessibilityProvider` 回调、动作队列、事件 |
 | `ohos/test/` | `accessibility.c` 的宿主机测试台 |
@@ -182,6 +182,14 @@ GPUIPlatformViews.shared().register('webview', wrapBuilder(webViewBuilder))
 
 启动、表面创建、回到前台、`onConfigurationUpdate` 时 `GPUIController.configure()` 调用 `native.locale(i18n.System.getPreferredLanguageList().join(','))`，MoonBit 一侧拆开后调用 `@mobile.set_system_locale_tags`。每帧的 `traits` 里不再传布局方向位：`internal/mobile/run.mbt` 里 `app.set_system_layout_direction(...)` 那一行已删除（布局方向由语言决定，见 i18n.md），`traits` 现在只有 1（深色）、2（减少动态效果）。
 
+## 系统字体大小
+
+和系统语言同样的时机，`GPUIController.configure()` 把 `config.fontSizeScale` 交给 `native.textScale`，MoonBit 一侧调用 `App::set_system_text_scale`。应用要在 `AppScope` 里声明跟随系统，否则系统始终报 1，见“迁移已有工程”第 5 步。
+
+## 渲染出错后恢复
+
+EGL 上下文丢失、呈现失败、创建渲染器失败都不断开窗口：释放渲染器，立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次，成功一帧后重新计数。等待期间输入照常工作。立即重建也失败时用 hilog 写一条 `Moonbow: 移动端呈现失败：…`。
+
 ## 窗口底色
 
 应用用 `Window::set_background(color)` 在运行中换窗口底色。`ohos/run.mbt` 登记 `@mobile.set_background_sink`，框架在第一帧和颜色变了之后、提交画面之前（`frame` 里）同步调用一次，C 函数 `gpui_mobile_set_background(r, g, b, a)`（`napi.c`）做两件事：
@@ -228,6 +236,8 @@ GPUIPlatformViews.shared().register('webview', wrapBuilder(webViewBuilder))
 2. 需要原生视图的应用在自己的 `Services.ets` 里注册工厂（见上）。`scripts/ohos.sh` 现在把 `<包目录>/ohos/` 整个复制到 `entry/src/main/ets/`（`Services.ets` 在根，其余文件保持相对路径，`import` 用 `./gpui/...`）；没有这个目录时仍用模块根的 `ohos/Services.ets`。
 3. `compileSdkVersion` 至少 API 20（`@ohos.accessibility` 的 `isOpenAccessibilitySync` 和 `on('accessibilityStateChange')` 在 20 里标为跨平台；模板用 6.0.1(21)）。
 4. 自管 DevEco 工程：同步 `ohos/host/` 下全部 `.ets` 和 `types/`，`libgpui.so` 重新编译（链接新增了 `libace_ndk.z.so`，`build.js` 已处理）。
+5. 跟随系统字体大小：复制模板的 [`AppScope/resources/base/profile/configuration.json`](../templates/ohos/AppScope/resources/base/profile/configuration.json)，并在 `AppScope/app.json5` 的 `app` 里加 `"configuration": "$profile:configuration"`。不加时文字大小不变，其他功能不受影响。
+6. 接收链接、恢复状态：`EntryAbility` 在 `onCreate`、`onNewWant`、`onSaveState` 里调用 `GPUIAbility`，代码见[生命周期和状态恢复](lifecycle.md#已有工程迁移)。不改也能运行，只是收不到链接、不能恢复，日志里有一行提示；生命周期不用改。
 
 ## 验收
 

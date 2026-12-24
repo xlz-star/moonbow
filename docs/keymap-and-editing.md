@@ -1,4 +1,4 @@
-# 键位表和文本编辑：多键序列、来源优先级、中文按词移动、滚动条淡入淡出
+# 键位表和文本编辑：多键序列、来源优先级、松键、键盘布局、中文按词移动、滚动条淡入淡出
 
 ## 1. 多键序列绑定
 
@@ -119,7 +119,73 @@ app.bind_keys([
 不全，需要的话用 `keystrokes()` 取全部。kit 自己的键位保持默认的 `User` 来源：弹出框内容用 `no_action()` 挡住外层
 对话框的回车，这是结构性的屏蔽，不能被来源更强的应用绑定穿透，所以不能标成 `Framework`。
 
-## 3. 中文按词移动
+## 3. 按下、重复和松开
+
+| 方法 | 阶段 |
+|---|---|
+| `Div::capture_key_down`、`Div::capture_key_up` | 捕获：从外向内，先于冒泡 |
+| `Div::on_key_down`、`Div::on_key_up` | 冒泡：从内向外 |
+
+都在焦点路径上分发，`window.stop_propagation()` 停止。按下先匹配按键绑定，被绑定处理掉的不再交给 `capture_key_down`、
+`on_key_down`；松开没有绑定，不管按下被谁处理了都会分发。
+
+```moonbit
+div()
+  .track_focus(handle)
+  .on_key_down((event, _, app) => {
+    if event.keystroke.key == "space" && !event.is_held { start_talking(app) }
+  })
+  .on_key_up((event, _, app) => {
+    if event.keystroke.key == "space" { stop_talking(app) }
+  })
+```
+
+- 按住不放时系统反复送按下，`is_held` 为真；松开只有一次。iOS 不送重复的按下。
+- 松开和按下成对：没有送到过按下的键，松开也不送。`KeyUpEvent` 的键名、字符和按下时相同，修饰键是松开时的状态。
+- 松开交给松开那一刻的焦点路径。按住期间焦点移到别的元素上，由新的焦点元素收到；要保证收得到，监听者放在外层。
+- 窗口失去键盘焦点时系统不再送松开，框架在窗口变成非活动之前替所有按着的键补发。漏掉松开又重新按下时，先补上次的松开。
+- 单独按下、松开修饰键没有事件，用 `Window::modifiers` 查询。
+
+**输入法**：组字期间的按键由输入法处理，不产生按下，也就没有松开。组字之前就按着的键，松开照常送到。软键盘的按键按下之后
+马上松开。
+
+宿主收到系统的松开时调用 `Window::dispatch_key_up`，多送无害；没有松开的按键用 `Window::dispatch_soft_key`；知道系统不会再送
+时调用 `Window::release_keys`（浏览器在 macOS 上按着 Cmd 时不送其他键的松开）。
+
+## 4. 键盘布局和物理键位
+
+`Keystroke::key` 是当前布局下的字符，绑定按它匹配：法语键盘上 `cmd-a` 是标着 A 的键，不是美式 A 的位置。要按 Shift 才打得出
+的符号按打出来的字符匹配：德语键盘上 `cmd-/` 就是 Cmd+Shift+7。
+
+打不出拉丁字母的布局（俄语、希腊语、希伯来语……）上，带 Ctrl、Alt 或 Cmd 的字母键没有绑定按实际字符对得上时，再按它在美式键盘上
+的位置匹配一次：`cmd-я` 触发 `cmd-z`。直接写了 `cmd-я` 的绑定优先。没按修饰键是在打字，不换。
+
+和位置有关、不管字符是什么的绑定（游戏的 WASD、数字行上面的键）把键位写在方括号里，和 VS Code 的写法相同：
+
+```moonbit
+KeyBinding::new("cmd-[Backquote]", toggle_terminal)
+KeyBinding::new("[KeyW]", forward, context="Game")
+```
+
+键位名是网页的 `KeyboardEvent.code`（`KeyZ`、`Digit1`、`BracketLeft`、`NumpadEnter`），写错时中止。监听者从
+`event.keystroke.code` 读到这次按的键位，软键盘为 `None`。菜单和提示里显示它在美式键盘上的键名。
+
+```moonbit
+app.keyboard_layout()                                  // KeyboardLayout? { id, name }
+app.observe_keyboard_layout((layout, app) => ...)      // 用户切换布局时调用
+```
+
+| 平台 | `id` |
+|---|---|
+| macOS | `com.apple.keylayout.German`；用着输入法时是它底下的布局 |
+| Windows | `00000407` |
+| Linux X11 | `de`、`de(nodeadkeys)` |
+| Linux Wayland | 和 `name` 相同（`German`） |
+| 浏览器、iOS、Android、鸿蒙 | 平台不提供，返回 `None` |
+
+浏览器里 Firefox、Safari 不提供布局的字符表，按着 Shift 或 Alt 时符号键的 `key` 按美式键盘取；`key_char` 始终是实际打出的字符。
+
+## 5. 中文按词移动
 
 UAX #29 把每个汉字切成一段，Option（Ctrl）+ 方向键会一个字一个字地走。现在文本输入框的词边界
 （`TextInput` 的按词移动 / 扩选、按词删除、双击选词）里，连续的汉字按词典重新切成词：
@@ -166,7 +232,7 @@ deno run --allow-read --allow-write scripts/gen_cjk_dict.ts <jieba 的 dict.txt>
 - 只处理基本区、扩展 A、兼容区的汉字和 々、〇，基本平面以外的汉字、日文假名、韩文保持 UAX #29；
 - 词边界每次按词操作时对整段文本重新计算（UAX #29 本来也是这样），1.1 万字的中文文本一次约 10 ms（调试构建）。
 
-## 4. 滚动条淡入淡出
+## 6. 滚动条淡入淡出
 
 覆盖式滚动条（`Div::overflow_y_scroll` / `overflow_x_scroll` 和 `List` 画的滑块）改成 macOS 风格：
 

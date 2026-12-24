@@ -34,10 +34,13 @@ moon run examples/desktop_host --target native -- --custom-titlebar  # 自绘标
 |---|---|
 | `platform/sdl.mbt` | SDL 窗口、事件分发、事件循环（`run_sdl`）、画面提交 |
 | `platform/sdl_host.mbt` | 外部函数声明、宿主事件轮询、菜单和托盘同步、通知、读屏树翻译、原生视图同步、`WindowChrome` 接线；纯函数有单元测试（`sdl_host_wbtest.mbt`） |
+| `platform/sdl_windows.mbt`、`platform/sdl_windows.h.inc` | 显示器、窗口位置和状态、窗口种类、弹层窗口，见 `docs/windows.md` |
 | `platform/native.c` | SDL 窗口创建、事件翻译（编号见 `sdl.mbt` 的 `DesktopInput::dispatch`）；末尾包含下面的各个 `.h.inc` |
 | `platform/sdl_host.h.inc` | 两个平台共用：宿主事件队列、JSON 解析、读屏节点表、自绘窗口的缩放边、窗口操作 |
 | `platform/windows.h.inc`、`platform/windows_host.h.inc`、`platform/windows_uia.h.inc` | Windows：剪贴板和减少动态效果；窗口消息、HMENU 菜单栏、`Shell_NotifyIcon` 托盘和通知、原生视图（子 HWND）；UI Automation 提供者 |
 | `platform/linux.h.inc`、`platform/linux_host.h.inc`、`platform/linux_dbus.h.inc`、`platform/linux_tray.h.inc`、`platform/linux_atspi.h.inc` | Linux：剪贴板、GSettings 设置；窗口拖动、窗口和线程管理；D-Bus 接入；通知、托盘（StatusNotifierItem + dbusmenu）、系统设置信号；读屏（AT-SPI2） |
+| `platform/desktop_io.mbt`、`platform/desktop_io.h.inc`、`platform/windows_io.h.inc`、`platform/linux_io.h.inc`、`platform/linux_x11_drag.h.inc`、`platform/linux_wayland_io.h.inc` | 多格式剪贴板、文件对话框、拖到别的应用、键盘布局，见 `docs/clipboard-and-files.md` |
+| `platform/links.mbt`、`platform/links.h.inc` | 用链接打开应用、交给正在运行的进程（Windows 用 `WM_COPYDATA`，Linux 用 Unix 套接字）、应用级生命周期，用法见[链接](links.md)和[生命周期](lifecycle.md) |
 | `ui/window_chrome.mbt` | `WindowChrome`：自绘标题栏要的系统窗口操作（`kit` 的 `TitleBar` 和平台层读写同一份，`platform` 不依赖 `kit`） |
 
 **系统回调里不执行 MoonBit 代码**：菜单选中、托盘点击、通知点击、读屏动作、系统设置变化都往原生层的事件队列里投递
@@ -48,8 +51,9 @@ moon run examples/desktop_host --target native -- --custom-titlebar  # 自绘标
 run_sdl 每一轮:
   事件分发（鼠标、键盘、输入法、拖放、触控板、焦点……）
   app.poll_background
-  poll_host_events   menu / tray_menu / tray_click / notification / locale / reduce_motion / scrollers / ax_action / view_event
+  poll_host_events   menu / tray_menu / tray_click / notification / locale / reduce_motion / scrollers / ax_action / view_event / open_link
   run_deferred       窗口外壳的最小化、最大化、拖动（见 3）
+  sync_lifecycle     由各窗口的焦点和最小化算出应用的状态
   sync_menus         菜单栏、托盘有变化才交给原生层
   每个窗口：sync_accessibility（辅助技术在用才订阅语义树）、draw（画完同步原生视图）
 ```
@@ -63,7 +67,7 @@ run_sdl 每一轮:
 在 README 的环境要求之上：
 
 - **SDL3 ≥ 3.4**：托盘图标的 PNG 解码（`SDL_LoadSurface_IO`）和触控板捏合事件（`SDL_EVENT_PINCH_*`）要 3.4 的接口；
-  低于 3.4 时这两项编译为空（托盘用文字图标，没有捏合）。
+  低于 3.4 时这两项编译为空（托盘用文字图标，没有捏合），弹层也不能超出窗口。
 - **Windows**：除 README 里的以外，链接 `uiautomationcore.lib`、`oleaut32.lib`、`advapi32.lib`（`build.js` 已加），都是系统库，
   不需要额外安装。
 - **Linux**：不增加编译依赖。D-Bus 在运行时加载 `libdbus-1.so.3`（和 libcurl 的做法一样），没有 D-Bus 的环境里通知退回
@@ -85,7 +89,7 @@ app.open_window(init, titlebar=Custom)                       // 之后的窗口
 
 | 字段 | Windows | Linux X11 | Linux Wayland |
 |---|---|---|---|
-| `start_move` | `ReleaseCapture` + `SendMessage(WM_NCLBUTTONDOWN, HTCAPTION)`（系统的移动循环，有贴边和分屏）；左键已松开时什么也不做 | 给根窗口发 `_NET_WM_MOVERESIZE`（`XUngrabPointer` 之后；左键已松开时什么也不做），Xlib 运行时加载 | **不支持**：`xdg_toplevel.move` 要输入事件的 seat 和 serial，SDL 没有公开；用 `SDL_VIDEO_DRIVER=x11`（XWayland）或系统标题栏 |
+| `start_move` | `ReleaseCapture` + `SendMessage(WM_NCLBUTTONDOWN, HTCAPTION)`（系统的移动循环，有贴边和分屏）；左键已松开时什么也不做 | 给根窗口发 `_NET_WM_MOVERESIZE`（`XUngrabPointer` 之后；左键已松开时什么也不做），Xlib 运行时加载 | 不经过它：SDL 的命中测试在 `Div::window_drag_area`（`TitleBar` 已加上）上返回“可拖动”，按下时由 SDL 发起 `xdg_toplevel.move` |
 | `minimize` | `SDL_MinimizeWindow` | 同左 | 同左 |
 | `toggle_maximize`、`double_click` | `SDL_MaximizeWindow` / `SDL_RestoreWindow` | 同左 | 同左 |
 | `is_maximized`、`is_fullscreen` | SDL 的窗口标志 | 同左 | 同左 |
@@ -244,16 +248,23 @@ Windows 上没有客户端监听事件、又一分钟没有任何查询时树会
 没有用 WinRT 的 `ToastNotification`：未打包的应用要有开始菜单快捷方式（带 AppUserModelID 和 COM 激活器 CLSID）才能收到点击，
 而气泡在 Windows 10、11 上外观就是 toast，点击回调完整。
 
-## 7. 系统语言、减少动态效果、滚动条设置
+## 7. 系统语言、减少动态效果、滚动条和文字大小设置
 
 | 项 | Windows | Linux |
 |---|---|---|
 | 语言偏好 | `SDL_GetPreferredLocales`（用户首选界面语言）。启动时读一次，窗口回到前台时再读；`WM_SETTINGCHANGE("intl")` 和 `SDL_EVENT_LOCALE_CHANGED` 时立即重读 | 按 gettext 的规则读进程环境变量：消息区域设置是 `LC_ALL`、`LC_MESSAGES`、`LANG` 里第一个非空的，它不是 `C`/`POSIX` 时 `LANGUAGE`（冒号分隔）排在它前面（SDL 自己只读 `LANG`、`LANGUAGE` 且 `LANG` 在前，所以不用它）。**没有进程内可观察的“系统语言变化”**：环境变量改了要重启应用（或应用自己 `setenv` 后切回前台）；`SDL_EVENT_LOCALE_CHANGED` 到了立即重读 |
 | 减少动态效果 | `SPI_GETCLIENTAREAANIMATION`；`WM_SETTINGCHANGE(SPI_SETCLIENTAREAANIMATION)` 时立即重读 | GNOME 的 `org.gnome.desktop.interface enable-animations`（GSettings，运行时加载 `libgio`）；portal 的 `SettingChanged(enable-animations)` 信号立即重读；没有 GNOME 的桌面读不到，当作没开 |
 | 显示滚动条 | `HKCU\Control Panel\Accessibility\DynamicScrollbars`（设置 > 辅助功能 > 视觉效果 > 始终显示滚动条；0 = 始终显示）。设置变化的 `WM_SETTINGCHANGE` 到了重读；注意这个设置对传统桌面程序没有统一的约束，这里只是把它交给 `App::set_scrollbar_visibility` | GNOME 的 `overlay-scrolling`（关闭时总是显示）；portal 信号立即重读；读不到按“滚动时显示” |
+| 文字大小 | `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`（设置 > 辅助功能 > 文本大小，100 到 225）。启动时、窗口回到前台时读，运行中监视注册表，改了立即重读 | GNOME 的 `text-scaling-factor`；portal 信号立即重读；读不到按 1。X11（包括 XWayland）上固定报 1：桌面已经把它乘进 `Xft.dpi`，SDL 的显示缩放跟着变，再报一次会放大两遍 |
 
 语言交给 `App::set_system_locale_tags`，界面语言（`kit` 文案）和布局方向（阿拉伯语、希伯来语从右往左）由它定；应用自己选过语言、
 设置过布局方向的不覆盖。
+
+### 渲染出错后恢复
+
+更新显卡驱动、驱动超时重置、呈现失败都不关窗口：释放渲染器，立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次，成功一帧后
+重新计数。等待期间窗口照常响应输入和关闭。`App::open_window` 的 `on_error` 每轮连续失败只调用一次，在立即重建也失败之后。Windows 上窗口
+静止时设备被移除也会立即重建（Windows 10 1703 起，更早的系统等到下一次绘制）。打开窗口时第一次创建渲染器失败仍然直接报错。
 
 ### 汉字字形随应用语言
 
@@ -347,6 +358,7 @@ SDL3 的 `SDL_EVENT_PINCH_BEGIN/UPDATE/END`（≥ 3.4）接到 `TrackpadGestures
 | 系统语言和布局方向 | 进程环境变量 `SDL_PREFERRED_LOCALES` 设 `en_US`、`ar_SA`（默认中文），没有改系统设置 | 通过：“确定 / 取消”变“OK / Cancel”，`ar_SA` 时标题栏按钮镜像到左边 |
 | 字体改动后的单元测试 | `moon test --target native text ui kit platform`、`vendor/moon_cosmic`、`vendor/moon_swash` | 通过（1793 / 1793、240 / 240、10 / 10） |
 | 文种切分、符号字体改动后的单元测试 | `moon test --target native`：`text`、`vendor/moon_cosmic`、`vendor/moon_swash` | 通过（84 / 84、240 / 240、10 / 10） |
+| WebSocket | 起 `tools/websocket_check/server.ts`，运行 `tools/websocket_check/cli`，`ws://` 和 `wss://` 各一遍；另在连上之后丢弃对方的包，看多久发现 | 通过（38 / 38，两遍都是；不检查心跳没有回应的情况，见 [WebSocket](websocket.md#各平台的实现)）。200 次连接断开后句柄数不增长 |
 
 **离屏渲染**（SSH 会话里运行，不开窗口；`render_offscreen` 要设 `MBT_WGPU_NATIVE_ROOT`，见 README）
 
@@ -354,6 +366,7 @@ SDL3 的 `SDL_EVENT_PINCH_BEGIN/UPDATE/END`（≥ 3.4）接到 `TrackpadGestures
 |---|---|---|
 | 汉字和符号字形 | 临时页面：`直骨写今`、全角标点、假名、谚文、带和不带 U+FE0F 的符号、键帽、ZWJ 组合、国旗、等宽；同一进程依次设 `zh-CN`、`zh-TW`、`ja`、`ko` 再设回 `zh-CN` | 通过：汉字、标点和假名随地区换微软雅黑、微软正黑、Yu Gothic、Malgun Gothic，设回后与最初逐像素一致；`⚠ ☀ ↗ ✔ ❤ ©` 单色，带 U+FE0F 和默认按 emoji 呈现的是彩色；`iiii`、`mmmm` 两行一样宽（[图](images/host-windows/han-symbols.jpg)）。首次发现单独的假名串切过 `ja` 后一直用 Yu Gothic、`1️⃣` 键帽散成黑白数字，已修 |
 | 快捷键提示 | `examples/snapshot` 截画廊第 0 页和“弹层与提示”页 | 通过：显示 `Ctrl+1–9`（[图](images/host-windows/shortcut-hints.png)） |
+| 多色标、径向和扫描渐变 | `moon test --target native gpu`（wgpu）；窗口用的 `gpu/d3d11.hlsl` 另用 D3D11 计算着色器运行其中的 `gradient_position`，64×63 个点和模型比 | 通过（59 / 59；RTX 3060 和 WARP 上所有点都一致） |
 
 **未测**
 
@@ -388,6 +401,8 @@ X11 的窗口开在 Xvfb + Openbox 里，配 xfce4-panel、dunst、at-spi2-core 
 | 系统语言和布局方向 | 换 `LANG`、`LC_ALL`、`LC_MESSAGES`、`LANGUAGE` 启动示例，AT-SPI 读状态行 | 通过：`en_US`、`LANGUAGE=en`、`LC_MESSAGES=en_US` 时为“OK / Cancel”，`LC_ALL=zh_CN` 时为“确定 / 取消”，`C.UTF-8` 下忽略 `LANGUAGE`；`ar_SA` 时布局方向从右往左（`kit` 内置文字没有阿拉伯语，回退英文） |
 | 自绘标题栏 | `--custom-titlebar`，`xdotool` 拖标题栏、点窗口按钮、双击、拖右边缘 | 通过：拖动位移与指针一致；最小化、激活后恢复、最大化、还原、双击缩放和还原、右边缘加宽、关闭后进程退出 |
 | `http/curl` 的链接 | 起 `tools/http_check/server.ts`，运行 `examples/http_check/cli` | 通过（22 / 22） |
+| `websocket/curl` | 起 `tools/websocket_check/server.ts`，运行 `tools/websocket_check/cli`，`ws://` 和 `wss://` 各一遍 | 通过（38 / 38，两遍都是）。200 次连接断开后线程数和句柄数不变 |
+| 多色标、径向和扫描渐变 | `moon test --target native gpu`（wgpu，Lavapipe） | 通过（60 / 60） |
 | 字体和 emoji | 离屏画 `⚠ ☀ ↗ ✔ ❤ © ☕ ⚡`（默认、带 U+FE0F 或 U+FE0E）和 `😀 👍🏽 👨‍👩‍👧 1️⃣ 🇨🇳 ✅`，先排彩色 emoji、先排符号两种顺序 | 通过：默认按文字呈现的是单色，带 U+FE0F 和默认按 emoji 呈现的是彩色；两种顺序除标题行外逐像素相同；键帽、国旗、`⚠`、`⚠️` 与上一版逐像素相同。发行版的 Noto Color Emoji 是 CBDT；官方 `Noto-COLRv1.ttf` 此前单独测过，也画成彩色 |
 | 汉字字形 | 同一进程依次设 `zh-CN`、`ja`、`zh-CN`、`zh-TW`、`zh-HK`、`ko`、`zh-CN`，离屏画常规和粗体的汉字、全角标点、假名、谚文。默认配置之外用临时 fontconfig 配置模拟：中文首选文泉驿微米黑（族名英文在前、中文在前各一次），中日韩按地区分成单独文件（族名沿用或改成 `Noto Sans XX`） | 通过：默认配置下汉字和标点随语言换字形，`zh-HK` 用 HK 那套；各配置下切回原语言、韩文是否先出现过，常规和粗体都差 0 像素 |
 | 等宽字体 | `monospace` 样式的 `iiii`、`mmmm` 宽度相同 | 通过。发行版的 Noto Sans Mono 没有设置 `post.isFixedPitch`，按 fontconfig 给的族名选它 |
@@ -397,7 +412,7 @@ X11 的窗口开在 Xvfb + Openbox 里，配 xfce4-panel、dunst、at-spi2-core 
 | Wayland：自绘标题栏 | `--custom-titlebar`，拖标题栏、点最大化、还原、关闭 | 最大化、还原、关闭通过；拖动没有反应（已知限制） |
 | 组件库 16 页 | `kit_window` 逐页切换截图（Lavapipe 渲染），AT-SPI 查有没有元素超出窗口左右边缘 | 通过：没有出屏、缺字、多余的边框线（“表格”页超出边缘的是表格自己横向滚动的列） |
 | 中文输入 | fcitx5 拼音，在示例输入框里打字 | 通过：候选框在光标下方并跟着光标走；组字时退格删拼音，空格上屏，Esc 取消，上屏后退格删一个汉字；打开 fcitx5 XIM 插件的 `UseOnTheSpot` 时拼音直接显示在输入框里 |
-| 剪贴板 | 和 `xclip` 互相交换 | 通过：文字双向（含汉字和 emoji）；读 `image/png` 和 `text/uri-list`（路径里的 `%20` 已解码）。框架只能写文字，不能写图片 |
+| 剪贴板 | 和 `xclip` 互相交换 | 通过：文字双向（含汉字和 emoji）；读 `image/png` 和 `text/uri-list`（路径里的 `%20` 已解码） |
 
 用 `xdotool` 复现时要让按键按住一会儿（`mousedown 1; sleep 0.08; mouseup 1`）。`xdotool click` 的按下、松开之间没有间隔，在
 Openbox 的点击聚焦抓取下，SDL3 会收到两次完整的点击（不带 Moonbow 的裸 SDL 程序同样如此），看起来像最大化之后还原不了。
@@ -418,7 +433,7 @@ macOS 上 `moon test --target native text ui platform kit`：1782 / 1782；`vend
 ### 限制
 
 - Wayland 只在嵌套的 Weston 14 上测过；GNOME、KDE、Sway 没测。WSLg 的真窗口没有测（它开在 Windows 桌面上）。
-- Wayland：自绘标题栏拖动不可用；没有原生视图；捏合可用（来自 SDL 源码，没有触控板可测）。
+- Wayland：自绘标题栏的拖动和双击改由 SDL 的命中测试认出（见 3），还没有在真机上验证；没有原生视图；捏合可用（来自 SDL 源码，没有触控板可测）。
 - Wayland 的文字输入要求合成器支持 `zwp_text_input_v3`：发行版的 SDL 3.4.2 在不支持的合成器（Weston）上收不到任何文字，按键和
   快捷键正常，裸 SDL 程序同样如此。SDL 3.4.22 源码里已改为照常按键位生成文字，没有实测。
 - 汉字字形、符号呈现这两项改动在 Android、iOS、鸿蒙模拟器上看过，见 [Android 宿主](host-android.md#验收)、

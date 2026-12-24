@@ -29,7 +29,7 @@
 | 窗口 / 事件 / IME | `Milky2018/window` 0.6.2 | macOS 已实现 NSTextInputClient：`setMarkedText` → `Ime::Preedit`，`insertText` → `Ime::Commit`。打过补丁的副本放在 `vendor/window`（`unmarkText` 按原样提交预编辑文字，见 M5；定时唤醒补回 `CFRunLoopTimer`，见“后台线程”） |
 | GPU | Metal、D3D11、`Milky2018/wgpu_mbt` 0.16.2 | macOS 正式，Linux / Windows 实验性 |
 | 布局 | `Milky2018/chicle` 0.6.5 | 同一作者在 moon_taffy 之后的版本，API 相同。moon_taffy 0.5.3 在当前工具链上编译不过（`impl` 方法不能再直接当方法调用）。打过补丁的副本放在 `vendor/chicle`，作为本模块的包使用，不再依赖注册表版本（见 M4；尺寸不确定的 flex 容器给子项的可用空间不超过自己的最大尺寸，带 `max_w` 的气泡里文字才会折行并撑高气泡） |
-| 文本 | `Milky2018/moon_cosmic` 0.3.10 | cosmic-text 移植：塑形、换行、BiDi、光栅缓存、编辑器原语。打过补丁的副本放在 `vendor/moon_cosmic`（`Attrs::optical_size` 设置 `opsz` 轴；折行在 UAX #14 断点处切词，见 M2；塑形片段在样式变化处切开，富文本里的粗体、等宽部分才用得上自己的字体和字重） |
+| 文本 | `Milky2018/moon_cosmic` 0.3.10 | cosmic-text 移植：塑形、换行、BiDi、光栅缓存、编辑器原语。打过补丁的副本放在 `vendor/moon_cosmic`（`Attrs::optical_size` 设置 `opsz` 轴；折行在 UAX #14 断点处切词，见 M2；塑形片段在样式变化处切开，富文本里的粗体、等宽部分才用得上自己的字体和字重；`load_font_data` 可以指定族名，应用声明的字体按这个名字选用） |
 | Markdown | `moonbitstack/moonmd` 0.2.1 | CommonMark 0.31.2 + GFM，没有依赖，按块给出语法树。流式时自己判断哪些块已经定型（只看完整的行，和它的 `Stream` 规则相同），只重新解析末尾：30 KB 的回复每次追加 40 字，累计约 12 ms（每次整篇重新解析约 330 ms）。`moonbit-community/cmark` 也可用；`mizchi/markdown` 依赖十几个包 |
 | 语法高亮 | `bobzhang/codemirror-lang` 0.1.1 | 121 种 CodeMirror 语言模式，`tokenize(语言名, 源码)` 按行给出 UTF-16 区间和样式名；只依赖标准库，全部模式使 native 可执行文件增大约 3.5 MB。`bobzhang/pygments` 体积 13.8 MB，没用。`highlight` 包把样式名收敛成 `Token` 枚举，配上深浅两套配色（GitHub Dark / Light） |
 | 字形簇 | `moonbit-community/unicode-segmentation` | 光标按字形簇移动 |
@@ -605,7 +605,7 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 ### HTTP 客户端
 
 - [x] `http` 核心包加各平台实现（NSURLSession、OkHttp、rcp、WinHTTP、libcurl），0.6.4 发布，见 [README](../README.md#http-请求)。
-- [ ] 鸿蒙的 `http/rcp` 只做过交叉编译和链接，没有在设备上运行。
+- [ ] 鸿蒙的 `http/rcp` 在模拟器上测过 GET 和图片下载，上传、取消、重定向和证书错误还没有在设备上测过（用 `examples/ohos_http_check`）。
 
 ### 国际化（i18n）和本地化生成器（l10n）
 
@@ -672,7 +672,7 @@ AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，�
 - Windows 的 D3D11 和 Linux 的 wgpu 窗口后端仍需覆盖更多显卡驱动、混合 DPI 显示器和系统输入法组合。
 - 纯 MoonBit 塑形约 5 µs/字形（1 万字形 50 ms），靠两级缓存兜住；超长文档（编辑器）需要按可见区域增量排版。
   每帧重建 element 树约 0.23 ms（约 200 个元素，release，布局没变时，连续重画），按 120 帧/秒的节奏约 1.8 ms；整树重新布局约 1.1 ms
-- 线程池里的后台任务只能用 C 写；桌面端要在后台跑 MoonBit 代码，用 `@worker.spawn` 放进独立进程。进程内多线程得等 MoonBit 官方方案
+- 线程池里的后台任务只能用 C 写；要在后台跑 MoonBit 代码，用 `@worker.Pool`（桌面是独立进程，手机是线程，浏览器是 Web Worker）。手机上靠改写 moonc 生成的 C 隔离各线程的全局变量，升级 MoonBit 后要跑一次 `scripts/test/worker-threads.sh`
 - 从访达打开时 `PATH` 取自登录 shell（`$SHELL -ilc`，5 秒超时）：shell 启动脚本很慢、要交互或者出错时取不到，保持系统默认的 `PATH`，找不到装在 `~/.bun/bin` 之类目录里的 agent
 - 快照把文件内容写进仓库的对象库（`git add`），没有 ref 指着，`git gc` 过期后清掉（默认两周）：之后恢复的线程里那些轮次只能改用 agent 报的改动。开在 worktree 里的线程删除时可以一起删 worktree 和分支；不这样删的话，worktree 要自己 `git worktree remove`
 - 回放时用户消息按 `messageId` 分轮；不带 `messageId` 的 agent 回放里，连续两条没有回复的用户消息会并成一轮

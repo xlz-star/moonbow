@@ -49,7 +49,7 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 
 端口用环境变量 `MOONBOW_WEB_PORT`（0 为随机端口），字体用 `MOONBOW_WEB_CJK_FONT` 等。`moonbow.json` 的版本号和 `--define` 常量照常写进 `appinfo`。`--watch`、`--device-id` 和打包类选项（`--split-per-abi` 等）不适用于 Web，给了会报错。实际执行的脚本是框架里的 `scripts/app/web.sh`。
 
-产物目录：`index.html`、`app.wasm`、`moonbow.js`、`gpu.js`、`canvas.js`、`glyphs.js`、`a11y.js`、`shaders.wgsl`（从 `gpu/shaders.mbt` 提取，原生后端和 Web 共用同一份 WGSL）、`fonts/`。`web/template/index.html` 是页面模板，可以换成自己的页面，只要有 `<canvas id="moonbow">` 并调用 `start({ wasm, canvas, renderer, fonts, shaders, accessibility })`。
+产物目录：`index.html`、`app.wasm`、`moonbow.js`、`gpu.js`、`canvas.js`、`glyphs.js`、`a11y.js`、`workers.js`、`worker.js`、`shaders.wgsl`（从 `gpu/shaders.mbt` 提取，原生后端和 Web 共用同一份 WGSL）、`fonts/`。`web/template/index.html` 是页面模板，可以换成自己的页面，只要有 `<canvas id="moonbow">` 并调用 `start({ wasm, canvas, renderer, fonts, shaders, accessibility })`。
 
 脚本的环境变量：`WEB_PROFILE`（`release` 默认 / `debug`）、`MOONBOW_WEB_OUT`、`MOONBOW_WEB_TARGET_DIR`、`MOONBOW_WEB_MOON_FLAGS`（例如 `--no-strip` 保留函数名做性能分析）、`MOONBOW_WEB_FONT_DIR`、`MOONBOW_WEB_CJK_FONT`、`MOONBOW_WEB_MONO_FONT`。
 
@@ -72,19 +72,20 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 | `image` | 原生是 Wuffs（C）；Web 把编码数据或 URL 交给 `createImageBitmap`，非预乘 RGBA 回到 MoonBit 后在 `mip_web.mbt` 里做预乘和 mip 链（和 `native.c` 逐字节一致）。同步 `decode` 只支持 PNG（纯 MoonBit 解码器） |
 | `text` | 系统字体发现、`map_file.c`、CoreText、鸿蒙字体都留在 `fonts_native.mbt` 等原生文件里；Web 没有可枚举的系统字体，`load_system_fonts` 返回 0，字体由宿主用 `TextSystem::load_font_family` 提供，缺的字素簇经 `set_glyph_provider` 交给浏览器画（见“字体”）。浏览器里关闭自动字形微调（见“性能”） |
 | `vendor/moon_cosmic` | 补丁 `external_glyphs.mbt`：已加载字体都画不出的字素簇换成宿主字形，折行、双向重排、光标和选区仍走原流程。没有登记提供者时（原生端）不起作用 |
+| `worker` | 工作端在浏览器里是 Web Worker，见[后台执行 MoonBit 代码](worker.md) |
 | `process` | 子进程仅原生；两端都有 `open(target)`：原生用系统打开命令，Web 用 `window.open`。`kit` 的链接打开改走 `@process.open` |
 | `channel` | `send_native` 和 `@mobile.defer_reply` 在 `channel_native.mbt`；Web 没有原生宿主，请求不会发出 |
 | `internal/gpu_encode`、`ui`、`kit`、`icons`、`highlight`、`markdown`、`testing`、`scene`、`i18n`、`vector` | 本身是纯 MoonBit，只需去掉 `supported_targets = "native"`（`testing` 里依赖展示应用的测试限定为原生） |
 | `internal/jsbridge` | 新增：字节和浮点数打成字符串的纯 MoonBit 实现，所有后端可编译 |
 | `web` | 新增：宿主 |
 
-仍然只有原生的包：`gpu`、`platform`、`internal/native_gpu`、`internal/mobile`、`android`、`ios`、`ohos`、`worker`、`http/*`、`testing/golden`、`vendor/window`。
+仍然只有原生的包：`gpu`、`platform`、`internal/native_gpu`、`internal/mobile`、`android`、`ios`、`ohos`、`http/*`、`testing/golden`、`vendor/window`。
 
 ## 公共 API
 
 - `@web.run(app, init, background? : Rgba)`：只能调用一次；`init` 里创建根视图。页面标题用 `window.set_title`。`@web.dropped_file_name(path)` 取放下文件的名字。
 - `host`：新增 `WEB` 常量和 `command_is_platform()`。
-- JS：`start(options)`（`moonbow.js`）。`renderer`：`auto`（默认）、`webgpu`、`canvas2d`，也可以用地址 `?renderer=canvas2d`；`fonts`：字体地址数组或清单 JSON（默认 `fonts/fonts.json`），第一个是默认字体，族名带 `Mono` 的是等宽字体；`accessibility`：`auto`、`true`、`false`，地址里 `?a11y=1` 等同 `true`。
+- JS：`start(options)`（`moonbow.js`）。`renderer`：`auto`（默认）、`webgpu`、`canvas2d`，也可以用地址 `?renderer=canvas2d`；`fonts`：字体地址数组或清单 JSON（默认 `fonts/fonts.json`），第一个是默认字体，族名带 `Mono` 的是等宽字体；`assets`：应用资源的清单地址（默认 `moonbow_assets/manifest.json`），启动前取回全部资源，`false` 时不加载，见 [应用资源和字体](assets.md#web)；`accessibility`：`auto`、`true`、`false`，地址里 `?a11y=1` 等同 `true`。
 - `start` 返回的宿主对象挂在 `globalThis.moonbow`：`stats`（帧耗时统计）、`rendererName`、`enableAccessibility()`。
 - `text`：新增 `TextSystem::load_font_family`、`TextSystem::set_monospace_family`，仅 Web 有 `TextSystem::set_glyph_provider` 和 `GlyphImage`；`vendor/moon_cosmic`：`FontSystem::set_external_glyphs`、`ExternalGlyph`；`image`（仅 Web）：`finish_job`；`background`（仅 Web）：`Job::new`、`Job::deferred`、`Job::finish`、`Job::id`、`Stream::new/push/finish`。
 
@@ -93,7 +94,8 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 `web/render.mbt` 复用原生后端的图元编码和批次顺序：`internal/gpu_encode` 把 Scene 编码成 WGSL 里各个 struct 的布局，`draw_batches` 给出批次序列，`BlurPlan` 规划背景模糊的 pass。MoonBit 把它们逐批交给 JS 渲染器。
 
 - WebGPU（`gpu.js`）：同一份 `shaders.wgsl`、同样的管线、绑定、图集页和图片纹理同步、背景模糊的多 pass 切换，是 `gpu/scene_renderer.mbt` 的逐段移植。管线和着色器在启动时全部建一遍并校验，失败就回退到 Canvas2D（画布的 webgpu 上下文最后才取，不会占用画布）。
-- Canvas2D（`canvas.js`）：读同一份实例数据，覆盖 Quad、圆角、边框、渐变、阴影、单色精灵（按颜色着色并缓存）、彩色精灵、路径精灵（含渐变）、图片（按缩放选 mip 层）、图层不透明度和背景模糊。和着色器的差别：连续圆角按普通圆角画；渐变一律在 sRGB 里插值，没有抖动；阴影和背景模糊用 `filter: blur()`，边缘和高斯积分有细微差别，背景模糊不支持颜色矩阵和液态玻璃，按普通模糊处理。Safari 的 Canvas2D 没有 `filter`，那里阴影用 `shadowBlur`，背景模糊缩小后在 CPU 上做盒式模糊，模糊面积大时更费时间。
+- Canvas2D（`canvas.js`）：读同一份实例数据，覆盖 Quad、圆角、边框、渐变、阴影、单色精灵（按颜色着色并缓存）、彩色精灵、路径精灵（含渐变）、图片（按缩放选 mip 层）、图层不透明度和背景模糊。和着色器的差别：连续圆角按普通圆角画；渐变没有抖动，双色的 Oklab 线性渐变按 sRGB 插值，其余 Oklab 渐变分成小段近似；阴影和背景模糊用 `filter: blur()`，边缘和高斯积分有细微差别，背景模糊不支持颜色矩阵和液态玻璃，按普通模糊处理。Safari 的 Canvas2D 没有 `filter`，那里阴影用 `shadowBlur`，背景模糊缩小后在 CPU 上做盒式模糊，模糊面积大时更费时间。
+- 出错后重建：WebGPU 设备丢失、绘制抛出异常时释放渲染器，在同一块画布上重建，并从 CPU 图集重新上传全部字形和图片。立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次；重建后的第一帧由 GPU 执行完才重新计数。立即重建也失败时在控制台写一条 `Moonbow: 网页呈现失败：…`。页面主动调用 `device.destroy()` 不重建。
 
 ## 输入和系统集成
 
@@ -101,13 +103,14 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 - 鼠标：Pointer Events；滚轮：浏览器的 `deltaY` 取反，行模式按 20 像素；`Ctrl` + 滚轮不拦截缩放以外的默认行为。
 - 键盘：按键名和 `docs/keymap-and-editing.md` 一致。快捷键的主修饰键跟随运行的系统（`navigator.platform`）：苹果系统上的浏览器用 Command，其余用 `Ctrl`，和对应的桌面应用相同。框架里按 `@host.command_is_platform()` 判断（原生端等于 `@host.MACOS`），应用自己的绑定也应该用它，不要用 `@host.MACOS`（浏览器里恒为 `false`）。`Kbd` 的符号随之选择。
 - 输入法：隐藏的 `<textarea>`（触屏上的密码框换成 `<input type="password">`，移动端浏览器只对它出不带中文候选栏的密码键盘）。组字时每个 `input` 事件把预编辑文字和光标（输入框的选区）交给 `dispatch_ime_preedit`，`compositionend` 时 `dispatch_ime_commit`。候选框随 `Window::ime_cursor_bounds` 移动：组字期间固定在组字起点（框架行为，和桌面一致），提交后跟着光标走。`take_ime_reset` 时重建输入框焦点；软键盘的 `beforeinput`（插入、退格、换行）也转成相应事件。框架声明的键盘类型（数字、邮箱、网址、小数）写到 `inputmode`。输入框字号不小于 16 px，否则 iOS Safari 聚焦时会放大页面。
-- 剪贴板：复制写 `navigator.clipboard.writeText`（失败时用 `execCommand('copy')`）；粘贴在浏览器的 `paste` 事件里同步取到文本，再合成一次 `Ctrl+V`。
+- 剪贴板：复制文字写 `navigator.clipboard.writeText`（失败时用 `execCommand('copy')`），几种格式一起写用 `navigator.clipboard.write`；粘贴在浏览器的 `paste` 事件里取到各种格式（只有图片和自定义格式要等异步读完），再合成一次 `Ctrl+V`。支持哪些格式见 `docs/clipboard-and-files.md`。
 - 触摸和笔：每个触点先交给 `Window::dispatch_pointer`（多指手势、单指平移由框架识别）；框架没接管时宿主识别单指轻点、长按（500 毫秒）、滚动和惯性。惯性还在推进时按下只停住滚动：不算轻点和长按，软键盘不动，手指移动可以接着滚。内容到头、画面不再跟着动时（`Window::dispatch_scroll` 返回 `false`）惯性立刻结束，下一下轻点照常触发。
 - 软键盘（触屏）：移动端浏览器只认用户手势里的 `focus()`，所以手指原地抬起（轻点、长按结束）时宿主在 `pointerup` 里画完一帧，马上决定弹出还是收起。手指按下时先用 `Window::text_input_contains` 和 `Window::clickable_contains` 记下落点：焦点换到了另一个输入框，或落点在正在输入的控件上（含内边距、选择手柄、编辑菜单）时弹出；落点能点时不改；空白处和静态文字收起。自己会拿走焦点的控件（开关、滑块、下拉框触发按钮等）按下后，键盘随焦点一起收起。收起后（点空白处、键盘上的“完成”）只有轻点或读屏操作能再弹出。滚动不收键盘。
-- 拖放文件：浏览器没有文件路径。`Entered` 给对应个数的空路径，`Submit` 给每个文件一个 `blob:` 地址，百分号编码的文件名放在 `#` 后面，用 `@web.dropped_file_name` 取出（`ImageSource::File` 可以直接用这个地址加载图片）。文件选择对话框（`set_file_picker`）没有实现。
-- 系统偏好：`prefers-color-scheme`（`Window::set_appearance`，运行中切换也会更新）、`prefers-reduced-motion`、`navigator.languages`（`set_system_locale_tags`，`languagechange` 时更新）。kit 应用要跟随运行中的深浅色切换，用 `@kit.Theme::follow_system(window)`；`sync_system_appearance` 只读一次。
+- 拖放文件：浏览器没有文件路径。`Entered` 给对应个数的空路径，`Submit` 给每个文件一个 `blob:` 地址，百分号编码的文件名放在 `#` 后面，用 `@web.dropped_file_name` 取出（`ImageSource::File` 可以直接用这个地址加载图片）。文件对话框和拖到别的应用没有实现，分别返回 `Unavailable` 和 `Unsupported`。
+- 系统偏好：`prefers-color-scheme`（`Window::set_appearance`，运行中切换也会更新）、`prefers-reduced-motion`、`navigator.languages`（`set_system_locale_tags`，`languagechange` 时更新）、浏览器设置里的字体大小（根元素的计算字号除以 16，交给 `set_system_text_scale`，变化时更新；页面自己给 `html` 设了 `font-size` 时也会算进去）。kit 应用要跟随运行中的深浅色切换，用 `@kit.Theme::follow_system(window)`；`sync_system_appearance` 只读一次。
+- 地址和可见性：打开页面的地址、用户前进后退到的地址交给 `App::on_open_link`，应用用 `App::set_location` 写回地址栏，见[链接](links.md#web)；`visibilitychange`、焦点和 `pagehide` 合成应用的状态，见[生命周期](lifecycle.md)。
 - 调度：按需。窗口变脏时 `requestAnimationFrame`，空闲时只用 `setTimeout` 等下一个定时器或动画，不跑空帧。
-- 图片：`ImageSource::File(path)` 的 `path` 是相对页面的 URL；编码数据用 `createImageBitmap`，解码是异步的，完成后自动重绘。
+- 图片：`ImageSource::File(path)` 的 `path` 是相对页面的 URL；编码数据用 `createImageBitmap`，解码是异步的，完成后自动重绘。`ImageSource::url(地址)` 没设置下载器时也由浏览器取图，不能带请求头，见 [图片](images.md)。
 
 ## 无障碍
 

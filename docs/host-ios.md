@@ -148,6 +148,16 @@ GPUIPlatformViews.register("webview") { context in      // context.id / kind / c
 不再从 `effectiveUserInterfaceLayoutDirection` 取。`App::set_scrollbar_visibility`：iOS 没有“始终显示滚动条”的系统设置，
 宿主不调用。
 
+## 系统文字大小
+
+`GPUIViewController` 每帧之前看一次 `preferredContentSizeCategory`，档位变了就把正文字号（`UIFontTextStyleBody`）除以 17 交给
+`App::set_system_text_scale`，包括辅助功能里的五个大字号档。档位变化会触发一帧，改了立即生效。
+
+## 渲染出错后恢复
+
+Metal 命令执行失败、取不到画布、创建渲染器失败都不断开窗口：释放渲染器，立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次，
+成功一帧后重新计数。等待期间输入照常工作。立即重建也失败时用 `NSLog` 写一条 `Moonbow: 移动端呈现失败：…`。
+
 ## 已有工程迁移
 
 框架这一侧没有破坏性的接口变化，已有应用重新构建即可：
@@ -160,6 +170,10 @@ GPUIPlatformViews.register("webview") { context in      // context.id / kind / c
 4. 需要原生视图的应用：在 `registerNativeServices`（Swift）里登记工厂，MoonBit 里用 `@ui.platform_view`；
    `templates/ios/Runner/NativeServices.swift` 的注释里有示例。
 5. 读屏、编辑菜单、系统语言不需要应用做任何事。读屏元素的名字来自组件的 `a11y_` 声明，见 [accessibility.md](accessibility.md)。
+6. 上架 App Store 需要隐私清单：把模板的 [`Runner/PrivacyInfo.xcprivacy`](../templates/ios/Runner/PrivacyInfo.xcprivacy) 复制到
+   `ios/Runner/`，再补上应用和其他依赖用到的接口，见[本地存储](storage.md#ios-隐私清单)。
+7. 接收链接、恢复状态要在 `SceneDelegate` 里转发几个回调，代码见[生命周期和状态恢复](lifecycle.md#已有工程迁移)。不改也能运行，
+   只是收不到链接、不能恢复；生命周期不用改。
 
 ## 验收
 

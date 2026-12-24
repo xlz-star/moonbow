@@ -281,7 +281,7 @@ final class GPUIPluginRegistrar {
 ```
 
 - `GPUIEngine` 在启动 MoonBit 前调用生成类的 `register(_:)`。自定义 SceneDelegate 或 `GPUIViewController` 子类的应用沿用这个注册入口。
-- 只有声明了 `hooks: ["open_url"]` 的插件需要应用在 `scene(_:openURLContexts:)` 里调用 `GPUIEngine.shared.plugins.open(contexts)`。mb 检查应用的 Swift 源码里有没有这个调用，没有就报错并给出代码。
+- 只有声明了 `hooks: ["open_url"]` 的插件需要应用转发链接：`scene(_:willConnectTo:options:)` 里调用 `GPUIEngine.shared.connect(session, connectionOptions)`，`scene(_:openURLContexts:)` 和 `scene(_:continue:)` 里调用 `GPUIEngine.shared.open(…)`，它先交给插件，插件没处理的交给 MoonBit 的 `App::on_open_link`（见[链接](links.md)）。以前的 `GPUIEngine.shared.plugins.open(contexts)` 只交给插件，仍然能用。mb 检查应用的 Swift 源码里有没有其中一种，没有就报错并给出代码。
 
 ### 鸿蒙
 
@@ -362,7 +362,7 @@ secure_storage/android/…     宿主源码（只有需要时才有）
 
 ## 11. 内置传输包和独立插件
 
-五个 HTTP 传输包都使用插件清单。Android 的 Maven 坐标、独立 APK 的 jar 摘要和混淆规则见 [OkHttp 清单](../http/okhttp/moonbow-plugin.json)。鸿蒙 RCP 通过 `sdk` 选择 HMS SDK，Windows 用 MSVC 指令链接 WinHTTP。
+五个 HTTP 传输包和五个 [WebSocket](websocket.md) 传输包都使用插件清单。Android 的 Maven 坐标、独立 APK 的 jar 摘要和混淆规则见 [OkHttp 清单](../http/okhttp/moonbow-plugin.json)。鸿蒙 RCP 通过 `sdk` 选择 HMS SDK，Windows 用 MSVC 指令链接 WinHTTP。鸿蒙的 WebSocket 由插件自带的 ArkTS 类实现，`EntryAbility` 要接入 `GPUIPlugins`。
 
 `xlz-star/moonbow_secure_storage` 独立发布。只在应用导入该模块时才引入下列后端。
 
