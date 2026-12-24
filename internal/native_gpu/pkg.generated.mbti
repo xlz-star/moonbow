@@ -7,6 +7,7 @@ import {
 }
 
 // Values
+pub fn log(String) -> Unit
 
 // Errors
 #derive(@debug.Debug)
@@ -19,7 +20,8 @@ pub suberror NativeError {
 type Renderer
 pub fn Renderer::draw(Self, @scene.Scene, @scene.Atlas, @scene.Rgba, defer_present? : Bool) -> Unit raise
 pub fn Renderer::frame_ready(Self, wait~ : Bool) -> Bool raise
-pub fn Renderer::new(UInt64, UInt32, UInt32) -> Self raise
+pub fn Renderer::is_transparent(Self) -> Bool
+pub fn Renderer::new(UInt64, UInt32, UInt32, transparent? : Bool) -> Self raise
 pub fn Renderer::offscreen(UInt32, UInt32) -> Self raise
 pub fn Renderer::read_pixels(Self) -> Bytes
 pub fn Renderer::release(Self) -> Unit

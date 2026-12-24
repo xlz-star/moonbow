@@ -437,3 +437,77 @@ test "原生和 wgpu 的单边边框、半像素边缘一致" {
     assert_true((actual[i].to_int() - expected[i].to_int()).abs() <= 1)
   }
 }
+
+///|
+test "出错后重建的渲染器从 CPU 图集重新上传字形、彩色字形和图片" {
+  guard @host.MACOS || @host.WINDOWS else { return }
+  let atlas = @scene.Atlas::new(page_size=16)
+  let scene = @scene.Scene::new()
+  let blue = @scene.rgb(0x0000ffU)
+  let background = @scene.rgb(0xffffffU)
+  scene.insert_sprite(
+    @scene.MonochromeSprite::new(
+      @scene.Bounds::new(0.0, 0.0, 4.0, 4.0),
+      blue,
+      atlas.insert(4, 4, Bytes::make(16, b'\xFF')[:]).unwrap(),
+    ),
+  )
+  scene.insert_polychrome_sprite(
+    @scene.PolychromeSprite::new(
+      @scene.Bounds::new(5.0, 0.0, 1.0, 1.0),
+      atlas.insert_color(1, 1, b"\x00\xFF\x00\xFF"[:]).unwrap(),
+    ),
+  )
+  let image = atlas.insert_image({
+    width: 1,
+    height: 1,
+    levels: [b"\xFF\x00\x00\xFF"],
+  })
+  scene.insert_image(
+    @scene.ImageSprite::new(@scene.Bounds::new(8.0, 0.0, 4.0, 4.0), image),
+  )
+  let slot = @recovery.Slot::new(
+    clock=() => 0.0,
+    release=(renderer : @native_gpu.Renderer) => renderer.release(),
+    on_error=message => abort(message),
+  )
+  let frame = (failing : Bool) => {
+    slot.acquire(() => @native_gpu.Renderer::offscreen(16U, 4U)) &&
+    slot.present((renderer, recovering) => {
+      draw_native(renderer, scene, atlas, background)
+      check_native(renderer, recovering)
+      if failing {
+        raise SurfacePresentFailed(0x887A0005U)
+      }
+    })
+  }
+  let pixels = () => slot.attempt(renderer => renderer.read_pixels()).unwrap()
+  assert_true(frame(false))
+  let before = pixels()
+  assert_eq(before[0:4], b"\x00\x00\xFF\xFF"[:])
+  assert_eq(before[20:24], b"\x00\xFF\x00\xFF"[:])
+  assert_eq(before[36:40], b"\xFF\x00\x00\xFF"[:])
+  assert_false(frame(true))
+  assert_false(slot.is_ready())
+  assert_true(frame(false))
+  assert_eq(pixels(), before)
+  slot.release()
+}
+
+///|
+#cfg(not(platform="windows"))
+test "wgpu 设备丢失后，创建命令编码器会留下记录" {
+  let instance = @wgpu.Instance::create()
+  let adapter = instance.request_adapter_sync()
+  let device = adapter.request_device_sync(instance)
+  device.take_lost_reason() |> ignore
+  device.create_command_encoder().release()
+  assert_eq(device.take_lost_reason(), 0U)
+  device.destroy()
+  device.take_lost_reason() |> ignore
+  device.create_command_encoder().release()
+  assert_true(device.take_lost_reason() != 0U)
+  device.release()
+  adapter.release()
+  instance.release()
+}

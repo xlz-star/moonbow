@@ -93,6 +93,7 @@ fn new_window(
   let raw_window_handle = create_window(
     clamp_size(size.width().to_int()),
     clamp_size(size.height().to_int()),
+    attributes.platform_attributes().panel_behavior(),
   )
   guard native_window_objc_handle(raw_window_handle) != (0 : Int32).to_uint64() else {
     raise Ignored

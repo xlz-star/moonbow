@@ -112,7 +112,7 @@ pub fn VectorCache::paint_path(
   guard raster is Some(r) else { return }
   match background {
     Solid(color) => insert_raster(scene, r, ix, iy, color, content_mask)
-    LinearGradient(..) => {
+    LinearGradient(..) | Gradient(_) => {
       let tile_bounds = raster_bounds(r, ix, iy)
       // 几何包围盒按精确的浮点原点换算：光栅化把原点取整到 1/4 像素，渐变不跟着取整
       let gradient_bounds = match self.geometry_bounds(path, style) {

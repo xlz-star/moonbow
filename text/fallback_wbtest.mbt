@@ -152,6 +152,7 @@ fn square_font(
   codes : Array[Int32],
   postscript~ : String = "SquareTest-Regular",
   weight~ : Int32 = 400,
+  italic~ : Bool = false,
   alias? : String,
 ) -> Bytes {
   let glyph = box_glyph()
@@ -244,7 +245,7 @@ fn square_font(
     for c in "MBTS" {
       w.u8(c.to_int())
     }
-    w.u16(0x40)
+    w.u16(if italic { 0x01 } else { 0x40 })
     w.u16(0x20)
     w.u16(0x7E)
     w.u16(test_ascent)
@@ -445,10 +446,12 @@ fn fonts_of(
   text : TextSystem,
   content : String,
   weight~ : Int32 = 400,
+  italic~ : Bool = false,
   family~ : String = "",
 ) -> Array[String] {
   let out = []
-  for line in text.layout(content, TextStyle::new(weight~, family~)).lines {
+  let style = TextStyle::new(weight~, italic~, family~)
+  for line in text.layout(content, style).lines {
     for glyph in line.glyphs {
       if text.font_system.get_font_entry(glyph.font_id) is Some(entry) {
         out.push(entry.postscript_name())
@@ -805,4 +808,60 @@ test "苹方界面版汉字偏窄：PingFang 有这个字重时用 PingFang，�
     assert_eq(family_of(text, "直"), "PingFang \{region}")
     assert_eq(family_of(text, "直", weight=700), ".PingFang UI \{region}")
   }
+}
+
+///|
+test "应用声明的字体族：各文件按自己的字重和斜体选，自带的名字仍然可用" {
+  let text = square_text([square_latin])
+  // 排过一次的文字在注册后要换成声明的字体
+  assert_eq(fonts_of(text, "a", family="Brand"), ["SquareLatin"])
+  for
+    face in [
+      ("Acme Sans", "AcmeRegular", 400, false),
+      ("Acme Sans Black", "AcmeBold", 700, false),
+      ("Acme Sans", "AcmeItalic", 400, true),
+      ("Acme Sans Black", "AcmeBoldItalic", 700, true),
+    ] {
+    let (own, postscript, weight, italic) = face
+    let data = square_font(own, [0x61], postscript~, weight~, italic~)
+    assert_eq(text.load_font_family(data, family="Brand"), Some(own))
+  }
+  assert_eq(fonts_of(text, "a", family="Brand"), ["AcmeRegular"])
+  assert_eq(fonts_of(text, "a", family="Brand", weight=700), ["AcmeBold"])
+  assert_eq(fonts_of(text, "a", family="Brand", italic=true), ["AcmeItalic"])
+  assert_eq(fonts_of(text, "a", family="Brand", weight=700, italic=true), [
+    "AcmeBoldItalic",
+  ])
+  assert_eq(fonts_of(text, "a", family="Acme Sans Black", weight=700), [
+    "AcmeBold",
+  ])
+  // 没指定字体族的文字不受影响，声明的字体没有的字符照常回退
+  assert_eq(fonts_of(text, "a"), ["SquareLatin"])
+  assert_eq(fonts_of(text, " ", family="Brand"), ["SquareLatin"])
+}
+
+///|
+test "应用声明的字体和系统字体重名：不论谁先加载、有没有更合适的字重，都用声明的" {
+  let system = square_font("Brand", [0x61], postscript="SystemBold", weight=700)
+  let own = square_font("Acme Sans", [0x61], postscript="Acme")
+  for system_first in [true, false] {
+    let text = square_text([square_latin])
+    if system_first {
+      text.load_font(system)
+    }
+    text.load_font_family(own, family="Brand") |> ignore
+    if !system_first {
+      text.load_font(system)
+    }
+    for weight in [400, 700] {
+      assert_eq(
+        (system_first, weight, fonts_of(text, "a", family="Brand", weight~)),
+        (system_first, weight, ["Acme"]),
+      )
+    }
+  }
+  // 不给 family 时只按自带的名字匹配
+  let text = square_text([square_latin])
+  text.load_font_family(system) |> ignore
+  assert_eq(fonts_of(text, "a", family="Brand", weight=700), ["SystemBold"])
 }

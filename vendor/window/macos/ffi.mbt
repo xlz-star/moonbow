@@ -339,6 +339,7 @@ impl Debug for NativeWindow with fn to_repr(self) {
 extern "C" fn appkit_create_window(
   width : Int32,
   height : Int32,
+  panel : Int32,
 ) -> NativeWindow = "mbw_create_window"
 
 ///|

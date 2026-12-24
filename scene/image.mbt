@@ -25,6 +25,17 @@ pub fn Atlas::insert_image(self : Atlas, image : ImageData) -> Int32 {
 }
 
 ///|
+/// 按原来的编号重新登记移除过的图片：之前录下的图元（`Scene::record_since`）引用着
+/// 这个编号。内容必须和移除前相同。
+pub fn Atlas::restore_image(
+  self : Atlas,
+  id : Int32,
+  image : ImageData,
+) -> Unit {
+  self.images.set(id, image)
+}
+
+///|
 /// 移除图片；渲染器在下一次同步时释放它的纹理。
 pub fn Atlas::remove_image(self : Atlas, id : Int32) -> Unit {
   self.images.remove(id)

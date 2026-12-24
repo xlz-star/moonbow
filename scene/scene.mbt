@@ -42,6 +42,18 @@ pub fn Quad::new(
 }
 
 ///|
+/// 用 `Background::Gradient` 填充的矩形，和普通矩形分开画：色标个数不定，普通矩形不
+/// 为它多占地方。`Scene::insert_quad` 遇到这样的背景会自己放到这一类。
+///
+/// `gradient_bounds` 是渐变用的框，一般就是矩形自己；一段文字的下划线用整段文字的框，
+/// 和字的颜色连得上。
+#derive(Eq, Debug)
+pub(all) struct GradientQuad {
+  quad : Quad
+  gradient_bounds : Bounds
+}
+
+///|
 /// 阴影图元：对圆角矩形做高斯模糊，`blur_radius` 是高斯分布的 sigma。
 #derive(Eq, Debug)
 pub(all) struct Shadow {
@@ -232,6 +244,10 @@ pub(all) enum PrimitiveKind {
   /// 参数是路径精灵所用的图集页（单色页）；不同页的精灵不能合批，也不和
   /// 单色精灵合批。
   PathSprite(Int32)
+  /// 多色标、径向、扫描渐变的矩形，见 `GradientQuad`。
+  GradientQuad
+  /// 用这些渐变着色的路径精灵，参数同 `PathSprite`。
+  GradientSprite(Int32)
   /// 参数是所用的图集彩色页。
   PolychromeSprite(Int32)
   /// 参数是图片编号；每张图片一张纹理，不同图片不能合批。
@@ -255,10 +271,12 @@ pub(all) struct PrimitiveBatch {
 /// 连续插入的同类图元合并为一批。
 struct Scene {
   quads : Array[Quad]
+  gradient_quads : Array[GradientQuad]
   shadows : Array[Shadow]
   backdrops : Array[BackdropBlur]
   sprites : Array[MonochromeSprite]
   path_sprites : Array[PathSprite]
+  gradient_sprites : Array[PathSprite]
   polychrome_sprites : Array[PolychromeSprite]
   images : Array[ImageSprite]
   batches : Array[PrimitiveBatch]
@@ -276,11 +294,13 @@ struct Scene {
 pub fn Scene::new() -> Scene {
   {
     quads: [],
+    gradient_quads: [],
     shadows: [],
     backdrops: [],
     sprites: [],
     polychrome_sprites: [],
     path_sprites: [],
+    gradient_sprites: [],
     images: [],
     batches: [],
     has_layers: false,
@@ -296,10 +316,12 @@ pub fn Scene::new() -> Scene {
 /// 不变换。
 pub fn Scene::clear(self : Scene) -> Unit {
   self.quads.clear()
+  self.gradient_quads.clear()
   self.shadows.clear()
   self.backdrops.clear()
   self.sprites.clear()
   self.path_sprites.clear()
+  self.gradient_sprites.clear()
   self.polychrome_sprites.clear()
   self.images.clear()
   self.batches.clear()
@@ -437,29 +459,52 @@ fn Scene::push_batch(self : Scene, kind : PrimitiveKind, index : Int32) -> Unit 
 }
 
 ///|
-/// 追加一个矩形，颜色乘上当前不透明度、记下当前变换；完全看不见的直接丢弃。
+/// 追加一个矩形，颜色乘上当前不透明度、记下当前变换；完全看不见的直接丢弃。多色标、
+/// 径向和扫描渐变的矩形放进 `gradient_quads`。
 pub fn Scene::insert_quad(self : Scene, quad : Quad) -> Unit {
+  if quad.background is Gradient(_) {
+    return self.insert_gradient_quad(quad, quad.bounds)
+  }
   if self.culled(quad.bounds, quad.content_mask) {
     return
   }
   self.push_batch(Quad, self.quads.length())
+  self.quads.push(self.stamp_quad(quad))
+}
+
+///|
+/// 夹住圆角，颜色乘上当前不透明度，记下当前变换；本来就符合时不复制。
+fn Scene::stamp_quad(self : Scene, quad : Quad) -> Quad {
   let radii = quad.corner_radii.clamp_to(quad.bounds)
-  self.quads.push(
-    if self.opacity < 1.0 ||
-      !self.stamped(quad.transform, quad.clip) ||
-      !physical_equal(radii, quad.corner_radii) {
-      {
-        ..quad,
-        corner_radii: radii,
-        background: quad.background.opacity(self.opacity),
-        border_color: quad.border_color.opacity(self.opacity),
-        transform: self.transform,
-        clip: self.clip,
-      }
-    } else {
-      quad
-    },
-  )
+  if self.opacity < 1.0 ||
+    !self.stamped(quad.transform, quad.clip) ||
+    !physical_equal(radii, quad.corner_radii) {
+    {
+      ..quad,
+      corner_radii: radii,
+      background: quad.background.opacity(self.opacity),
+      border_color: quad.border_color.opacity(self.opacity),
+      transform: self.transform,
+      clip: self.clip,
+    }
+  } else {
+    quad
+  }
+}
+
+///|
+/// 追加一个矩形，它的渐变相对 `gradient_bounds` 而不是自己的框计算，见
+/// `GradientQuad`；其余同 `insert_quad`。背景是哪种渐变都可以。
+pub fn Scene::insert_gradient_quad(
+  self : Scene,
+  quad : Quad,
+  gradient_bounds : Bounds,
+) -> Unit {
+  if self.culled(quad.bounds, quad.content_mask) {
+    return
+  }
+  self.push_batch(GradientQuad, self.gradient_quads.length())
+  self.gradient_quads.push({ quad: self.stamp_quad(quad), gradient_bounds, })
 }
 
 ///|
@@ -548,13 +593,20 @@ pub fn Scene::insert_sprite(self : Scene, sprite : MonochromeSprite) -> Unit {
 
 ///|
 /// 追加一个路径精灵，背景的不透明度乘上当前不透明度、记下当前变换；完全看不见
-/// 的直接丢弃。
+/// 的直接丢弃。用多色标、径向和扫描渐变着色的放进 `gradient_sprites`。
 pub fn Scene::insert_path_sprite(self : Scene, sprite : PathSprite) -> Unit {
   if self.culled(sprite.bounds, sprite.content_mask) {
     return
   }
-  self.push_batch(PathSprite(sprite.tile.page), self.path_sprites.length())
-  self.path_sprites.push(
+  let page = sprite.tile.page
+  let sprites = if sprite.background is Gradient(_) {
+    self.push_batch(GradientSprite(page), self.gradient_sprites.length())
+    self.gradient_sprites
+  } else {
+    self.push_batch(PathSprite(page), self.path_sprites.length())
+    self.path_sprites
+  }
+  sprites.push(
     if self.opacity < 1.0 || !self.stamped(sprite.transform, sprite.clip) {
       {
         ..sprite,
@@ -597,8 +649,14 @@ pub fn Scene::insert_polychrome_sprite(
 }
 
 ///|
+/// 纯色和两个色标的线性渐变填充的矩形；其余渐变的在 `gradient_quads`。
 pub fn Scene::quads(self : Scene) -> ArrayView[Quad] {
   self.quads[:]
+}
+
+///|
+pub fn Scene::gradient_quads(self : Scene) -> ArrayView[GradientQuad] {
+  self.gradient_quads[:]
 }
 
 ///|
@@ -612,8 +670,14 @@ pub fn Scene::sprites(self : Scene) -> ArrayView[MonochromeSprite] {
 }
 
 ///|
+/// 用两个色标的线性渐变着色的路径精灵；其余渐变的在 `gradient_sprites`。
 pub fn Scene::path_sprites(self : Scene) -> ArrayView[PathSprite] {
   self.path_sprites[:]
+}
+
+///|
+pub fn Scene::gradient_sprites(self : Scene) -> ArrayView[PathSprite] {
+  self.gradient_sprites[:]
 }
 
 ///|

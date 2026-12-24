@@ -12,13 +12,17 @@ pub const MAX_TEXTURE_SIZE : Int32 = 4096
 
 pub fn decode(BytesView, max_size? : Int32) -> @scene.ImageData raise ImageError
 
-pub fn decode_file_job(String, max_size? : Int32) -> @background.Job
+pub fn decode_file_job(String, max_size? : Int32, target? : Target) -> @background.Job
 
-pub fn decode_job(BytesView, max_size? : Int32) -> @background.Job
+pub fn decode_job(BytesView, max_size? : Int32, target? : Target) -> @background.Job
+
+pub fn encode_png(Int32, Int32, Bytes) -> Bytes raise ImageError
 
 pub fn from_rgba(Int32, Int32, Bytes, max_size? : Int32) -> @scene.ImageData raise ImageError
 
 pub fn rgba_job(Int32, Int32, Bytes, max_size? : Int32) -> @background.Job
+
+pub fn source_size(@background.Job) -> (Int32, Int32)
 
 pub fn take(@background.Job) -> @scene.ImageData raise ImageError
 
@@ -27,8 +31,16 @@ pub fn take(@background.Job) -> @scene.ImageData raise ImageError
 pub(all) suberror ImageError {
   ImageError(reason~ : String)
 }
+pub impl Show for ImageError
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Target {
+  width : Float
+  height : Float
+  cover : Bool
+}
+pub fn Target::level(Self, Int32, Int32) -> Int32
 
 // Type aliases
 

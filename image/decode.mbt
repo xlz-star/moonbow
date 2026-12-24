@@ -7,6 +7,9 @@
 extern "C" fn native_file_job(
   path : Bytes,
   max_size : Int32,
+  target_width : Float,
+  target_height : Float,
+  cover : Bool,
 ) -> @background.Job = "gpui_image_file_job"
 
 ///|
@@ -16,6 +19,9 @@ extern "C" fn native_data_job(
   offset : Int32,
   length : Int32,
   max_size : Int32,
+  target_width : Float,
+  target_height : Float,
+  cover : Bool,
 ) -> @background.Job = "gpui_image_data_job"
 
 ///|
@@ -25,6 +31,9 @@ extern "C" fn native_rgba_job(
   width : Int32,
   height : Int32,
   max_size : Int32,
+  target_width : Float,
+  target_height : Float,
+  cover : Bool,
 ) -> @background.Job = "gpui_image_rgba_job"
 
 ///|
@@ -45,6 +54,14 @@ extern "C" fn result_height(job : @background.Job) -> Int32 = "gpui_image_result
 
 ///|
 #borrow(job)
+extern "C" fn result_source_width(job : @background.Job) -> Int32 = "gpui_image_result_source_width"
+
+///|
+#borrow(job)
+extern "C" fn result_source_height(job : @background.Job) -> Int32 = "gpui_image_result_source_height"
+
+///|
+#borrow(job)
 extern "C" fn result_level_count(job : @background.Job) -> Int32 = "gpui_image_result_level_count"
 
 ///|
@@ -52,22 +69,46 @@ extern "C" fn result_level_count(job : @background.Job) -> Int32 = "gpui_image_r
 extern "C" fn result_take_level(job : @background.Job, level : Int32) -> Bytes = "gpui_image_result_take_level"
 
 ///|
+/// 没有解码目标时传给 C 的值。
+let no_target : Target = { width: -1.0, height: -1.0, cover: false, }
+
+///|
 /// 解码图片文件（PNG、JPEG、GIF 第一帧、BMP、WebP）的任务：读文件也在任务里。
 /// 交给 `@background.Executor::spawn` 或 `run_now`，完成后用 `take` 取结果。
+/// 给了 `target` 时只保留够它显示的尺寸，原图尺寸用 `source_size` 取。
 pub fn decode_file_job(
   path : String,
   max_size~ : Int32 = MAX_TEXTURE_SIZE,
+  target? : Target,
 ) -> @background.Job {
-  native_file_job(@utf8.encode(path), max_size)
+  let target = target.unwrap_or(no_target)
+  native_file_job(
+    @utf8.encode(path),
+    max_size,
+    target.width,
+    target.height,
+    target.cover,
+  )
 }
 
 ///|
-/// 解码内存里的编码数据的任务。`data` 在返回前复制。
+/// 解码内存里的编码数据的任务，`target` 同 `decode_file_job`。`data` 在返回前
+/// 复制。
 pub fn decode_job(
   data : BytesView,
   max_size~ : Int32 = MAX_TEXTURE_SIZE,
+  target? : Target,
 ) -> @background.Job {
-  native_data_job(data.data(), data.start_offset(), data.length(), max_size)
+  let target = target.unwrap_or(no_target)
+  native_data_job(
+    data.data(),
+    data.start_offset(),
+    data.length(),
+    max_size,
+    target.width,
+    target.height,
+    target.cover,
+  )
 }
 
 ///|
@@ -79,7 +120,17 @@ pub fn rgba_job(
   pixels : Bytes,
   max_size~ : Int32 = MAX_TEXTURE_SIZE,
 ) -> @background.Job {
-  native_rgba_job(pixels, width, height, max_size)
+  let { width: target_width, height: target_height, cover, } = no_target
+  native_rgba_job(
+    pixels, width, height, max_size, target_width, target_height, cover,
+  )
+}
+
+///|
+/// 已完成任务的原图尺寸（像素）；`take` 得到的图片按 `max_size` 和 `target` 可能
+/// 更小。解码失败时是 (0, 0)。要在 `take` 之前调用。
+pub fn source_size(job : @background.Job) -> (Int32, Int32) {
+  (result_source_width(job), result_source_height(job))
 }
 
 ///|

@@ -17,19 +17,23 @@ pub suberror RendererError {
   SurfaceFormatUnsupported
   SurfaceAcquireFailed(UInt32)
   SurfacePresentFailed(UInt32)
+  DeviceLost
 }
 
 // Types and methods
 type MetalRenderer
+pub fn MetalRenderer::check_frames(Self, wait~ : Bool) -> Unit raise
 pub fn MetalRenderer::draw(Self, @scene.Scene, @scene.Atlas, @scene.Rgba) -> Unit raise
-pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] MetalRenderer::new(W, UInt32, UInt32) -> Self raise
+pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] MetalRenderer::new(W, UInt32, UInt32, transparent? : Bool) -> Self raise
 pub fn MetalRenderer::release(Self) -> Unit
 pub fn MetalRenderer::resize(Self, UInt32, UInt32) -> Unit raise
 
 type Renderer
+pub fn Renderer::check_frames(Self, wait~ : Bool) -> Unit raise
 pub fn Renderer::draw(Self, @scene.Scene, @scene.Atlas, @scene.Rgba) -> Unit raise
 pub fn Renderer::format(Self) -> @wgpu_mbt.TextureFormat
-pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] Renderer::new(W, UInt32, UInt32) -> Self raise
+pub fn Renderer::is_transparent(Self) -> Bool
+pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] Renderer::new(W, UInt32, UInt32, transparent? : Bool) -> Self raise
 pub fn Renderer::release(Self) -> Unit
 pub fn Renderer::resize(Self, UInt32, UInt32) -> Unit raise
 

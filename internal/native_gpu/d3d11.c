@@ -1,12 +1,13 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
-#include <d3d11.h>
+#include <d3d11_4.h>
 #include <dxgi1_2.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "moonbit.h"
+#include "waker.h"
 
 #include "vs_quad.h"
 #include "fs_quad.h"
@@ -23,8 +24,12 @@
 
 #include "vs_backdrop.h"
 #include "fs_backdrop.h"
+#include "vs_gradient_quad.h"
+#include "fs_gradient_quad.h"
+#include "vs_gradient_sprite.h"
+#include "fs_gradient_sprite.h"
 
-// 与 WGSL 的实例缓冲 t1..t7 一一对应。t0 留给采样纹理。
+// 与 WGSL 的实例缓冲 t1..t9 一一对应。t0 留给采样纹理。
 #define SHADERS(kind) {vs_##kind, sizeof(vs_##kind), fs_##kind, sizeof(fs_##kind)}
 static const struct {
   const BYTE *vs;
@@ -33,7 +38,8 @@ static const struct {
   SIZE_T ps_size;
 } shaders[] = {
     SHADERS(quad), SHADERS(shadow), SHADERS(sprite),
-    SHADERS(poly_sprite), SHADERS(image), SHADERS(path_sprite), SHADERS(backdrop)};
+    SHADERS(poly_sprite), SHADERS(image), SHADERS(path_sprite), SHADERS(backdrop),
+    SHADERS(gradient_quad), SHADERS(gradient_sprite)};
 
 typedef struct {
   ID3D11VertexShader *vs;
@@ -51,6 +57,7 @@ typedef struct {
 
 typedef struct {
   HWND window;
+  int transparent;
   ID3D11Device *device;
   ID3D11DeviceContext *context;
   IDXGISwapChain1 *swap;
@@ -62,6 +69,10 @@ typedef struct {
   Attachment *attachments;
   int capacity;
   Pipeline pipelines[ARRAYSIZE(shaders)];
+  // 设备移除的通知。系统没有这个接口时都是 NULL
+  ID3D11Device4 *watched;
+  HANDLE removed, removed_wait;
+  DWORD removed_cookie;
 } Renderer;
 
 #define DROP(p) do { if (p) { (p)->lpVtbl->Release(p); (p) = NULL; } } while (0)
@@ -72,7 +83,36 @@ static int failed(HRESULT hr, const char *action) {
   return 1;
 }
 
+static void CALLBACK device_removed(void *data, BOOLEAN timed_out) {
+  (void)data;
+  (void)timed_out;
+  gpui_native_wake();
+}
+
+// 更新显卡驱动或驱动超时重置会移除设备。静止的窗口没有下一次 Present 来发现它，请系统在那一刻
+// 唤醒主线程。Windows 10 1703 之前没有这个接口，等下一次绘制时发现。
+static void watch_device(Renderer *r) {
+  static const GUID device4 = {0x8992ab71, 0x02e6, 0x4b8d, {0xba, 0x48, 0xb0, 0x56, 0xdc, 0xda, 0x42, 0xc4}};
+  if (FAILED(ID3D11Device_QueryInterface(r->device, &device4, (void **)&r->watched))) return;
+  r->removed = CreateEventW(NULL, FALSE, FALSE, NULL);
+  if (!r->removed ||
+      FAILED(ID3D11Device4_RegisterDeviceRemovedEvent(r->watched, r->removed, &r->removed_cookie))) {
+    DROP(r->watched);
+    return;
+  }
+  if (!RegisterWaitForSingleObject(&r->removed_wait, r->removed, device_removed, NULL, INFINITE,
+                                   WT_EXECUTEONLYONCE)) r->removed_wait = NULL;
+}
+
+static void unwatch_device(Renderer *r) {
+  if (r->watched) ID3D11Device4_UnregisterDeviceRemoved(r->watched, r->removed_cookie);
+  if (r->removed_wait) UnregisterWaitEx(r->removed_wait, INVALID_HANDLE_VALUE);
+  if (r->removed) CloseHandle(r->removed);
+  DROP(r->watched);
+}
+
 void gpui_native_release(Renderer *r) {
+  unwatch_device(r);
   if (r->context) ID3D11DeviceContext_ClearState(r->context);
   for (UINT i = 0; i < ARRAYSIZE(shaders); ++i) {
     Pipeline *p = &r->pipelines[i];
@@ -115,9 +155,17 @@ static HRESULT create_swap_chain(Renderer *r, UINT width, UINT height) {
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.BufferCount = buffer_count;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    if (r->transparent) {
+      // 翻转模型的 HWND 交换链不支持透明度。位块传输模型把带透明度的画面写进窗口的重定向表面，
+      // 由 DWM 混合
+      desc.BufferCount = 1;
+      desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+      desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+    } else {
+      desc.BufferCount = buffer_count;
+      desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+      desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    }
     hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)r->device, r->window,
                                               &desc, NULL, NULL, &r->swap);
     if (SUCCEEDED(hr)) IDXGIFactory2_MakeWindowAssociation(factory, r->window, DXGI_MWA_NO_ALT_ENTER);
@@ -177,15 +225,18 @@ static HRESULT setup(Renderer *r) {
   return S_OK;
 }
 
-// handle 是 HWND 的整数值，为 0 时用一张可读回的纹理走相同的绘制路径。
-Renderer *gpui_native_new(uint64_t handle) {
+// handle 是 HWND 的整数值，为 0 时用一张可读回的纹理走相同的绘制路径。`transparent` 非 0 时
+// 画面的透明度交给 DWM 混合，窗口要先用 `DwmEnableBlurBehindWindow` 开启（SDL 的透明窗口已经开启）。
+Renderer *gpui_native_new(uint64_t handle, int32_t transparent) {
   Renderer *r = calloc(1, sizeof(*r));
   if (!r) return NULL;
   r->window = (HWND)(uintptr_t)handle;
+  r->transparent = transparent;
   if (failed(setup(r), "create device and states")) {
     gpui_native_release(r);
     return NULL;
   }
+  if (r->window) watch_device(r);
   return r;
 }
 
@@ -407,6 +458,15 @@ uint32_t gpui_native_end(Renderer *r) {
   HRESULT hr = IDXGISwapChain1_Present(r->swap, 1, 0);
   return FAILED(hr) ? (uint32_t)hr : 0;
 }
+
+// 提交过的画面有没有失败：设备被移除后返回原因。Present 是同步的，没有需要等待的帧。
+uint32_t gpui_native_frame_status(Renderer *r, int32_t wait) {
+  (void)wait;
+  HRESULT hr = ID3D11Device_GetDeviceRemovedReason(r->device);
+  return FAILED(hr) ? (uint32_t)hr : 0;
+}
+
+void gpui_native_log(moonbit_bytes_t message) { fprintf(stderr, "%s\n", (const char *)message); }
 
 moonbit_bytes_t gpui_native_read(Renderer *r) {
   D3D11_TEXTURE2D_DESC desc;

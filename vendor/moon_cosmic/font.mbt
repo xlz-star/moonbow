@@ -42,6 +42,8 @@ pub struct FontEntry {
   priv latin_glyphs : FixedArray[Int32]
   /// 回退匹配时才解码本地化的字体族名。
   priv mut family_aliases : Array[String]?
+  /// Moonbow 补丁：应用声明的字体族名，见 `FontSystem::load_font_data`
+  priv declared_family : String?
 }
 
 ///|
@@ -171,6 +173,8 @@ pub struct FontSystem {
   priv mut han_family : String
   /// Moonbow 补丁：系统给单个字符挑的字体，见 `FontSystem::set_char_font`
   priv char_fonts : @hashmap.HashMap[Int32, (Int32, Int32)]
+  /// Moonbow 补丁：应用声明过的字体族名，按这些名字只选声明的字体
+  priv declared_families : @hashmap.HashMap[String, Unit]
   fonts : Array[FontEntry]
   priv mut fallback_profile_opt : FallbackProfile?
   /// Moonbow 补丁：已加载字体都画不出的字素簇由宿主提供字形，见 `external_glyphs.mbt`
@@ -240,6 +244,7 @@ pub fn FontSystem::new_with_locale(locale : String) -> FontSystem {
     locale,
     han_family: "",
     char_fonts: Default::default(),
+    declared_families: Default::default(),
     fonts: [],
     fallback_profile_opt: None,
     external_glyphs: None,
@@ -402,9 +407,13 @@ fn entry_in_forbidden_fallback(
 /// Load font data (TTF/OTF/TTC bytes) into the system.
 ///
 /// If the bytes do not parse as a font/collection, this is a no-op.
+///
+/// Moonbow 补丁：给出 `family` 时，这份数据里的字体也按这个名字匹配，自带的族名仍然可用。
+/// 其他字体的族名和它相同时，按这个名字只选声明的字体；回退列表不看声明的名字。
 pub fn FontSystem::load_font_data(
   self : FontSystem,
   data : Bytes,
+  family? : String,
 ) -> FontSystem {
   let scale_ref = @orig_swash.FontDataRef::from_data(data)
   match @moon_swash.FontDataRef::from_data(data) {
@@ -441,8 +450,12 @@ pub fn FontSystem::load_font_data(
           ital_axis: font_axis_range(f, ITALIC_AXIS_TAG),
           latin_glyphs: FixedArray::make(256, -1),
           family_aliases: None,
+          declared_family: family,
         })
         source_index = source_index + 1
+      }
+      if family is Some(name) {
+        self.declared_families.set(name, ())
       }
       // New fonts change candidate ordering; clear match cache.
       self.font_matches_cache.clear()
@@ -505,9 +518,19 @@ pub impl Hash for FontMatchAttrs with fn hash_combine(self, hasher) {
 }
 
 ///|
-fn family_matches(entry : FontEntry, family : Family) -> Bool {
+/// 按名字选字体。应用声明过的名字只认声明的字体，和系统字体重名时也是如此。
+fn name_matches(fs : FontSystem, entry : FontEntry, name : String) -> Bool {
+  if fs.declared_families.contains(name) {
+    entry.declared_family is Some(declared) && declared == name
+  } else {
+    entry_has_family_name(entry, name)
+  }
+}
+
+///|
+fn family_matches(fs : FontSystem, entry : FontEntry, family : Family) -> Bool {
   match family {
-    Name(name) => entry_has_family_name(entry, name)
+    Name(name) => name_matches(fs, entry, name)
     Monospace | UiMonospace => entry.is_monospace
     Emoji => !entry.not_emoji
     _ => true
@@ -515,9 +538,13 @@ fn family_matches(entry : FontEntry, family : Family) -> Bool {
 }
 
 ///|
-fn explicit_family_matches(entry : FontEntry, family : Family) -> Bool {
+fn explicit_family_matches(
+  fs : FontSystem,
+  entry : FontEntry,
+  family : Family,
+) -> Bool {
   match family {
-    Name(name) => entry_has_family_name(entry, name)
+    Name(name) => name_matches(fs, entry, name)
     Monospace | UiMonospace => entry.is_monospace
     Emoji => !entry.not_emoji
     _ => false
@@ -608,11 +635,12 @@ fn forbidden_fallback_family_names(profile : FallbackProfile) -> Array[String] {
 
 ///|
 fn is_default_candidate(
+  fs : FontSystem,
   entry : FontEntry,
   family : Family,
   weight : Weight,
 ) -> Bool {
-  explicit_family_matches(entry, family) &&
+  explicit_family_matches(fs, entry, family) &&
   (
     entry_weight_diff(entry, weight) == 0 ||
     entry_variable_weight_match(entry, weight)
@@ -635,10 +663,10 @@ fn split_default_stage_candidates(
       continue
     }
     let entry = fs.fonts[id]
-    if is_default_candidate(entry, family, req_weight) {
+    if is_default_candidate(fs, entry, family, req_weight) {
       return [id]
     }
-    if closest is None && explicit_family_matches(entry, family) {
+    if closest is None && explicit_family_matches(fs, entry, family) {
       closest = Some(id)
     }
   }
@@ -1436,7 +1464,7 @@ fn build_font_matches(fs : FontSystem, attrs : Attrs) -> Array[Int32] {
   // sort globally by match score, then move query best family match to front.
   let mut preferred : (Int32, Bool, Int32, Int32, Int32, Int32, Int32, Bool)? = None
   for e in fs.fonts {
-    if !explicit_family_matches(e, family) {
+    if !explicit_family_matches(fs, e, family) {
       continue
     }
     let cand = (
@@ -1581,7 +1609,9 @@ fn select_family_with_weight(
   let attrs = Attrs::new().family(family).weight(req_weight)
   let ids = get_font_matches(fs, attrs)
   for id in ids {
-    if id >= 0 && id < fs.fonts.length() && family_matches(fs.fonts[id], family) {
+    if id >= 0 &&
+      id < fs.fonts.length() &&
+      family_matches(fs, fs.fonts[id], family) {
       return Some(id)
     }
   }

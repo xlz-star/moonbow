@@ -7,7 +7,7 @@ test "native input text payload applies left option as alt" {
     1,
     @utf8.encode("option-a"[:], bom=false),
     @utf8.encode("a"[:], bom=false),
-    @utf8.encode("option-a"[:], bom=false),
+    @utf8.encode("a"[:], bom=false),
   )
 
   assert_eq(text.text_with_all_modifiers, @utf8.encode("a"[:], bom=false))
@@ -23,7 +23,7 @@ test "native input text payload keeps option text with control modifier" {
     1,
     @utf8.encode("control-option-a"[:], bom=false),
     @utf8.encode("a"[:], bom=false),
-    @utf8.encode("control-option-a"[:], bom=false),
+    @utf8.encode("a"[:], bom=false),
   )
 
   assert_eq(

@@ -599,23 +599,11 @@ fn drag_event_from_native_payload(
   has_position : Bool,
 ) -> @core.WindowEvent? {
   match kind {
-    9 => {
-      let paths = drag_paths_from_native(path)
-      if paths.length() > 0 {
-        Some(DragEntered(paths, position))
-      } else {
-        None
-      }
-    }
+    9 =>
+      // Moonbow 补丁：自己的拖放回到窗口里时可以没有文件
+      Some(DragEntered(drag_paths_from_native(path), position))
     10 => Some(DragMoved(position))
-    11 => {
-      let paths = drag_paths_from_native(path)
-      if paths.length() > 0 {
-        Some(DragDropped(paths, position))
-      } else {
-        None
-      }
-    }
+    11 => Some(DragDropped(drag_paths_from_native(path), position))
     12 => Some(DragLeft(if has_position { Some(position) } else { None }))
     _ => None
   }

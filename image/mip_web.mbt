@@ -48,23 +48,29 @@ fn downsample(
 }
 
 ///|
-/// 由非预乘的 `width` x `height` RGBA8 像素生成预乘的 mip 链：一边超过
-/// `max_size` 时先逐级减半，从第一个不超限的层开始，再一直减半到 1x1。
+/// 由非预乘的 `width` x `height` RGBA8 像素生成预乘的 mip 链：先按 `target` 减半，
+/// 一边仍超过 `max_size` 时继续，从第一个不超限的层开始，再一直减半到 1x1。
 fn build_levels(
   pixels : Bytes,
   width : Int32,
   height : Int32,
   max_size : Int32,
+  target? : Target,
 ) -> @scene.ImageData {
   let mut level = FixedArray::makei(pixels.length(), i => pixels[i])
   premultiply(level, width * height)
   let mut w = width
   let mut h = height
-  while w > max_size || h > max_size {
+  let mut skip = match target {
+    Some(target) => target.level(width, height)
+    None => 0
+  }
+  while skip > 0 || w > max_size || h > max_size {
     let (next, nw, nh) = downsample(level, w, h)
     level = next
     w = nw
     h = nh
+    skip -= 1
   }
   let levels = [Bytes::from_array(level)]
   let base_width = w

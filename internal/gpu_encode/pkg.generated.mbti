@@ -8,6 +8,8 @@ import {
 // Values
 pub const BACKDROP_STRIDE : Int32 = 256
 
+pub const GRADIENT_STRIDE : Int32 = 256
+
 pub const IMAGE_STRIDE : Int32 = 128
 
 pub const PATH_SPRITE_STRIDE : Int32 = 192
@@ -23,6 +25,10 @@ pub const SPRITE_STRIDE : Int32 = 144
 pub fn draw_batches(@scene.Scene, (@scene.PrimitiveKind, Int32, Int32) -> Unit) -> Unit
 
 pub fn encode_backdrops(InstanceData, ArrayView[BlurPass]) -> Unit
+
+pub fn encode_gradient_quads(InstanceData, GradientSlots, ArrayView[@scene.GradientQuad]) -> Unit
+
+pub fn encode_gradient_sprites(InstanceData, GradientSlots, ArrayView[@scene.PathSprite]) -> Unit
 
 pub fn encode_images(InstanceData, ArrayView[@scene.ImageSprite]) -> Unit
 
@@ -62,6 +68,19 @@ pub struct BlurPlan {
 }
 pub fn BlurPlan::new() -> Self
 pub fn BlurPlan::prepare(Self, @scene.Scene, UInt32, UInt32) -> Unit
+
+pub struct GradientPlan {
+  quads : GradientSlots
+  sprites : GradientSlots
+}
+pub fn GradientPlan::new() -> Self
+pub fn GradientPlan::prepare(Self, @scene.Scene) -> Unit
+
+pub struct GradientSlots {
+  // private fields
+}
+pub fn GradientSlots::count(Self) -> Int32
+pub fn GradientSlots::range(Self, Int32, Int32) -> (Int32, Int32)
 
 pub struct InstanceData {
   mut data : FixedArray[Float]

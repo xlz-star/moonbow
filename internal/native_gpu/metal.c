@@ -12,11 +12,13 @@ typedef NSView PlatformView;
 #import <QuartzCore/QuartzCore.h>
 #include "moonbit.h"
 #include "metal_shaders.h"
+#include "waker.h"
 
 // 顺序与 WGSL 里 storage buffer 的绑定号一致，从 1 开始。
-enum { kFrames = 3, kKinds = 7 };
+enum { kFrames = 3, kKinds = 9 };
 static NSString *const names[kKinds] = {
-    @"quad", @"shadow", @"sprite", @"poly_sprite", @"image", @"path_sprite", @"backdrop"};
+    @"quad", @"shadow", @"sprite", @"poly_sprite", @"image", @"path_sprite", @"backdrop",
+    @"gradient_quad", @"gradient_sprite"};
 
 typedef struct {
   id<MTLCommandBuffer> pending;
@@ -77,18 +79,15 @@ static CGFloat view_scale(PlatformView *view) {
 #endif
 }
 
-// iOS 把图层放在最底下，UIKit 子视图（输入代理、覆盖层）始终显示在 GPU 画面之上。
+// 图层放在最底下，子视图（输入代理、覆盖层、原生视图）始终显示在 GPU 画面之上。出错后重建时
+// 子视图已经在了，不能加到最上面。
 static void attach_layer(Renderer *r) {
-#if TARGET_OS_IPHONE
   [r->view.layer insertSublayer:r->layer atIndex:0];
-#else
-  [r->view.layer addSublayer:r->layer];
-#endif
 }
 
 // handle 是 NSView* 或 UIView* 的整数值，为 0 时用一张可读回的纹理走相同的绘制路径，
-// 供像素对照测试使用。
-Renderer *gpui_native_new(uint64_t handle) {
+// 供像素对照测试使用。`transparent` 非 0 时图层带透明度（颜色已预乘），没画到的地方透出后面的窗口。
+Renderer *gpui_native_new(uint64_t handle, int32_t transparent) {
   @autoreleasepool {
     PlatformView *view = (PlatformView *)(uintptr_t)handle;
     if (view && ![NSThread isMainThread]) return NULL;
@@ -112,7 +111,7 @@ Renderer *gpui_native_new(uint64_t handle) {
       r->layer = [[CAMetalLayer alloc] init];
       r->layer.device = r->device;
       r->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-      r->layer.opaque = YES;
+      r->layer.opaque = !transparent;
       r->layer.framebufferOnly = YES;
       r->layer.maximumDrawableCount = kFrames;
 #if TARGET_OS_IPHONE
@@ -204,24 +203,29 @@ static id<MTLRenderPipelineState> pipeline(Renderer *r, int index) {
   }
 }
 
+// 这一帧执行失败时丢掉它的命令缓冲，返回非零的错误码。没有提交过、还在执行的都不算失败。
+static uint32_t frame_error(Frame *frame) {
+  if (frame->pending.status != MTLCommandBufferStatusError) return 0;
+  NSError *error = frame->pending.error;
+  uint32_t code = error.code ? (uint32_t)error.code : MTLCommandBufferErrorInternal;
+#if TARGET_OS_IPHONE
+  // 应用进入后台后提交的命令缓冲会被系统拒绝。丢掉这一帧即可，回到前台后重绘。
+  if ([error.domain isEqualToString:MTLCommandBufferErrorDomain] && error.code == MTLCommandBufferErrorNotPermitted)
+    code = 0;
+#endif
+  if (code) NSLog(@"Moonbow Metal: %@", error);
+  [frame->pending release];
+  frame->pending = nil;
+  return code;
+}
+
 // 只在回到同一个槽位、GPU 还没读完时等待。未变化的场景无需创建新帧。
 int32_t gpui_native_prepare(Renderer *r) {
   Frame *frame = &r->frames[r->current];
-  if (frame->pending) {
-    if (frame->pending.status < MTLCommandBufferStatusCompleted)
-      [frame->pending waitUntilCompleted];
-    BOOL failed = frame->pending.status == MTLCommandBufferStatusError;
-#if TARGET_OS_IPHONE
-    // 应用进入后台后提交的命令缓冲会被系统拒绝。丢掉这一帧即可，回到前台后重绘。
-    if (failed && [frame->pending.error.domain isEqualToString:MTLCommandBufferErrorDomain] &&
-        frame->pending.error.code == MTLCommandBufferErrorNotPermitted)
-      failed = NO;
-#endif
-    if (failed) NSLog(@"Moonbow Metal: %@", frame->pending.error);
-    [frame->pending release];
-    frame->pending = nil;
-    if (failed) return 0;
-  }
+  [frame->pending waitUntilCompleted];
+  if (frame_error(frame)) return 0;
+  [frame->pending release];
+  frame->pending = nil;
   memset(frame->sizes, 0, sizeof(frame->sizes));
   return 1;
 }
@@ -365,10 +369,16 @@ void gpui_native_filter(Renderer *r, int32_t src, int32_t dst, int32_t w, int32_
   if (src >= 0) gpui_native_draw(r, 7, r->attachments[src], index, 1);
 }
 
+// 静止的窗口没有下一帧来发现执行失败，由完成回调唤醒主线程。不捕获变量的块是全局的，每帧不分配。
+static void (^const report_failure)(id<MTLCommandBuffer>) = ^(id<MTLCommandBuffer> commands) {
+  if (commands.status == MTLCommandBufferStatusError) gpui_native_wake();
+};
+
 uint32_t gpui_native_end(Renderer *r) {
   [r->encoder endEncoding];
   id<MTLCommandBuffer> commands = r->frames[r->current].pending;
   if (r->drawable) [commands presentDrawable:r->drawable];
+  [commands addCompletedHandler:report_failure];
   [commands commit];
   r->current = (r->current + 1) % kFrames;
   r->encoder = nil;
@@ -377,6 +387,19 @@ uint32_t gpui_native_end(Renderer *r) {
   r->pool = nil;
   return 0;
 }
+
+// 已提交的帧里有执行失败的就返回错误码。`wait` 为真时先等它们全部执行完。
+uint32_t gpui_native_frame_status(Renderer *r, int32_t wait) {
+  for (int i = 0; i < kFrames; i++) {
+    Frame *frame = &r->frames[i];
+    if (wait) [frame->pending waitUntilCompleted];
+    uint32_t error = frame_error(frame);
+    if (error) return error;
+  }
+  return 0;
+}
+
+void gpui_native_log(moonbit_bytes_t message) { NSLog(@"%s", (const char *)message); }
 
 moonbit_bytes_t gpui_native_read(Renderer *r) {
   id<MTLCommandBuffer> commands = r->frames[(r->current + kFrames - 1) % kFrames].pending;

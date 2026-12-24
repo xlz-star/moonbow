@@ -608,7 +608,7 @@ pub fn FontSystem::font_matches_for_scripts_with_codepoints(Self, Attrs, Array[@
 pub fn FontSystem::fonts(Self) -> Array[FontEntry]
 pub fn FontSystem::get_font(Self, Int32) -> @xlz-star/moonbow/vendor/moon_swash.FontRef?
 pub fn FontSystem::get_font_entry(Self, Int32) -> FontEntry?
-pub fn FontSystem::load_font_data(Self, Bytes) -> Self
+pub fn FontSystem::load_font_data(Self, Bytes, family? : String) -> Self
 pub fn FontSystem::locale(Self) -> String
 pub fn FontSystem::new() -> Self
 pub fn FontSystem::new_with_locale(String) -> Self

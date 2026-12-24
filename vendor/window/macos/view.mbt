@@ -631,12 +631,6 @@ fn view_disable_ime(raw_id : Int32) -> Unit {
 }
 
 ///|
-fn view_ime_allows_key_up(raw_id : Int32) -> Bool {
-  let state = view_ime_state(raw_id)
-  state == view_ime_state_disabled || state == view_ime_state_ground
-}
-
-///|
 fn view_clear_ime_state(raw_id : Int32) -> Unit {
   match view_ime_index(raw_id) {
     Some(index) => {

@@ -7,15 +7,23 @@ import {
 }
 
 // Values
+pub const MAX_GRADIENT_STOPS : Int32 = 256
+
 pub fn linear_color_stop(Rgba, Float) -> LinearColorStop
 
 pub fn linear_gradient(Float, LinearColorStop, LinearColorStop) -> Background
 
+pub fn linear_gradient_stops(Float, ArrayView[LinearColorStop]) -> Background
+
 pub fn mip_size(Int32, Int32, Int32) -> (Int32, Int32)
+
+pub fn radial_gradient(ArrayView[LinearColorStop], center_x? : Float, center_y? : Float, radius? : GradientRadius) -> Background
 
 pub fn rgb(UInt32) -> Rgba
 
 pub fn rgba(UInt32) -> Rgba
+
+pub fn sweep_gradient(ArrayView[LinearColorStop], center_x? : Float, center_y? : Float, angle? : Float) -> Background
 
 pub let transparent : Rgba
 
@@ -42,6 +50,7 @@ pub fn Atlas::page_pixels(Self, Int32) -> Bytes
 pub fn Atlas::page_size(Self) -> Int32
 pub fn Atlas::page_version(Self, Int32) -> Int32
 pub fn Atlas::remove_image(Self, Int32) -> Unit
+pub fn Atlas::restore_image(Self, Int32, ImageData) -> Unit
 pub fn Atlas::upload_pixels(Self, Int32, color~ : Bool) -> (Bytes, Int32)
 
 pub extenum AtlasCache {
@@ -74,9 +83,12 @@ pub(all) struct BackdropBlur {
 pub(all) enum Background {
   Solid(Rgba)
   LinearGradient(angle~ : Float, from~ : LinearColorStop, to~ : LinearColorStop, color_space~ : ColorSpace)
+  Gradient(Gradient)
 }
 pub fn Background::color_space(Self, ColorSpace) -> Self
 pub fn Background::is_transparent(Self) -> Bool
+pub fn Background::map_colors(Self, (Rgba) -> Rgba) -> Self
+pub fn Background::max_alpha(Self) -> Float
 pub fn Background::opacity(Self, Float) -> Self
 pub impl IntoBackground for Background
 
@@ -143,6 +155,33 @@ pub(all) struct Edges {
   left : Float
 }
 pub fn Edges::all(Float) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct Gradient {
+  shape : GradientShape
+  stops : Array[LinearColorStop]
+  color_space : ColorSpace
+  opacity : Float
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GradientQuad {
+  quad : Quad
+  gradient_bounds : Bounds
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GradientRadius {
+  Circle(Float)
+  Ellipse(Float, Float)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GradientShape {
+  Linear(angle~ : Float)
+  Radial(center_x~ : Float, center_y~ : Float, radius~ : GradientRadius)
+  Sweep(center_x~ : Float, center_y~ : Float, angle~ : Float)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ImageData {
@@ -228,6 +267,8 @@ pub(all) enum PrimitiveKind {
   Quad
   MonochromeSprite(Int32)
   PathSprite(Int32)
+  GradientQuad
+  GradientSprite(Int32)
   PolychromeSprite(Int32)
   Image(Int32)
 }
@@ -261,9 +302,12 @@ pub fn Scene::backdrops(Self) -> ArrayView[BackdropBlur]
 pub fn Scene::batches(Self) -> ArrayView[PrimitiveBatch]
 pub fn Scene::clear(Self) -> Unit
 pub fn Scene::clip(Self) -> ContentMask
+pub fn Scene::gradient_quads(Self) -> ArrayView[GradientQuad]
+pub fn Scene::gradient_sprites(Self) -> ArrayView[PathSprite]
 pub fn Scene::has_layers(Self) -> Bool
 pub fn Scene::images(Self) -> ArrayView[ImageSprite]
 pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, glass? : LiquidGlass, content_mask? : ContentMask) -> Unit
+pub fn Scene::insert_gradient_quad(Self, Quad, Bounds) -> Unit
 pub fn Scene::insert_image(Self, ImageSprite) -> Unit
 pub fn Scene::insert_path_sprite(Self, PathSprite) -> Unit
 pub fn Scene::insert_polychrome_sprite(Self, PolychromeSprite) -> Unit
@@ -271,6 +315,7 @@ pub fn Scene::insert_quad(Self, Quad) -> Unit
 pub fn Scene::insert_shadow(Self, Shadow) -> Unit
 pub fn Scene::insert_sprite(Self, MonochromeSprite) -> Unit
 pub fn Scene::mark(Self) -> SceneMark
+pub fn Scene::move_since(Self, SceneMark, Self, Float, Float) -> Unit
 pub fn Scene::new() -> Self
 pub fn Scene::opacity(Self) -> Float
 pub fn Scene::path_sprites(Self) -> ArrayView[PathSprite]
@@ -289,6 +334,7 @@ pub fn Scene::with_group_opacity(Self, Float, () -> Unit) -> Unit
 type SceneMark
 
 type SceneRecording
+pub fn SceneRecording::images(Self) -> ArrayView[ImageSprite]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Shadow {

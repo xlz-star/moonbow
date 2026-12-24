@@ -387,3 +387,37 @@ test "路径精灵：被遮罩完全裁掉的丢弃，录制重放原样保留�
     (@scene.PrimitiveKind::PathSprite(0), 2, 1),
   ])
 }
+
+///|
+test "搬到另一个场景：多色渐变的矩形和路径连同渐变的框一起平移，原场景恢复原样" {
+  let fill = @scene.linear_gradient_stops(90.0, [
+    @scene.linear_color_stop(@scene.rgb(0xFF0000U), 0.0),
+    @scene.linear_color_stop(@scene.rgb(0x00FF00U), 0.5),
+    @scene.linear_color_stop(@scene.rgb(0x0000FFU), 1.0),
+  ])
+  let quad = @scene.Quad::new(
+    @scene.Bounds::new(30.0, 40.0, 10.0, 10.0),
+    background=fill,
+  )
+  let sprite = { ..path_sprite(30.0, 0), background: fill, }
+  let window = @scene.Scene::new()
+  window.insert_quad(quad)
+  let mark = window.mark()
+  window.insert_quad(quad)
+  window.insert_path_sprite(sprite)
+  let popup = @scene.Scene::new()
+  window.move_since(mark, popup, -10.0, -20.0)
+  assert_eq(window.gradient_quads().length(), 1)
+  assert_eq(window.gradient_quads()[0].quad.bounds, quad.bounds)
+  assert_eq(window.gradient_sprites().length(), 0)
+  let moved = (b : @scene.Bounds) => {
+    @scene.Bounds::new(b.x - 10.0, b.y - 20.0, b.width, b.height)
+  }
+  assert_eq(popup.gradient_quads()[0].quad.bounds, moved(quad.bounds))
+  assert_eq(popup.gradient_quads()[0].gradient_bounds, moved(quad.bounds))
+  assert_eq(popup.gradient_sprites()[0].bounds, moved(sprite.bounds))
+  assert_eq(
+    popup.gradient_sprites()[0].gradient_bounds,
+    moved(sprite.gradient_bounds),
+  )
+}

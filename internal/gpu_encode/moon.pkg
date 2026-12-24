@@ -1,5 +1,6 @@
 import {
   "xlz-star/moonbow/scene",
+  "moonbitlang/core/math",
 }
 
 supported_targets = "native+wasm-gc"

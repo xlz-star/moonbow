@@ -205,3 +205,55 @@ test "压力：多个工作线程同时解码，每张图都和同步解码的�
   }
   assert_eq(received, sources.length())
 }
+
+///|
+test "按目标解码：停在仍不小于显示尺寸的最后一层，像素和整张解码的那一层相同，记得原图尺寸" {
+  let pixels = Bytes::makei(200 * 100 * 4, i => (i * 37 % 253).to_byte())
+  let bytes = encode(200, 100, pixels)
+  let full = @image.decode(bytes[:])
+  let cases : Array[(@image.Target, Int32)] = [
+    ({ width: 200.0, height: 100.0, cover: false, }, 0),
+    ({ width: 100.0, height: 100.0, cover: false, }, 1),
+    ({ width: 101.0, height: 100.0, cover: false, }, 0),
+    ({ width: 60.0, height: 60.0, cover: true, }, 0),
+    ({ width: 50.0, height: 50.0, cover: true, }, 1),
+    // 一边给 0：只按另一边算
+    ({ width: 25.0, height: 0.0, cover: true, }, 3),
+    ({ width: 0.0, height: 25.0, cover: true, }, 2),
+    ({ width: 1000.0, height: 1000.0, cover: false, }, 0),
+    ({ width: 0.5, height: 0.5, cover: false, }, 7),
+  ]
+  for item in cases {
+    let (target, level) = item
+    assert_eq(target.level(200, 100), level, msg="\{target.width}")
+    let job = @image.decode_job(bytes[:], target~)
+    job.run_now()
+    assert_eq(@image.source_size(job), (200, 100))
+    let image = @image.take(job)
+    assert_eq((image.width, image.height), @scene.mip_size(200, 100, level))
+    assert_eq(image.levels, full.levels[level:].to_owned())
+  }
+}
+
+///|
+test "按目标解码：C 和 MoonBit 选的层一致" {
+  for size in [(1, 1), (1, 300), (333, 77), (1023, 511), (640, 641)] {
+    let (width, height) = size
+    let bytes = encode(width, height, Bytes::make(width * height * 4, b'\xFF'))
+    for i in 0..<24 {
+      let target : @image.Target = {
+        width: Float::from_int(i * 53 % 700),
+        height: Float::from_int((i * 91 + 7) % 500),
+        cover: i % 2 == 0,
+      }
+      let job = @image.decode_job(bytes[:], target~)
+      job.run_now()
+      let image = @image.take(job)
+      assert_eq(
+        (image.width, image.height),
+        @scene.mip_size(width, height, target.level(width, height)),
+        msg="\{width}x\{height} 第 \{i} 个目标",
+      )
+    }
+  }
+}

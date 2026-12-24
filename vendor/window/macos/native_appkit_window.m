@@ -27,8 +27,15 @@ static NSString *mbw_drag_paths_string(id<NSDraggingInfo> sender) {
   return [strings componentsJoinedByString:@"\n"];
 }
 
-static BOOL mbw_drag_has_paths(id<NSDraggingInfo> sender) {
-  return [mbw_drag_paths_string(sender) length] > 0;
+// Moonbow 补丁：从自己的窗口拖出去又拖回来的东西，来源对象实现这个方法，内容不是文件时
+// 也接受（见 platform/macos_transfer.c）。
+@protocol MoonbowReturningDragSource
+- (BOOL)moonbowReturnsToWindow;
+@end
+
+static BOOL mbw_drag_acceptable(id<NSDraggingInfo> sender) {
+  return [mbw_drag_paths_string(sender) length] > 0 ||
+         [[sender draggingSource] respondsToSelector:@selector(moonbowReturnsToWindow)];
 }
 
 static int32_t mbw_nsevent_phase_to_native(NSEventPhase phase) {
@@ -99,6 +106,48 @@ static void mbw_emit_drag_event(int32_t raw_id, int32_t kind, id<NSDraggingInfo>
 @property(nonatomic, assign) int32_t rawId;
 @property(nonatomic, assign) BOOL closing;
 @property(nonatomic, assign) BOOL destroyedEmitted;
+@end
+
+// Moonbow 补丁：窗口和面板都用自己的子类，多两件事：
+// - `mbwKeyBlocked`：不能成为键盘窗口（弹层窗口，或者正被模态子窗口挡住）；
+// - `mbwZooming`：正在播放缩放动画，中间的尺寸不是用户的窗口尺寸。
+@protocol MBWKeyControl
+@property(nonatomic, assign) BOOL mbwKeyBlocked;
+@property(nonatomic, readonly) BOOL mbwZooming;
+@end
+
+#define MBW_KEY_CONTROL                                                                             \
+  {                                                                                                \
+    NSInteger _mbwZoomDepth;                                                                       \
+  }                                                                                                \
+  @synthesize mbwKeyBlocked = _mbwKeyBlocked;                                                      \
+  -(BOOL)canBecomeKeyWindow {                                                                      \
+    return !_mbwKeyBlocked && [super canBecomeKeyWindow];                                          \
+  }                                                                                                \
+  -(BOOL)canBecomeMainWindow {                                                                     \
+    return !_mbwKeyBlocked && [super canBecomeMainWindow];                                         \
+  }                                                                                                \
+  -(void)zoom : (id)sender {                                                                       \
+    _mbwZoomDepth++;                                                                               \
+    [super zoom:sender];                                                                           \
+    _mbwZoomDepth--;                                                                               \
+  }                                                                                                \
+  -(BOOL)mbwZooming {                                                                              \
+    return _mbwZoomDepth > 0;                                                                      \
+  }
+
+@interface MBWWindow : NSWindow <MBWKeyControl>
+@end
+
+@implementation MBWWindow
+MBW_KEY_CONTROL
+@end
+
+@interface MBWPanel : NSPanel <MBWKeyControl>
+@end
+
+@implementation MBWPanel
+MBW_KEY_CONTROL
 @end
 
 @interface MBWWindowBox : NSObject
@@ -263,7 +312,8 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
       text_with_all_modifiers = event.characters == nil ? @"" : event.characters;
       text_ignoring_modifiers =
           event.charactersIgnoringModifiers == nil ? @"" : event.charactersIgnoringModifiers;
-      text_without_modifiers = text_ignoring_modifiers;
+      // Moonbow 补丁：`charactersIgnoringModifiers` 仍受 Shift 影响，不按修饰键时的字符要另取
+      text_without_modifiers = [event charactersByApplyingModifiers:0] ?: text_ignoring_modifiers;
     }
     break;
   case 13:
@@ -741,7 +791,7 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
   if (![self mbw_canEmitEvent]) {
     return NSDragOperationNone;
   }
-  if (!mbw_drag_has_paths(sender)) {
+  if (!mbw_drag_acceptable(sender)) {
     return NSDragOperationNone;
   }
   mbw_emit_drag_event(self.rawId, 9, sender);
@@ -756,7 +806,7 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
   if (![self mbw_canEmitEvent]) {
     return NSDragOperationNone;
   }
-  if (!mbw_drag_has_paths(sender)) {
+  if (!mbw_drag_acceptable(sender)) {
     return NSDragOperationNone;
   }
   mbw_emit_drag_event(self.rawId, 10, sender);
@@ -774,14 +824,14 @@ static void mbw_window_box_destroy(MBWWindowBox *box);
   if (![self mbw_canEmitEvent]) {
     return NO;
   }
-  return mbw_drag_has_paths(sender);
+  return mbw_drag_acceptable(sender);
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
   if (![self mbw_canEmitEvent]) {
     return NO;
   }
-  if (!mbw_drag_has_paths(sender)) {
+  if (!mbw_drag_acceptable(sender)) {
     return NO;
   }
   mbw_emit_drag_event(self.rawId, 11, sender);
@@ -891,7 +941,8 @@ void mbw_window_destroy(MBWNativeWindow *native_window) {
 }
 
 MOONBIT_FFI_EXPORT
-MBWNativeWindow *mbw_create_window(int32_t width, int32_t height) {
+// Moonbow 补丁：`panel` 为 1 时创建面板，2 时创建点击也不激活应用的面板。这两项只能在创建时定。
+MBWNativeWindow *mbw_create_window(int32_t width, int32_t height, int32_t panel) {
   mbw_ensure_app_initialized();
 
   NSRect rect = NSMakeRect(100.0, 100.0, (CGFloat)(width > 0 ? width : 1),
@@ -900,10 +951,14 @@ MBWNativeWindow *mbw_create_window(int32_t width, int32_t height) {
   NSUInteger style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
 
-  NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
-                                                  styleMask:style
-                                                    backing:NSBackingStoreBuffered
-                                                      defer:NO];
+  if (panel == 2) {
+    style |= NSWindowStyleMaskNonactivatingPanel;
+  }
+  Class window_class = panel != 0 ? [MBWPanel class] : [MBWWindow class];
+  NSWindow *window = [[window_class alloc] initWithContentRect:rect
+                                                     styleMask:style
+                                                       backing:NSBackingStoreBuffered
+                                                         defer:NO];
   if (window == nil) {
     return mbw_native_window_create(nil);
   }
@@ -926,7 +981,7 @@ MBWNativeWindow *mbw_create_window(int32_t width, int32_t height) {
   content_view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   window.contentView = content_view;
   [window setInitialFirstResponder:content_view];
-  [window registerForDraggedTypes:@[ @"NSFilenamesPboardType" ]];
+  [window registerForDraggedTypes:@[ @"NSFilenamesPboardType", @"dev.moonbow.drag" ]];
   [content_view setPostsFrameChangedNotifications:YES];
   [[NSNotificationCenter defaultCenter] addObserver:content_view
                                            selector:@selector(viewFrameDidChangeNotification:)

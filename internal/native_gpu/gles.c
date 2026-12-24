@@ -6,6 +6,7 @@
 #include <string.h>
 #include "moonbit.h"
 #include "gles_shaders.h"
+#include "waker.h"
 
 #ifdef __OHOS__
 #include <hilog/log.h>
@@ -27,7 +28,7 @@ static const struct {
 } shaders[] = {
     SHADERS(1, quad), SHADERS(2, shadow), SHADERS(3, sprite),
     SHADERS(4, poly_sprite), SHADERS(5, image), SHADERS(6, path_sprite),
-    SHADERS(7, backdrop)};
+    SHADERS(7, backdrop), SHADERS(8, gradient_quad), SHADERS(9, gradient_sprite)};
 
 typedef struct {
   GLuint program, instances;
@@ -112,7 +113,16 @@ static void restore(Current *previous) {
 
 #ifdef __ANDROID__
 #include "android_frames.h"
+#else
+// eglSwapBuffers 当场返回结果，没有提交之后才知道的失败。
+uint32_t gpui_native_frame_status(Renderer *r, int32_t wait) {
+  (void)r;
+  (void)wait;
+  return 0;
+}
 #endif
+
+void gpui_native_log(moonbit_bytes_t message) { LOGE("%s", (const char *)message); }
 
 void gpui_native_release(Renderer *r) {
 #ifdef __ANDROID__
@@ -137,7 +147,9 @@ static int create_window_surface(Renderer *r) {
 }
 
 // 宿主持有原生窗口直到 EGLSurface 销毁。句柄为 0 时创建离屏表面。
-Renderer *gpui_native_new(uint64_t handle) {
+// 移动端没有透明窗口，`transparent` 不起作用。
+Renderer *gpui_native_new(uint64_t handle, int32_t transparent) {
+  (void)transparent;
   Renderer *r = calloc(1, sizeof(*r));
   if (!r) return NULL;
   r->display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -297,7 +309,7 @@ static int create_pipeline(Pipeline *p, int index) {
     glDeleteProgram(program);
     return 0;
   }
-  // 视口的 UBO 绑定到 0，图元实例绑定到和 WGSL 相同的 1..7。
+  // 视口的 UBO 绑定到 0，图元实例绑定到和 WGSL 相同的 1..9。
   GLint blocks;
   glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
   for (GLint i = 0; i < blocks; i++) {

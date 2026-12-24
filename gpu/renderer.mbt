@@ -8,6 +8,8 @@ pub suberror RendererError {
   SurfaceAcquireFailed(UInt32)
   /// 呈现帧失败，附带 wgpu 状态码或 Windows HRESULT。
   SurfacePresentFailed(UInt32)
+  /// wgpu 设备丢失。
+  DeviceLost
 }
 
 ///|
@@ -21,9 +23,12 @@ struct Renderer {
   window_handle : @windowing.WindowHandle
   format : @wgpu.TextureFormat
   present_mode : UInt32
+  alpha_mode : UInt32
   scene_renderer : SceneRenderer
   mut width : UInt32
   mut height : UInt32
+  /// 设备已经丢失，见 `Renderer::is_lost`
+  mut lost : Bool
 }
 
 ///|
@@ -74,12 +79,45 @@ fn pick_present_mode(
 }
 
 ///|
-/// 创建呈现到 `window` 的渲染器，绘制区为 `width` x `height` 物理像素。
+/// 透明窗口用预乘透明度合成，或者跟着窗口自己的设置（X11 上由窗口的像素格式决定，同样按预乘处理）；
+/// 驱动都不支持时退回不透明。
+#cfg(not(platform="windows"))
+fn pick_alpha_mode(
+  transparent : Bool,
+  surface : @wgpu.Surface,
+  adapter : @wgpu.Adapter,
+) -> UInt32 {
+  if transparent {
+    let modes = surface.capabilities_alpha_modes(adapter)
+    for
+      mode in [
+        @wgpu.COMPOSITE_ALPHA_MODE_PREMULTIPLIED,
+        @wgpu.COMPOSITE_ALPHA_MODE_INHERIT,
+      ] {
+      if modes.contains(mode) {
+        return mode
+      }
+    }
+  }
+  @wgpu.COMPOSITE_ALPHA_MODE_OPAQUE
+}
+
+///|
+/// 画面的透明度有没有交给系统混合：`Renderer::new` 要求透明、驱动也支持时才是。
+#cfg(not(platform="windows"))
+pub fn Renderer::is_transparent(self : Renderer) -> Bool {
+  self.alpha_mode != @wgpu.COMPOSITE_ALPHA_MODE_OPAQUE
+}
+
+///|
+/// 创建呈现到 `window` 的渲染器，绘制区为 `width` x `height` 物理像素。`transparent` 为真时画面
+/// 带透明度，窗口自己也要设成透明的。
 #cfg(not(platform="windows"))
 pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] Renderer::new(
   window : W,
   width : UInt32,
   height : UInt32,
+  transparent~ : Bool = false,
 ) -> Renderer raise {
   let window_handle = @windowing.HasWindowHandle::window_handle(window)
   let instance = @wgpu.Instance::create()
@@ -93,6 +131,8 @@ pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] Renderer::n
   errdefer adapter.release()
   let device = adapter.request_device_sync(instance)
   errdefer device.release()
+  // 丢失记录按设备地址存放，新设备可能用到上一个设备的地址
+  device.take_lost_reason() |> ignore
   let format = pick_surface_format(surface, adapter)
   let renderer = {
     instance,
@@ -102,13 +142,27 @@ pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] Renderer::n
     window_handle,
     format,
     present_mode: pick_present_mode(window_handle.as_raw(), surface, adapter),
+    alpha_mode: pick_alpha_mode(transparent, surface, adapter),
     scene_renderer: SceneRenderer::new(device, format),
     width,
     height,
+    lost: false,
   }
   errdefer renderer.scene_renderer.release()
   renderer.configure()
   renderer
+}
+
+///|
+/// 设备是不是已经丢失。wgpu-native 只在创建资源、写缓冲这类调用里记下设备丢失，在配置交换链、取图、
+/// 提交和释放设备时遇到丢失的设备会直接中止进程，所以这些调用之前要先查。
+#cfg(not(platform="windows"))
+fn Renderer::is_lost(self : Renderer) -> Bool {
+  if !self.lost {
+    self.device.create_command_encoder().release()
+    self.lost = self.device.take_lost_reason() != 0U
+  }
+  self.lost
 }
 
 ///|
@@ -132,7 +186,7 @@ fn Renderer::configure(self : Renderer) -> Unit raise {
     surface_usage(),
     self.format,
     self.present_mode,
-    @wgpu.COMPOSITE_ALPHA_MODE_OPAQUE,
+    self.alpha_mode,
   )
   self.scene_renderer.set_viewport(self.width, self.height)
 }
@@ -148,6 +202,7 @@ pub fn Renderer::resize(
   if width == self.width && height == self.height {
     return
   }
+  guard !self.is_lost() else { raise DeviceLost }
   self.width = width
   self.height = height
   self.configure()
@@ -174,19 +229,41 @@ pub fn Renderer::draw(
     return
   }
   self.scene_renderer.upload(scene, atlas)
+  // 图元按预乘透明度混合，底色也要预乘
+  let a = if self.is_transparent() { background.a } else { 1.0 }
+  let background : @scene.Rgba = {
+    r: background.r * a,
+    g: background.g * a,
+    b: background.b * a,
+    a: background.a,
+  }
+  let encoder = self.device.create_command_encoder()
+  defer encoder.release()
+  // 和 `is_lost` 一样，创建编码器时会记下设备丢失
+  self.lost = self.device.take_lost_reason() != 0U
+  guard !self.lost else { raise DeviceLost }
   let texture = self.acquire()
   let view = texture.create_view()
-  let encoder = self.device.create_command_encoder()
   self.scene_renderer.encode(encoder, view, scene, background)
   let commands = encoder.finish()
   self.scene_renderer.queue.submit_one(commands)
   let status = self.surface.present()
   commands.release()
-  encoder.release()
   view.release()
-  texture.release()
+  // 呈现失败时交换链已经收回这张纹理，再释放会让 wgpu-native 中止进程，只能留着
   guard status == @wgpu.STATUS_SUCCESS else {
     raise SurfacePresentFailed(status)
+  }
+  texture.release()
+}
+
+///|
+/// 提交过的画面有没有失败，失败时抛出错误，这时要释放渲染器重建。`wait` 为真时等 GPU 执行完再查。
+/// wgpu 在下一次绘制时才报告，这里只在 `wait` 为真时查设备有没有丢失。
+#cfg(not(platform="windows"))
+pub fn Renderer::check_frames(self : Renderer, wait~ : Bool) -> Unit raise {
+  if wait && self.is_lost() {
+    raise DeviceLost
   }
 }
 
@@ -225,9 +302,13 @@ fn Renderer::acquire(self : Renderer) -> @wgpu.Texture raise {
 /// 释放全部 GPU 资源，之后不能再使用该渲染器。
 #cfg(not(platform="windows"))
 pub fn Renderer::release(self : Renderer) -> Unit {
+  let lost = self.is_lost()
   self.scene_renderer.release()
   self.surface.unconfigure()
-  self.device.release()
+  // 释放设备时 wgpu-native 要等 GPU 执行完，设备丢失后等待出错会中止进程，只能放弃这个句柄
+  if !lost {
+    self.device.release()
+  }
   self.adapter.release()
   self.surface.release()
   self.instance.release()

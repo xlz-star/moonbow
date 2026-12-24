@@ -581,6 +581,17 @@ pub fn ScreenEdge::bits(self : ScreenEdge) -> Int32 {
 }
 
 ///|
+/// Moonbow 补丁：用哪一种原生窗口，创建之后不能改。
+#derive(Eq, Debug)
+pub(all) enum PanelBehavior {
+  Window
+  /// `NSPanel`
+  Panel
+  /// 点它也不激活应用的 `NSPanel`
+  NonactivatingPanel
+}
+
+///|
 #derive(Eq, Debug)
 pub struct PlatformWindowAttributes {
   priv mut accepts_first_mouse : Bool
@@ -597,6 +608,7 @@ pub struct PlatformWindowAttributes {
   priv mut titlebar_transparent : Bool
   priv mut unified_titlebar : Bool
   priv mut panel : Bool
+  priv mut panel_behavior : PanelBehavior
 }
 
 ///|
@@ -616,6 +628,7 @@ pub fn PlatformWindowAttributes::default() -> PlatformWindowAttributes {
     titlebar_transparent: false,
     unified_titlebar: false,
     panel: false,
+    panel_behavior: Window,
   }
 }
 
@@ -825,6 +838,22 @@ pub fn PlatformWindowAttributes::unified_titlebar(
   self : PlatformWindowAttributes,
 ) -> Bool {
   self.unified_titlebar
+}
+
+///|
+pub fn PlatformWindowAttributes::with_panel_behavior(
+  self : PlatformWindowAttributes,
+  panel_behavior : PanelBehavior,
+) -> PlatformWindowAttributes {
+  self.panel_behavior = panel_behavior
+  self
+}
+
+///|
+pub fn PlatformWindowAttributes::panel_behavior(
+  self : PlatformWindowAttributes,
+) -> PanelBehavior {
+  self.panel_behavior
 }
 
 ///|

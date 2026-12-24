@@ -1432,6 +1432,13 @@ pub fn OsError::to_string(Self) -> String
 pub impl Show for OsError
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PanelBehavior {
+  Window
+  Panel
+  NonactivatingPanel
+}
+
+#derive(Eq, @debug.Debug)
 pub struct ParentWindow {
   // private fields
 }
@@ -1496,6 +1503,7 @@ pub fn PlatformWindowAttributes::not_equal(Self, Self) -> Bool
 pub fn PlatformWindowAttributes::option_as_alt(Self) -> OptionAsAlt
 pub fn PlatformWindowAttributes::output(Self, &Logger) -> Unit
 pub fn PlatformWindowAttributes::panel(Self) -> Bool
+pub fn PlatformWindowAttributes::panel_behavior(Self) -> PanelBehavior
 pub fn PlatformWindowAttributes::tabbing_identifier(Self) -> String?
 pub fn PlatformWindowAttributes::title_hidden(Self) -> Bool
 pub fn PlatformWindowAttributes::titlebar_buttons_hidden(Self) -> Bool
@@ -1512,6 +1520,7 @@ pub fn PlatformWindowAttributes::with_has_shadow(Self, Bool) -> Self
 pub fn PlatformWindowAttributes::with_movable_by_window_background(Self, Bool) -> Self
 pub fn PlatformWindowAttributes::with_option_as_alt(Self, OptionAsAlt) -> Self
 pub fn PlatformWindowAttributes::with_panel(Self, Bool) -> Self
+pub fn PlatformWindowAttributes::with_panel_behavior(Self, PanelBehavior) -> Self
 pub fn PlatformWindowAttributes::with_tabbing_identifier(Self, String) -> Self
 pub fn PlatformWindowAttributes::with_title_hidden(Self, Bool) -> Self
 pub fn PlatformWindowAttributes::with_titlebar_buttons_hidden(Self, Bool) -> Self

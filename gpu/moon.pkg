@@ -19,3 +19,8 @@ import {
   "xlz-star/moonbow/vector",
   "moonbitlang/core/math",
 } for "test"
+
+import {
+  "xlz-star/moonbow/internal/recovery",
+  "moonbitlang/core/math",
+} for "wbtest"

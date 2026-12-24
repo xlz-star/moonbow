@@ -1224,6 +1224,7 @@ pub fn ShapeLine::build_with_font_system(
     let direct = !has_spans &&
       !(family is Monospace) &&
       is_default_candidate(
+        font_system,
         font_system.fonts[default_font_id],
         family,
         run_attrs.weight_value(),

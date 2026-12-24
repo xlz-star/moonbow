@@ -39,3 +39,14 @@ test "超过上限的图片先逐级减半，奇数边和单行单列沿另一�
   assert_eq(image.levels[2].length(), 1 * 1 * 4)
   assert_eq(image.levels[2][0].to_int(), 0x40)
 }
+
+///|
+test "按目标减半：和 `max_size` 取更小的那个" {
+  let pixels = Bytes::make(64 * 32 * 4, b'\xFF')
+  let target : Target = { width: 20.0, height: 20.0, cover: false, }
+  let image = build_levels(pixels, 64, 32, 4096, target~)
+  assert_eq((image.width, image.height), (32, 16))
+  assert_eq(image.levels.length(), 6)
+  let image = build_levels(pixels, 64, 32, 8, target~)
+  assert_eq((image.width, image.height), (8, 4))
+}

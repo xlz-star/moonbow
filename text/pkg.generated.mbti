@@ -14,6 +14,13 @@ pub let monospace : String
 // Errors
 
 // Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum EllipsisAt {
+  Start
+  Middle
+  End
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum TextAlign {
   Left
@@ -27,6 +34,7 @@ pub fn TextLayout::can_reuse_at_width(Self, Float) -> Bool
 pub fn TextLayout::first_baseline(Self, round_baseline? : Bool) -> Float?
 pub fn TextLayout::height(Self) -> Float
 pub fn TextLayout::index_for_position(Self, Float, Float) -> Int32
+pub fn TextLayout::is_truncated(Self) -> Bool
 pub fn TextLayout::line_at(Self, Float) -> Int32
 pub fn TextLayout::line_count(Self) -> Int32
 pub fn TextLayout::line_height(Self) -> Float
@@ -59,13 +67,13 @@ type TextSystem
 pub fn TextSystem::finish_frame(Self) -> Unit
 pub fn TextSystem::font_count(Self) -> Int32
 pub fn TextSystem::layout(Self, String, TextStyle, wrap_width? : Float, runs? : Array[TextRun], auto_line_height? : Bool) -> TextLayout
-pub fn TextSystem::layout_truncated(Self, String, TextStyle, max_width? : Float, ellipsis? : String, runs? : Array[TextRun]) -> TextLayout
+pub fn TextSystem::layout_truncated(Self, String, TextStyle, max_width? : Float, max_lines? : Int32, at? : EllipsisAt, ellipsis? : String, runs? : Array[TextRun]) -> TextLayout
 pub fn TextSystem::load_font(Self, Bytes) -> Unit
-pub fn TextSystem::load_font_family(Self, Bytes) -> String?
+pub fn TextSystem::load_font_family(Self, Bytes, family? : String) -> String?
 pub fn TextSystem::load_system_fonts(Self) -> Int32
 pub fn TextSystem::locale(Self) -> String
 pub fn TextSystem::new() -> Self
-pub fn TextSystem::paint(Self, TextLayout, @scene.Scene, @scene.Atlas, Float, Float, Float, @scene.Rgba, content_mask? : @scene.ContentMask, run_colors? : Array[@scene.Rgba], align? : TextAlign, box_width? : Float, round_baseline? : Bool) -> Unit
+pub fn TextSystem::paint(Self, TextLayout, @scene.Scene, @scene.Atlas, Float, Float, Float, @scene.Rgba, content_mask? : @scene.ContentMask, run_colors? : Array[@scene.Rgba], align? : TextAlign, box_width? : Float, round_baseline? : Bool, fill? : @scene.Background) -> Unit
 pub fn TextSystem::retain_usage(Self, TextUsage) -> Unit
 pub fn TextSystem::set_default_family(Self, String) -> Unit
 pub fn TextSystem::set_locale(Self, String) -> Unit

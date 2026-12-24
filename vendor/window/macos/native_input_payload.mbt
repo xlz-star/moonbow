@@ -83,7 +83,6 @@ fn native_input_keyboard_text_payload(
   text_ignoring_modifiers : Bytes,
   text_without_modifiers : Bytes,
 ) -> NativeInputTextPayload {
-  let mut text_without_modifiers = text_without_modifiers
   let mut text_with_all_modifiers = text_with_all_modifiers
   if (kind == 7 || kind == 26) && (event_type == 10 || event_type == 11) {
     let left_alt_pressed = (modifier_flags & 0x20) != 0
@@ -98,7 +97,6 @@ fn native_input_keyboard_text_payload(
         text_with_all_modifiers = text_ignoring_modifiers
       }
     }
-    text_without_modifiers = text_ignoring_modifiers
   }
   { text_with_all_modifiers, text_ignoring_modifiers, text_without_modifiers, }
 }
@@ -170,11 +168,6 @@ fn queue_native_input_event(payload : NativeInputPayload) -> Unit {
       @core.WindowId::from_raw(event.raw_id),
       ModifiersChanged(@core.Modifiers::from_state(state, pressed_modifiers)),
     )
-  }
-  if event.kind == 7 &&
-    event.event_type == 11 &&
-    !view_ime_allows_key_up(event.raw_id) {
-    return ()
   }
   if event.kind == 26 {
     view_set_pending_key_snapshot(event.raw_id, {

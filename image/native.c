@@ -72,12 +72,19 @@ typedef struct {
   // 为真时 input 是 width x height 的非预乘 RGBA8 像素，不需要解码
   int32_t raw;
   int32_t max_size;
+  // 解码目标，见 types.mbt 的 Target；target_width 小于 0 表示没有
+  float target_width;
+  float target_height;
+  int32_t target_cover;
   // ---- 输出 ----
   int32_t state;
   char *error;
   // 第 0 层的尺寸（raw 时也是输入的尺寸）
   int32_t width;
   int32_t height;
+  // 原图的尺寸
+  int32_t source_width;
+  int32_t source_height;
   int32_t level_count;
   uint8_t **levels;
 } gpui_image_job;
@@ -247,17 +254,44 @@ static uint8_t *gpui_image_downsample(const uint8_t *src, int32_t width,
   return out;
 }
 
-// 由非预乘像素（接管所有权）生成预乘的 mip 链：一边超过 max_size 时先逐级减半，
-// 从第一个不超限的层开始，再一直减半到 1x1。
+// 按解码目标，原图可以先减半几次。与 types.mbt 的 Target::level 相同。
+static int32_t gpui_image_target_level(const gpui_image_job *job, int32_t width,
+                                       int32_t height) {
+  if (job->target_width < 0) {
+    return 0;
+  }
+  float x = job->target_width / (float)width;
+  float y = job->target_height / (float)height;
+  float scale = job->target_cover ? (x > y ? x : y) : (x < y ? x : y);
+  float need_width = (float)width * scale;
+  float need_height = (float)height * scale;
+  int32_t level = 0;
+  while (width > 1 || height > 1) {
+    width = width / 2 > 1 ? width / 2 : 1;
+    height = height / 2 > 1 ? height / 2 : 1;
+    if ((float)width + 0.5f < need_width || (float)height + 0.5f < need_height) {
+      break;
+    }
+    level++;
+  }
+  return level;
+}
+
+// 由非预乘像素（接管所有权）生成预乘的 mip 链：先按解码目标减半，一边仍超过
+// max_size 时继续，从第一个不超限的层开始，再一直减半到 1x1。
 static void gpui_image_build(gpui_image_job *job, uint8_t *pixels, int32_t width,
                              int32_t height) {
   gpui_image_premultiply(pixels, (size_t)width * (size_t)height);
   int32_t w = width;
   int32_t h = height;
-  while (w > job->max_size || h > job->max_size) {
+  job->source_width = width;
+  job->source_height = height;
+  int32_t skip = gpui_image_target_level(job, width, height);
+  while (skip > 0 || w > job->max_size || h > job->max_size) {
     uint8_t *next = gpui_image_downsample(pixels, w, h, &w, &h);
     free(pixels);
     pixels = next;
+    skip--;
   }
   job->width = w;
   job->height = h;
@@ -334,10 +368,14 @@ static void gpui_image_destroy(void *data) {
   free(job);
 }
 
-static gpui_image_job *gpui_image_job_alloc(int32_t max_size) {
+static gpui_image_job *gpui_image_job_alloc(int32_t max_size, float target_width,
+                                            float target_height, int32_t target_cover) {
   gpui_image_job *job = (gpui_image_job *)gpui_image_alloc(sizeof(gpui_image_job));
   memset(job, 0, sizeof(gpui_image_job));
   job->max_size = max_size;
+  job->target_width = target_width;
+  job->target_height = target_height;
+  job->target_cover = target_cover;
   return job;
 }
 
@@ -351,8 +389,10 @@ static uint8_t *gpui_image_copy(const uint8_t *data, size_t len) {
 
 // ---- MoonBit 接口（主线程） ----
 
-MOONBIT_FFI_EXPORT void *gpui_image_file_job(moonbit_bytes_t path, int32_t max_size) {
-  gpui_image_job *job = gpui_image_job_alloc(max_size);
+MOONBIT_FFI_EXPORT void *gpui_image_file_job(moonbit_bytes_t path, int32_t max_size,
+                                            float target_width, float target_height,
+                                            int32_t cover) {
+  gpui_image_job *job = gpui_image_job_alloc(max_size, target_width, target_height, cover);
   size_t len = (size_t)Moonbit_array_length(path);
   job->path = (char *)gpui_image_alloc(len + 1);
   memcpy(job->path, path, len);
@@ -361,16 +401,20 @@ MOONBIT_FFI_EXPORT void *gpui_image_file_job(moonbit_bytes_t path, int32_t max_s
 }
 
 MOONBIT_FFI_EXPORT void *gpui_image_data_job(moonbit_bytes_t data, int32_t offset,
-                                            int32_t len, int32_t max_size) {
-  gpui_image_job *job = gpui_image_job_alloc(max_size);
+                                            int32_t len, int32_t max_size,
+                                            float target_width, float target_height,
+                                            int32_t cover) {
+  gpui_image_job *job = gpui_image_job_alloc(max_size, target_width, target_height, cover);
   job->input = gpui_image_copy(data + offset, (size_t)len);
   job->input_len = (size_t)len;
   return gpui_bg_job_new(gpui_image_run, gpui_image_destroy, job);
 }
 
 MOONBIT_FFI_EXPORT void *gpui_image_rgba_job(moonbit_bytes_t pixels, int32_t width,
-                                            int32_t height, int32_t max_size) {
-  gpui_image_job *job = gpui_image_job_alloc(max_size);
+                                            int32_t height, int32_t max_size,
+                                            float target_width, float target_height,
+                                            int32_t cover) {
+  gpui_image_job *job = gpui_image_job_alloc(max_size, target_width, target_height, cover);
   job->raw = 1;
   job->width = width;
   job->height = height;
@@ -405,6 +449,14 @@ MOONBIT_FFI_EXPORT int32_t gpui_image_result_width(void *box) {
 
 MOONBIT_FFI_EXPORT int32_t gpui_image_result_height(void *box) {
   return gpui_image_job_of(box)->height;
+}
+
+MOONBIT_FFI_EXPORT int32_t gpui_image_result_source_width(void *box) {
+  return gpui_image_job_of(box)->source_width;
+}
+
+MOONBIT_FFI_EXPORT int32_t gpui_image_result_source_height(void *box) {
+  return gpui_image_job_of(box)->source_height;
 }
 
 MOONBIT_FFI_EXPORT int32_t gpui_image_result_level_count(void *box) {

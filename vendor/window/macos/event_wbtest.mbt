@@ -11,10 +11,16 @@ test "drag payload converts entered paths and position" {
 }
 
 ///|
-test "drag payload ignores entered and dropped events without paths" {
+test "drag payload keeps events without paths: the window's own drag coming back" {
   let position = @dpi.PhysicalPositionF64::PhysicalPositionF64(12.0, 34.0)
-  assert_true(drag_event_from_native_payload(9, position, b"", true) is None)
-  assert_true(drag_event_from_native_payload(11, position, b"", true) is None)
+  assert_true(
+    drag_event_from_native_payload(9, position, b"", true)
+    is Some(DragEntered([], _)),
+  )
+  assert_true(
+    drag_event_from_native_payload(11, position, b"", true)
+    is Some(DragDropped([], _)),
+  )
 }
 
 ///|

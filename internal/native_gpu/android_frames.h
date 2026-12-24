@@ -40,12 +40,6 @@ typedef struct FrameQueue {
   size_t count, capacity;
 } FrameQueue;
 
-static void (*wake_on_error)(void);
-
-void gpui_android_set_frame_waker(void (*wake)(void)) {
-  wake_on_error = wake;
-}
-
 static int record_instances(FrameQueue *q, int32_t binding, const float *data, int32_t count) {
   InstanceBlock *block = &q->blocks[binding - 1];
   if (block->capacity < count) {
@@ -109,7 +103,7 @@ static void *render_loop(void *data) {
     q->pending = 0;
     pthread_cond_signal(&q->changed);
     // 最后一帧也可能失败，此时 Choreographer 已休眠。
-    if (q->status && wake_on_error) wake_on_error();
+    if (q->status) gpui_native_wake();
   }
   pthread_mutex_unlock(&q->lock);
   eglReleaseThread();
@@ -162,7 +156,7 @@ static uint32_t submit_frame(Renderer *r) {
 }
 
 // 正常帧只看状态。系统重绘和销毁必须等到 EGL 不再访问 Surface 和纹理。
-uint32_t gpui_android_frame_status(Renderer *r, int32_t wait) {
+uint32_t gpui_native_frame_status(Renderer *r, int32_t wait) {
   FrameQueue *q = r->queue;
   if (!q) return 0;
   pthread_mutex_lock(&q->lock);

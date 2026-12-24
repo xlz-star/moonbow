@@ -5,11 +5,13 @@ struct MetalRenderer {
 }
 
 ///|
-/// 创建呈现到 `window` 的渲染器，尺寸为物理像素。须在主线程调用。
+/// 创建呈现到 `window` 的渲染器，尺寸为物理像素。须在主线程调用。`transparent` 为真时画面带
+/// 透明度，窗口自己也要设成透明的。
 pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] MetalRenderer::new(
   window : W,
   width : UInt32,
   height : UInt32,
+  transparent~ : Bool = false,
 ) -> MetalRenderer raise {
   guard @host.MACOS else { raise @windowing.Unavailable }
   let handle = @windowing.HasWindowHandle::window_handle(window)
@@ -17,7 +19,14 @@ pub fn[W : @windowing.HasWindowHandle + @windowing.HasDisplayHandle] MetalRender
   guard handle.as_raw() is AppKit(view) && display.as_raw() is AppKit(_) else {
     raise @windowing.Unavailable
   }
-  { native: @native_gpu.Renderer::new(view.ns_view(), width, height), }
+  {
+    native: @native_gpu.Renderer::new(
+      view.ns_view(),
+      width,
+      height,
+      transparent~,
+    ),
+  }
 }
 
 ///|
@@ -39,6 +48,16 @@ pub fn MetalRenderer::draw(
   background : @scene.Rgba,
 ) -> Unit raise {
   draw_native(self.native, scene, atlas, background)
+}
+
+///|
+/// 提交过的画面有没有失败，失败时抛出错误，这时要释放渲染器重建。`wait` 为真时等 GPU 执行完再查。
+/// 窗口静止时出错会唤醒主线程，醒来后要查一次。
+pub fn MetalRenderer::check_frames(
+  self : MetalRenderer,
+  wait~ : Bool,
+) -> Unit raise {
+  check_native(self.native, wait)
 }
 
 ///|

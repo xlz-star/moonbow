@@ -136,6 +136,19 @@ let shaders_wgsl : String =
   #|  bias: vec4<f32>,
   #|}
   #|
+  #|// 多色标、径向和扫描渐变的图元。色标个数不定，实例缓冲由等长的槽组成：一个图元槽，前面是
+  #|// 它的色标槽（相邻图元可以共用），排法见 `internal/gpu_encode/gradient.mbt`。
+  #|//
+  #|// 图元槽（v[15].w 是 1，色标槽和补齐用的空槽是 0）：
+  #|//   0 bounds, 1 content_mask, 2 mask_radii,
+  #|//   矩形：3 border_color, 4 corner_radii, 5 border_widths；精灵：3 tile
+  #|//   6 (中心 x, 中心 y, a, b), 7 (形状, 插值空间, 不透明度, 扫描的起始方向),
+  #|//   8 (色标槽相对本槽的位置, 色标个数), 9 transform, 10 translation, 11 clip, 12 clip_radii
+  #|// 色标槽放 8 个色标，每个是换到插值空间的颜色和 (位置, 和前一个色标间距的倒数)。
+  #|struct GradientSlot {
+  #|  v: array<vec4<f32>, 16>,
+  #|}
+  #|
   #|@group(0) @binding(1) var<storage, read> b_quads: array<Quad>;
   #|@group(0) @binding(2) var<storage, read> b_shadows: array<Shadow>;
   #|@group(0) @binding(3) var<storage, read> b_sprites: array<Sprite>;
@@ -143,6 +156,8 @@ let shaders_wgsl : String =
   #|@group(0) @binding(5) var<storage, read> b_images: array<ImageSprite>;
   #|@group(0) @binding(6) var<storage, read> b_path_sprites: array<PathSprite>;
   #|@group(0) @binding(7) var<storage, read> b_backdrops: array<Backdrop>;
+  #|@group(0) @binding(8) var<storage, read> b_gradient_quads: array<GradientSlot>;
+  #|@group(0) @binding(9) var<storage, read> b_gradient_sprites: array<GradientSlot>;
   #|
   #|// 精灵的图集页：单色精灵用单通道覆盖率纹理，彩色精灵用 RGBA 纹理（sRGB 编码、
   #|// 非预乘）。精灵与纹素 1:1 对齐，用 textureLoad 直接取值；有变换时双线性采样。
@@ -422,6 +437,77 @@ let shaders_wgsl : String =
   #|  return vec4<f32>(color.rgb + vec3<f32>(dither / 255.0), saturate(color.a + dither * 1.5 / 255.0));
   #|}
   #|
+  #|// ---- 多色标、径向和扫描渐变 ----
+  #|
+  #|// `point`（局部坐标）在渐变线上的位置。`geometry`、`params` 是图元槽的第 6、7 个 vec4。
+  #|fn gradient_position(point: vec2<f32>, geometry: vec4<f32>, params: vec4<f32>) -> f32 {
+  #|  let p = point - geometry.xy;
+  #|  if (params.x == 1.0) {
+  #|    return dot(p, geometry.zw) + 0.5;
+  #|  }
+  #|  if (params.x == 2.0) {
+  #|    return length(p * geometry.zw);
+  #|  }
+  #|  // 0 度朝上、顺时针。正中心没有方向，atan2(0, 0) 各平台的结果不一样
+  #|  if (all(p == vec2<f32>(0.0))) {
+  #|    return 0.0;
+  #|  }
+  #|  // 不写 -p.y：和中心同高时它是负零，Metal 和有的 GLES 驱动会把方向算反，画出一条横线
+  #|  return fract(atan2(p.x, geometry.y - point.y) / (2.0 * PI) - params.w);
+  #|}
+  #|
+  #|// 插值后的颜色换回 sRGB 编码值，乘上不透明度，抖动和两个色标的渐变相同。
+  #|fn gradient_output(color: vec4<f32>, params: vec4<f32>, position: vec2<f32>) -> vec4<f32> {
+  #|  var rgb = color.rgb;
+  #|  if (params.y == 2.0) {
+  #|    rgb = linear_to_srgb(oklab_to_linear_srgb(color).rgb);
+  #|  }
+  #|  let dither = dither_offset(position);
+  #|  return vec4<f32>(rgb + vec3<f32>(dither / 255.0), saturate(color.a * params.z + dither * 1.5 / 255.0));
+  #|}
+  #|
+  #|// 两类图元的缓冲不能当参数传，查色标的循环各写一份。取第一个位置大于 t 的色标，和它前
+  #|// 一个插值，都不大于 t 时是最后一个的颜色；位置相同的两个色标之间没有像素，就是硬边。
+  #|fn gradient_quad_color(id: u32, point: vec2<f32>, position: vec2<f32>) -> vec4<f32> {
+  #|  let params = b_gradient_quads[id].v[7];
+  #|  let t = gradient_position(point, b_gradient_quads[id].v[6], params);
+  #|  let info = b_gradient_quads[id].v[8];
+  #|  let base = u32(i32(id) + i32(info.x));
+  #|  let count = u32(info.y);
+  #|  for (var i = 1u; i < count; i += 1u) {
+  #|    let stop = b_gradient_quads[base + i / 8u].v[(i % 8u) * 2u + 1u];
+  #|    if (t < stop.x) {
+  #|      let j = i - 1u;
+  #|      let start = b_gradient_quads[base + j / 8u].v[(j % 8u) * 2u + 1u].x;
+  #|      return gradient_output(mix(b_gradient_quads[base + j / 8u].v[(j % 8u) * 2u],
+  #|                                 b_gradient_quads[base + i / 8u].v[(i % 8u) * 2u],
+  #|                                 saturate((t - start) * stop.y)), params, position);
+  #|    }
+  #|  }
+  #|  let last = count - 1u;
+  #|  return gradient_output(b_gradient_quads[base + last / 8u].v[(last % 8u) * 2u], params, position);
+  #|}
+  #|
+  #|fn gradient_sprite_color(id: u32, point: vec2<f32>, position: vec2<f32>) -> vec4<f32> {
+  #|  let params = b_gradient_sprites[id].v[7];
+  #|  let t = gradient_position(point, b_gradient_sprites[id].v[6], params);
+  #|  let info = b_gradient_sprites[id].v[8];
+  #|  let base = u32(i32(id) + i32(info.x));
+  #|  let count = u32(info.y);
+  #|  for (var i = 1u; i < count; i += 1u) {
+  #|    let stop = b_gradient_sprites[base + i / 8u].v[(i % 8u) * 2u + 1u];
+  #|    if (t < stop.x) {
+  #|      let j = i - 1u;
+  #|      let start = b_gradient_sprites[base + j / 8u].v[(j % 8u) * 2u + 1u].x;
+  #|      return gradient_output(mix(b_gradient_sprites[base + j / 8u].v[(j % 8u) * 2u],
+  #|                                 b_gradient_sprites[base + i / 8u].v[(i % 8u) * 2u],
+  #|                                 saturate((t - start) * stop.y)), params, position);
+  #|    }
+  #|  }
+  #|  let last = count - 1u;
+  #|  return gradient_output(b_gradient_sprites[base + last / 8u].v[(last % 8u) * 2u], params, position);
+  #|}
+  #|
   #|// ---- Quad ----
   #|
   #|struct QuadVarying {
@@ -453,6 +539,42 @@ let shaders_wgsl : String =
   #|  return out;
   #|}
   #|
+  #|// 填充色 `background` 叠上边框、按圆角和遮罩覆盖率裁剪后的颜色。
+  #|fn quad_surface(background: vec4<f32>, point: vec2<f32>, aa: f32, mask: f32, identity: bool,
+  #|                bounds: vec4<f32>, radii: vec4<f32>, widths: vec4<f32>,
+  #|                border_color: vec4<f32>) -> vec4<f32> {
+  #|  // 无变换、无圆角无边框时直接输出背景色。
+  #|  if (identity && all(radii == vec4<f32>(0.0)) && all(widths == vec4<f32>(0.0))) {
+  #|    return background * vec4<f32>(1.0, 1.0, 1.0, mask);
+  #|  }
+  #|
+  #|  let distance = rounded_rect_sdf(point, bounds, radii);
+  #|
+  #|  var color = background;
+  #|  if (any(widths > vec4<f32>(0.0))) { // (top, right, bottom, left)
+  #|    // 边框 = 外圆角矩形减去按四边宽度内缩后的内圆角矩形。
+  #|    // 内角半径 = 外角半径减去相邻两边中较宽的那条，最小为 0。
+  #|    let inner_size = bounds.zw - vec2<f32>(widths.w + widths.y, widths.x + widths.z);
+  #|    var border_coverage = 1.0;
+  #|    if (inner_size.x > 0.0 && inner_size.y > 0.0) {
+  #|      // 宽度为 0 的边，内沿外推一个屏幕像素：内外沿重合时两条抗锯齿带相交，会多画出一条线。
+  #|      let inset = select(widths, vec4<f32>(-1.0 / aa), widths == vec4<f32>(0.0));
+  #|      let inner_bounds = vec4<f32>(bounds.xy + inset.wx, bounds.zw - inset.wx - inset.yz);
+  #|      let inner_radii = sign(radii) * max(vec4<f32>(0.0), abs(radii) - vec4<f32>(
+  #|        max(widths.x, widths.w),
+  #|        max(widths.x, widths.y),
+  #|        max(widths.z, widths.y),
+  #|        max(widths.z, widths.w),
+  #|      ));
+  #|      let inner_distance = rounded_rect_sdf(point, inner_bounds, inner_radii);
+  #|      border_coverage = saturate(0.5 + inner_distance * aa);
+  #|    }
+  #|    // 覆盖率只作用于边框的 alpha：颜色没有预乘，和透明底直接插值会混进黑色。
+  #|    color = over(background, vec4<f32>(border_color.rgb, border_color.a * border_coverage));
+  #|  }
+  #|  return color * vec4<f32>(1.0, 1.0, 1.0, saturate(0.5 - distance * aa) * mask);
+  #|}
+  #|
   #|@fragment
   #|fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
   #|  let quad = b_quads[input.quad_id];
@@ -470,41 +592,52 @@ let shaders_wgsl : String =
   #|    background = gradient_color(kind, input.fill_from, input.fill_to, quad.gradient,
   #|                               quad.bounds, point, input.position.xy);
   #|  }
-  #|  // 无变换、无圆角无边框时直接输出背景色。
-  #|  if (is_identity(quad.transform, quad.translation)
-  #|      && all(quad.corner_radii == vec4<f32>(0.0))
-  #|      && all(quad.border_widths == vec4<f32>(0.0))) {
-  #|    return background * vec4<f32>(1.0, 1.0, 1.0, mask);
-  #|  }
+  #|  return quad_surface(background, point, aa, mask, is_identity(quad.transform, quad.translation),
+  #|                      quad.bounds, quad.corner_radii, quad.border_widths, quad.border_color);
+  #|}
   #|
-  #|  let distance = rounded_rect_sdf(point, quad.bounds, quad.corner_radii);
+  #|// ---- Gradient quad ----
   #|
-  #|  var color = background;
-  #|  let widths = quad.border_widths; // (top, right, bottom, left)
-  #|  if (any(widths > vec4<f32>(0.0))) {
-  #|    // 边框 = 外圆角矩形减去按四边宽度内缩后的内圆角矩形。
-  #|    // 内角半径 = 外角半径减去相邻两边中较宽的那条，最小为 0。
-  #|    let inner_size = quad.bounds.zw - vec2<f32>(widths.w + widths.y, widths.x + widths.z);
-  #|    var border_coverage = 1.0;
-  #|    if (inner_size.x > 0.0 && inner_size.y > 0.0) {
-  #|      // 宽度为 0 的边，内沿外推一个屏幕像素：内外沿重合时两条抗锯齿带相交，会多画出一条线。
-  #|      let inset = select(widths, vec4<f32>(-1.0 / aa), widths == vec4<f32>(0.0));
-  #|      let inner_bounds = vec4<f32>(quad.bounds.xy + inset.wx,
-  #|                                   quad.bounds.zw - inset.wx - inset.yz);
-  #|      let r = quad.corner_radii;
-  #|      let inner_radii = sign(r) * max(vec4<f32>(0.0), abs(r) - vec4<f32>(
-  #|        max(widths.x, widths.w),
-  #|        max(widths.x, widths.y),
-  #|        max(widths.z, widths.y),
-  #|        max(widths.z, widths.w),
-  #|      ));
-  #|      let inner_distance = rounded_rect_sdf(point, inner_bounds, inner_radii);
-  #|      border_coverage = saturate(0.5 + inner_distance * aa);
-  #|    }
-  #|    // 覆盖率只作用于边框的 alpha：颜色没有预乘，和透明底直接插值会混进黑色。
-  #|    color = over(background, vec4<f32>(quad.border_color.rgb, quad.border_color.a * border_coverage));
+  #|struct GradientQuadVarying {
+  #|  @builtin(position) position: vec4<f32>,
+  #|  @location(0) @interpolate(flat) id: u32,
+  #|  @location(1) local: vec2<f32>,
+  #|}
+  #|
+  #|@vertex
+  #|fn vs_gradient_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> GradientQuadVarying {
+  #|  var out: GradientQuadVarying;
+  #|  out.id = instance_id;
+  #|  // 色标槽和空槽折叠成一个点，不产生片元
+  #|  out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  #|  out.local = vec2<f32>(0.0);
+  #|  if (b_gradient_quads[instance_id].v[15].w == 1.0) {
+  #|    let rect = b_gradient_quads[instance_id].v[0];
+  #|    let transform = b_gradient_quads[instance_id].v[9];
+  #|    let translation = b_gradient_quads[instance_id].v[10];
+  #|    let has_edge = any(b_gradient_quads[instance_id].v[4] != vec4<f32>(0.0))
+  #|      || any(b_gradient_quads[instance_id].v[5] > vec4<f32>(0.0));
+  #|    let margin = max(edge_margin(transform, translation), select(0.0, 0.5, has_edge));
+  #|    out.local = rect.xy - vec2<f32>(margin) + unit_vertex(vertex_id) * (rect.zw + vec2<f32>(2.0 * margin));
+  #|    out.position = to_ndc(transform_point(out.local, transform, translation));
   #|  }
-  #|  return color * vec4<f32>(1.0, 1.0, 1.0, saturate(0.5 - distance * aa) * mask);
+  #|  return out;
+  #|}
+  #|
+  #|@fragment
+  #|fn fs_gradient_quad(input: GradientQuadVarying) -> @location(0) vec4<f32> {
+  #|  let id = input.id;
+  #|  let point = input.local;
+  #|  let aa = pixels_per_local(point);
+  #|  let mask = coverage(point, b_gradient_quads[id].v[1], b_gradient_quads[id].v[2], aa,
+  #|                      input.position.xy, b_gradient_quads[id].v[11], b_gradient_quads[id].v[12]);
+  #|  if (mask <= 0.0) {
+  #|    return vec4<f32>(0.0);
+  #|  }
+  #|  return quad_surface(gradient_quad_color(id, point, input.position.xy), point, aa, mask,
+  #|                      is_identity(b_gradient_quads[id].v[9], b_gradient_quads[id].v[10]),
+  #|                      b_gradient_quads[id].v[0], b_gradient_quads[id].v[4],
+  #|                      b_gradient_quads[id].v[5], b_gradient_quads[id].v[3]);
   #|}
   #|
   #|// ---- Shadow ----
@@ -732,6 +865,42 @@ let shaders_wgsl : String =
   #|    fill = gradient_color(kind, input.fill_from, input.fill_to, sprite.gradient,
   #|                          sprite.gradient_bounds, input.local, input.position.xy);
   #|  }
+  #|  return vec4<f32>(fill.rgb, fill.a * value * mask);
+  #|}
+  #|
+  #|// ---- Gradient sprite ----
+  #|
+  #|@vertex
+  #|fn vs_gradient_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> SpriteVarying {
+  #|  var out: SpriteVarying;
+  #|  out.sprite_id = instance_id;
+  #|  out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  #|  out.texel = vec2<f32>(0.0);
+  #|  out.local = vec2<f32>(0.0);
+  #|  if (b_gradient_sprites[instance_id].v[15].w == 1.0) {
+  #|    let unit = unit_vertex(vertex_id);
+  #|    let rect = b_gradient_sprites[instance_id].v[0];
+  #|    let tile = b_gradient_sprites[instance_id].v[3];
+  #|    out.local = rect.xy + unit * rect.zw;
+  #|    out.texel = tile.xy + unit * tile.zw;
+  #|    out.position = to_ndc(transform_point(out.local, b_gradient_sprites[instance_id].v[9],
+  #|                                          b_gradient_sprites[instance_id].v[10]));
+  #|  }
+  #|  return out;
+  #|}
+  #|
+  #|@fragment
+  #|fn fs_gradient_sprite(input: SpriteVarying) -> @location(0) vec4<f32> {
+  #|  let id = input.sprite_id;
+  #|  let aa = pixels_per_local(input.local);
+  #|  let mask = coverage(input.local, b_gradient_sprites[id].v[1], b_gradient_sprites[id].v[2], aa,
+  #|                      input.position.xy, b_gradient_sprites[id].v[11], b_gradient_sprites[id].v[12]);
+  #|  if (mask <= 0.0) {
+  #|    return vec4<f32>(0.0);
+  #|  }
+  #|  let identity = is_identity(b_gradient_sprites[id].v[9], b_gradient_sprites[id].v[10]);
+  #|  let value = sample_atlas(input.texel, identity).r;
+  #|  let fill = gradient_sprite_color(id, input.local, input.position.xy);
   #|  return vec4<f32>(fill.rgb, fill.a * value * mask);
   #|}
   #|

@@ -76,6 +76,8 @@ priv struct LayoutKey {
   runs : Array[TextRun]
   wrap_width : Float
   auto_line_height : Bool
+  /// 截短的要求，见 `TextSystem::layout_truncated`；普通排版是 `None`
+  clamp : Clamp?
 }
 
 ///|
@@ -104,6 +106,22 @@ priv struct LaidLine {
   glyphs : ArrayView[@cosmic.LayoutGlyph]
   /// 下划线、删除线覆盖的字形区段（下标指向 `glyphs`）。
   decorations : Array[@cosmic.DecorationSpan]
+  /// 截短过的富文本里，字形所在的第 i 段（从 1 开始）是原文的第几段，0 是省略号；空的
+  /// 表示和原文相同
+  runs : Array[Int32]
+}
+
+///|
+let same_runs : Array[Int32] = []
+
+///|
+/// 字形在原文的第几段（从 1 开始），0 表示不在任何一段。
+fn LaidLine::run_of(self : LaidLine, glyph : @cosmic.LayoutGlyph) -> Int32 {
+  if glyph.metadata == 0 || self.runs.is_empty() {
+    glyph.metadata
+  } else {
+    self.runs[glyph.metadata - 1]
+  }
 }
 
 ///|
@@ -117,6 +135,8 @@ struct TextLayout {
   /// 折行宽度不小于它时，这份排版不变（每段文字都是从左到右的一行、放得下），
   /// 可以直接复用；无法保证相同的字形顺序和折行时为无穷大。
   fit_width : Float
+  /// 截短时藏起来的部分，见 `truncate.mbt`
+  elision : Elision?
 }
 
 ///|
@@ -280,6 +300,7 @@ pub fn TextLayout::position_for_index(
   index : Int32,
 ) -> (Float, Float) {
   guard !self.lines.is_empty() else { return (0.0, 0.0) }
+  let index = self.laid_index(index)
   let mut line = self.lines[0]
   for l in self.lines {
     if l.start <= index {
@@ -351,7 +372,9 @@ pub fn TextLayout::index_for_position(
   }
   let left_half = x < best.x - line.x + best.w / 2.0
   let rtl = best.level % 2 == 1
-  line.offset + (if left_half != rtl { best.start } else { best.end })
+  self.source_index(
+    line.offset + (if left_half != rtl { best.start } else { best.end }),
+  )
 }
 
 ///|
@@ -363,6 +386,12 @@ pub fn TextLayout::range_bounds(
   start : Int32,
   end : Int32,
 ) -> Array[@scene.Bounds] {
+  let start = match self.elision {
+    // 整个藏起来的区间不占省略号
+    Some(e) if start >= e.start && start < e.end => e.start + e.length
+    _ => self.laid_index(start)
+  }
+  let end = self.laid_index(end)
   let out = []
   for line in self.lines {
     let mut left = @float.infinity
@@ -518,10 +547,19 @@ fn TextSystem::localized_family(
 ///|
 /// 加载一份字体文件（TTF / OTF / TTC）。
 pub fn TextSystem::load_font(self : TextSystem, data : Bytes) -> Unit {
+  self.load_font_as(data, None)
+}
+
+///|
+fn TextSystem::load_font_as(
+  self : TextSystem,
+  data : Bytes,
+  family : String?,
+) -> Unit {
   // 加载字体会把回退配置重置成 moon_cosmic 的默认值（原生目标上恒为 macOS），
   // 按当前系统重新设置，回退才会找本系统的字体族
   self.font_system = self.font_system
-    .load_font_data(data)
+    .load_font_data(data, family?)
     .set_fallback_profile(host_fallback_profile())
   self.coverage.clear()
   self.last_attrs = None
@@ -531,15 +569,25 @@ pub fn TextSystem::load_font(self : TextSystem, data : Bytes) -> Unit {
 /// 加载一份字体文件，返回它里面第一个字体的族名；数据不是字体时返回 `None`。浏览器
 /// 后端没有系统字体，宿主用它加载随页面提供的字体，再用 `set_default_family` 和
 /// `set_monospace_family` 选定默认字体。
-pub fn TextSystem::load_font_family(self : TextSystem, data : Bytes) -> String? {
+///
+/// 给出 `family` 时，`TextStyle` 的 `family` 也可以写这个名字，字体自带的名字仍然可用，返回
+/// 的还是自带的名字。同一个 `family` 可以分多个文件加载，按各文件自己的字重和斜体选；和系统
+/// 字体重名时用这里加载的。应用声明的字体用它注册，见 `@assets.register_fonts`。
+pub fn TextSystem::load_font_family(
+  self : TextSystem,
+  data : Bytes,
+  family? : String,
+) -> String? {
   let before = self.font_system.fonts().length()
-  self.load_font(data)
+  self.load_font_as(data, family)
   let fonts = self.font_system.fonts()
-  if fonts.length() > before {
-    Some(fonts[before].family_name())
-  } else {
-    None
+  guard fonts.length() > before else { return None }
+  if family is Some(_) {
+    // 用这个名字排过的文字当时落在别的字体上，重新塑形
+    self.shapes.clear()
+    self.layouts.clear()
   }
+  Some(fonts[before].family_name())
 }
 
 ///|
@@ -648,6 +696,7 @@ pub fn TextSystem::layout(
     runs,
     wrap_width: wrap_width.unwrap_or(-1.0),
     auto_line_height,
+    clamp: None,
   }
   self.usage.push(key)
   self.layouts.get_or_insert(key, () => {
@@ -669,98 +718,6 @@ pub fn TextSystem::layout(
       }
     }
   })
-}
-
-///|
-/// 单行排版（与 GPUI 的 `truncate` 相同）：只排第一行、不折行，宽度超过
-/// `max_width` 时截短并在末尾加 `ellipsis`；原文不止一行时总是带省略号。截断
-/// 点按字形簇的逻辑顺序累加前进宽度求出，从右到左的文字同样适用；截断处的
-/// 空白去掉。不给 `max_width` 时不截短。`runs` 同 `layout`，截掉的部分一起去掉，
-/// 省略号用 `style`。
-pub fn TextSystem::layout_truncated(
-  self : TextSystem,
-  text : String,
-  style : TextStyle,
-  max_width? : Float,
-  ellipsis~ : String = "…",
-  runs~ : Array[TextRun] = [],
-) -> TextLayout {
-  let mut line_end = 0
-  while line_end < text.length() &&
-        text[line_end] != '\n' &&
-        text[line_end] != '\r' {
-    line_end += 1
-  }
-  let more = line_end < text.length()
-  let first = if more {
-    text.clamped_view(end=line_end).to_owned()
-  } else {
-    text
-  }
-  let full = self.layout(first, style, runs=clip_runs(runs, line_end))
-  guard max_width is Some(max_width) else {
-    return if more {
-      self.layout(first + ellipsis, style, runs=clip_runs(runs, line_end))
-    } else {
-      full
-    }
-  }
-  if !more && full.width <= max_width {
-    return full
-  }
-  let available = max_width - self.layout(ellipsis, style).width
-  // 字形按簇的逻辑起点排好；同一簇的几个字形（组合符号、连字）宽度合在一起
-  let glyphs : Array[(Int32, Int32, Float)] = []
-  for line in full.lines {
-    for g in line.glyphs {
-      glyphs.push((g.start, g.end, g.w))
-    }
-  }
-  glyphs.sort_by((a, b) => a.0.compare(b.0))
-  let mut used : Float = 0.0
-  let mut cut = 0
-  let mut i = 0
-  while i < glyphs.length() {
-    let start = glyphs[i].0
-    let mut end = start
-    let mut width : Float = 0.0
-    let mut j = i
-    while j < glyphs.length() && glyphs[j].0 == start {
-      end = end.max(glyphs[j].1)
-      width += glyphs[j].2
-      j += 1
-    }
-    if used + width > available {
-      break
-    }
-    used += width
-    cut = end
-    i = j
-  }
-  while cut > 0 && is_blank_unit(first, cut - 1) {
-    cut -= 1
-  }
-  self.layout(
-    first.clamped_view(end=cut).to_owned() + ellipsis,
-    style,
-    runs=clip_runs(runs, cut),
-  )
-}
-
-///|
-/// `runs` 只留下覆盖前 `length` 个 UTF-16 单位的部分。
-fn clip_runs(runs : Array[TextRun], length : Int32) -> Array[TextRun] {
-  let out = []
-  let mut pos = 0
-  for run in runs {
-    if pos >= length {
-      break
-    }
-    let len = run.len.min(length - pos)
-    out.push({ ..run, len, })
-    pos += len
-  }
-  out
 }
 
 ///|
@@ -936,6 +893,7 @@ fn TextSystem::lay_out(
         start: offset + start,
         glyphs: glyphs[:],
         decorations: row.decorations,
+        runs: same_runs,
       })
       height = if key.auto_line_height {
         height + h
@@ -968,6 +926,7 @@ fn TextSystem::lay_out(
       Some(w) if single && w >= fit_width => fit_width
       _ => @float.infinity
     },
+    elision: None,
   }
 }
 
@@ -1093,6 +1052,10 @@ fn TextSystem::rasterize_tile(
 /// 富文本里第 i 部分（从 1 开始，见 `layout` 的 `runs`）的字形用
 /// `run_colors[i - 1]`，其余用 `color`。`align` 让每一行在宽 `box_width`（逻辑
 /// 像素）的容器里靠左、居中或靠右，`box_width` 为 0 且靠左时不挪。
+///
+/// 给了 `fill` 时颜色是 `color` 的字和装饰线改用它着色（渐变文字），渐变相对整段文字的
+/// 外框（最宽一行的宽度、所有行的高度）计算；`run_colors` 里另给了颜色的部分和 emoji
+/// 不变。
 pub fn TextSystem::paint(
   self : TextSystem,
   layout : TextLayout,
@@ -1107,18 +1070,22 @@ pub fn TextSystem::paint(
   align~ : TextAlign = Left,
   box_width~ : Float = 0.0,
   round_baseline~ : Bool = false,
+  fill? : @scene.Background,
 ) -> Unit {
   guard atlas.cache(self.glyph_owner, new_glyph_cache) is Glyphs(cache) else {
     abort("字形索引类型不匹配")
   }
-  let glyph_color = (glyph : @cosmic.LayoutGlyph) => {
-    let run = glyph.metadata
+  let glyph_color = (line : LaidLine, glyph : @cosmic.LayoutGlyph) => {
+    let run = line.run_of(glyph)
     if run > 0 && run <= run_colors.length() {
       run_colors[run - 1]
     } else {
       color
     }
   }
+  let fill = fill.map(fill => {
+    (fill, layout.text_box(x, y, scale, align, box_width))
+  })
   for line in layout.lines {
     // 对齐：每一行按自己的宽度在 `box_width` 里靠左、居中或靠右
     let shift = line_align_offset(line.width, box_width, align) * scale
@@ -1137,18 +1104,18 @@ pub fn TextSystem::paint(
         Float::from_int(g.tile.width),
         Float::from_int(g.tile.height),
       )
+      let paint = glyph_color(line, glyph)
       if g.color {
         scene.insert_polychrome_sprite(
           @scene.PolychromeSprite::new(bounds, g.tile, content_mask~),
         )
+      } else if fill is Some((fill, text_box)) && paint == color {
+        scene.insert_path_sprite(
+          @scene.PathSprite::new(bounds, text_box, fill, g.tile, content_mask~),
+        )
       } else {
         scene.insert_sprite(
-          @scene.MonochromeSprite::new(
-            bounds,
-            glyph_color(glyph),
-            g.tile,
-            content_mask~,
-          ),
+          @scene.MonochromeSprite::new(bounds, paint, g.tile, content_mask~),
         )
       }
     }
@@ -1176,10 +1143,16 @@ pub fn TextSystem::paint(
         y,
         scale,
         baseline,
-        if first.glyph_start < line.glyphs.length() {
-          glyph_color(line.glyphs[first.glyph_start])
-        } else {
-          color
+        {
+          let paint = if first.glyph_start < line.glyphs.length() {
+            glyph_color(line, line.glyphs[first.glyph_start])
+          } else {
+            color
+          }
+          match fill {
+            Some((fill, text_box)) if paint == color => (fill, Some(text_box))
+            _ => (Solid(paint), None)
+          }
         },
         content_mask,
       )
@@ -1188,7 +1161,47 @@ pub fn TextSystem::paint(
 }
 
 ///|
-/// 画 `glyphs[glyph_start:glyph_end]` 下面的装饰线，度量取自 `span`。
+/// 文字的外框（设备像素）：各行可见部分的最左到最右，所有行的高度。参数同
+/// `TextSystem::paint`。
+fn TextLayout::text_box(
+  self : TextLayout,
+  x : Float,
+  y : Float,
+  scale : Float,
+  align : TextAlign,
+  box_width : Float,
+) -> @scene.Bounds {
+  let mut left = @float.infinity
+  let mut right = -@float.infinity
+  for line in self.lines {
+    guard !line.glyphs.is_empty() else { continue }
+    let shift = line_align_offset(line.width, box_width, align)
+    let line_left = if line.rtl {
+      let mut edge = -@float.infinity
+      for g in line.glyphs {
+        edge = edge.max(g.x + g.w)
+      }
+      shift + edge - line.x - line.width
+    } else {
+      shift
+    }
+    left = left.min(line_left)
+    right = right.max(line_left + line.width)
+  }
+  if left > right {
+    return @scene.Bounds::new(x, y, 0.0, 0.0)
+  }
+  @scene.Bounds::new(
+    x + left * scale,
+    y,
+    (right - left) * scale,
+    self.height * scale,
+  )
+}
+
+///|
+/// 画 `glyphs[glyph_start:glyph_end]` 下面的装饰线，度量取自 `span`。`paint` 是着色和
+/// 渐变相对的外框，外框为 `None` 时是纯色。
 fn paint_decoration(
   scene : @scene.Scene,
   line : LaidLine,
@@ -1199,7 +1212,7 @@ fn paint_decoration(
   y : Float,
   scale : Float,
   baseline : Float,
-  color : @scene.Rgba,
+  paint : (@scene.Background, @scene.Bounds?),
   content_mask : @scene.ContentMask,
 ) -> Unit {
   let start = glyph_start.clamp(min=0, max=line.glyphs.length())
@@ -1217,18 +1230,20 @@ fn paint_decoration(
   let rect = (metrics : @cosmic.DecorationMetrics) => {
     let top = (y + (baseline - metrics.offset * size) * scale).round()
     let thickness = (metrics.thickness * size * scale).round().max(1.0)
-    scene.insert_quad(
-      @scene.Quad::new(
-        @scene.Bounds::new(
-          x + (left - line.x) * scale,
-          top,
-          (right - left) * scale,
-          thickness,
-        ),
-        background=Solid(color),
-        content_mask~,
+    let quad = @scene.Quad::new(
+      @scene.Bounds::new(
+        x + (left - line.x) * scale,
+        top,
+        (right - left) * scale,
+        thickness,
       ),
+      background=paint.0,
+      content_mask~,
     )
+    match paint.1 {
+      Some(text_box) => scene.insert_gradient_quad(quad, text_box)
+      None => scene.insert_quad(quad)
+    }
   }
   if !(data.text_decoration.underline is None) {
     rect(data.underline_metrics)

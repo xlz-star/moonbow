@@ -15,6 +15,9 @@ void moonbow_jni_detach(int attached);
 // 引用；找不到时清掉异常返回 NULL。附加上来的线程用 FindClass 只能找到系统类，
 // 找不到打进 APK 的类，所以要走这里。
 jclass moonbow_jni_class(JNIEnv *env, const char *name);
+
+// 当前进程的 Application，返回局部引用；取不到时清掉异常返回 NULL。
+jobject moonbow_jni_application(JNIEnv *env);
 #endif
 
 #endif

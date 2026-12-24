@@ -7,9 +7,21 @@ fn draw_native(
   background : @scene.Rgba,
 ) -> Unit raise {
   native.draw(scene, atlas, background) catch {
+    err => raise renderer_error(err)
+  }
+}
+
+///|
+fn check_native(native : @native_gpu.Renderer, wait : Bool) -> Unit raise {
+  let _ = native.frame_ready(wait~) catch { err => raise renderer_error(err) }
+}
+
+///|
+fn renderer_error(err : Error) -> Error {
+  match err {
     @native_gpu.AcquireFailed =>
-      raise SurfaceAcquireFailed(@wgpu.SURFACE_GET_CURRENT_TEXTURE_STATUS_ERROR)
-    @native_gpu.PresentFailed(status) => raise SurfacePresentFailed(status)
-    err => raise err
+      SurfaceAcquireFailed(@wgpu.SURFACE_GET_CURRENT_TEXTURE_STATUS_ERROR)
+    @native_gpu.PresentFailed(status) => SurfacePresentFailed(status)
+    err => err
   }
 }

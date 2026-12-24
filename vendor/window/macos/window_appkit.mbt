@@ -230,8 +230,20 @@ fn native_window_set_maximized(handle : NativeWindow, maximized : Bool) -> Unit 
 }
 
 ///|
-fn native_create_window(width : Int32, height : Int32) -> NativeWindow {
-  appkit_create_window(width, height)
+fn native_create_window(
+  width : Int32,
+  height : Int32,
+  panel : @core.PanelBehavior,
+) -> NativeWindow {
+  appkit_create_window(
+    width,
+    height,
+    match panel {
+      Window => 0
+      Panel => 1
+      NonactivatingPanel => 2
+    },
+  )
 }
 
 ///|
@@ -285,10 +297,14 @@ fn is_main_thread() -> Bool {
 }
 
 ///|
-fn create_window(width : Int32, height : Int32) -> NativeWindow {
+fn create_window(
+  width : Int32,
+  height : Int32,
+  panel : @core.PanelBehavior,
+) -> NativeWindow {
   let initial_width = clamp_size(width)
   let initial_height = clamp_size(height)
-  native_create_window(initial_width, initial_height)
+  native_create_window(initial_width, initial_height, panel)
 }
 
 ///|

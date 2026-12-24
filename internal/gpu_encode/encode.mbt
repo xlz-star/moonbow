@@ -176,6 +176,8 @@ fn write_background(out : InstanceData, background : @scene.Background) -> Unit 
       }
       write_vec4(out, angle, from.percentage, to.percentage, kind)
     }
+    Gradient(_) =>
+      abort("Scene::insert_quad 把这类渐变分到了 gradient_quads")
   }
 }
 

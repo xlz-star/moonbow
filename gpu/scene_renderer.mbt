@@ -180,24 +180,32 @@ fn create_pipeline(
 ///|
 /// 图集一页在 GPU 上的副本。`version` 落后于图集时整页重新上传。
 ///
-/// 管线用自动布局，绑定组只能配创建它的那条管线的布局，所以单通道页另有一个
-/// 给路径精灵管线用的绑定组（`path_bind_group`），指向同一张纹理。
+/// 管线用自动布局，绑定组只能配创建它的那条管线的布局，所以单通道页给每条用到它的
+/// 管线（单色精灵、路径精灵、渐变精灵）各留一个绑定组，指向同一张纹理。
 priv struct AtlasTexture {
   texture : @wgpu.Texture
   view : @wgpu.TextureView
   height : UInt32
-  mut bind_group : @wgpu.BindGroup?
-  mut path_bind_group : @wgpu.BindGroup?
+  bind_groups : FixedArray[@wgpu.BindGroup?]
   mut version : Int32
 }
 
 ///|
+/// `AtlasTexture::bind_groups` 里各条管线的位置。彩色页只有一条管线用，在第一个。
+const SPRITE_GROUP : Int32 = 0
+
+///|
+const PATH_SPRITE_GROUP : Int32 = 1
+
+///|
+const GRADIENT_SPRITE_GROUP : Int32 = 2
+
+///|
 fn AtlasTexture::release(self : AtlasTexture) -> Unit {
-  if self.bind_group is Some(group) {
-    group.release()
-  }
-  if self.path_bind_group is Some(group) {
-    group.release()
+  for group in self.bind_groups {
+    if group is Some(group) {
+      group.release()
+    }
   }
   self.view.release()
   self.texture.release()
@@ -208,20 +216,15 @@ fn AtlasTexture::binding(
   self : AtlasTexture,
   device : @wgpu.Device,
   instances : InstanceBuffer,
-  path~ : Bool = false,
+  pipeline~ : Int32 = SPRITE_GROUP,
 ) -> @wgpu.BindGroup {
-  let cached = if path { self.path_bind_group } else { self.bind_group }
-  if cached is Some(group) {
+  if self.bind_groups[pipeline] is Some(group) {
     return group
   }
   let builder = @wgpu.BindGroupBuilder::new(max_entries=1UL)
   builder.add_texture_view(0U, self.view) |> ignore
   let group = builder.finish(device, instances.texture_layout())
-  if path {
-    self.path_bind_group = Some(group)
-  } else {
-    self.bind_group = Some(group)
-  }
+  self.bind_groups[pipeline] = Some(group)
   group
 }
 
@@ -252,9 +255,11 @@ priv struct SceneRenderer {
   format : @wgpu.TextureFormat
   // 图元第一次出现时才创建对应的管线、布局和实例缓冲。
   mut quads : InstanceBuffer?
+  mut gradient_quads : InstanceBuffer?
   mut shadows : InstanceBuffer?
   mut backdrops : InstanceBuffer?
   blur : @encode.BlurPlan
+  gradients : @encode.GradientPlan
   targets : Array[ImageTexture]
   layers : Array[ImageTexture]
   mut width : UInt32
@@ -263,6 +268,7 @@ priv struct SceneRenderer {
   mut work_height : Int32
   mut sprites : InstanceBuffer?
   mut path_sprites : InstanceBuffer?
+  mut gradient_sprites : InstanceBuffer?
   mut poly_sprites : InstanceBuffer?
   mut images : InstanceBuffer?
   atlas_textures : Array[AtlasTexture]
@@ -295,9 +301,11 @@ fn SceneRenderer::new(
     shader,
     format,
     quads: None,
+    gradient_quads: None,
     shadows: None,
     backdrops: None,
     blur: @encode.BlurPlan::new(),
+    gradients: @encode.GradientPlan::new(),
     targets: [],
     layers: [],
     width: 0U,
@@ -306,6 +314,7 @@ fn SceneRenderer::new(
     work_height: 0,
     sprites: None,
     path_sprites: None,
+    gradient_sprites: None,
     poly_sprites: None,
     images: None,
     atlas_textures: [],
@@ -401,8 +410,7 @@ fn SceneRenderer::sync_pages(
         texture,
         view,
         height,
-        bind_group: None,
-        path_bind_group: None,
+        bind_groups: FixedArray::make(GRADIENT_SPRITE_GROUP + 1, None),
         version: current,
       }
       if page == textures.length() {
@@ -686,6 +694,44 @@ fn SceneRenderer::upload(
     @encode.encode_images(staging, images)
     buf.upload(self.device, self.queue, self.globals, staging, images.length())
   }
+  let gradients = self.gradients
+  gradients.prepare(scene)
+  let slots = gradients.quads.count()
+  if slots > 0 {
+    let buf = self.prepare(
+      self.gradient_quads,
+      "gradient_quad",
+      8U,
+      @encode.GRADIENT_STRIDE,
+      slots,
+    )
+    self.gradient_quads = Some(buf)
+    staging.reset(slots, buf.stride)
+    @encode.encode_gradient_quads(
+      staging,
+      gradients.quads,
+      scene.gradient_quads(),
+    )
+    buf.upload(self.device, self.queue, self.globals, staging, slots)
+  }
+  let slots = gradients.sprites.count()
+  if slots > 0 {
+    let buf = self.prepare(
+      self.gradient_sprites,
+      "gradient_sprite",
+      9U,
+      @encode.GRADIENT_STRIDE,
+      slots,
+    )
+    self.gradient_sprites = Some(buf)
+    staging.reset(slots, buf.stride)
+    @encode.encode_gradient_sprites(
+      staging,
+      gradients.sprites,
+      scene.gradient_sprites(),
+    )
+    buf.upload(self.device, self.queue, self.globals, staging, slots)
+  }
   self.prepare_blur(scene)
   self.sync_atlas(atlas)
   if !images.is_empty() || self.image_textures.length() > 0 {
@@ -780,9 +826,35 @@ fn SceneRenderer::encode(
         buf.bind(pass)
         pass.set_bind_group(
           1U,
-          self.atlas_textures[page].binding(self.device, buf, path=true),
+          self.atlas_textures[page].binding(
+            self.device,
+            buf,
+            pipeline=PATH_SPRITE_GROUP,
+          ),
           no_dynamic_offsets,
         )
+      }
+      GradientQuad => {
+        self.gradient_quads.unwrap().bind(pass)
+        let (first, slots) = self.gradients.quads.range(start, count)
+        draw_instances(pass, first, slots)
+        return
+      }
+      GradientSprite(page) => {
+        let buf = self.gradient_sprites.unwrap()
+        buf.bind(pass)
+        pass.set_bind_group(
+          1U,
+          self.atlas_textures[page].binding(
+            self.device,
+            buf,
+            pipeline=GRADIENT_SPRITE_GROUP,
+          ),
+          no_dynamic_offsets,
+        )
+        let (first, slots) = self.gradients.sprites.range(start, count)
+        draw_instances(pass, first, slots)
+        return
       }
       PolychromeSprite(page) => {
         let buf = self.poly_sprites.unwrap()
@@ -856,6 +928,8 @@ fn SceneRenderer::release(self : SceneRenderer) -> Unit {
       self.backdrops,
       self.sprites,
       self.path_sprites,
+      self.gradient_quads,
+      self.gradient_sprites,
       self.poly_sprites,
       self.images,
     ] {

@@ -4,10 +4,12 @@
 /// 场景在某一时刻已经插入的图元位置，见 `Scene::record_since`。
 struct SceneMark {
   quads : Int32
+  gradient_quads : Int32
   shadows : Int32
   backdrops : Int32
   sprites : Int32
   path_sprites : Int32
+  gradient_sprites : Int32
   polychrome_sprites : Int32
   images : Int32
   batches : Int32
@@ -20,10 +22,12 @@ pub fn Scene::mark(self : Scene) -> SceneMark {
   self.flush_batch()
   {
     quads: self.quads.length(),
+    gradient_quads: self.gradient_quads.length(),
     shadows: self.shadows.length(),
     backdrops: self.backdrops.length(),
     sprites: self.sprites.length(),
     path_sprites: self.path_sprites.length(),
+    gradient_sprites: self.gradient_sprites.length(),
     polychrome_sprites: self.polychrome_sprites.length(),
     images: self.images.length(),
     batches: self.batches.length(),
@@ -38,14 +42,22 @@ pub fn Scene::mark(self : Scene) -> SceneMark {
 /// 录下的一段图元，按插入顺序保存，见 `Scene::replay`。
 struct SceneRecording {
   quads : Array[Quad]
+  gradient_quads : Array[GradientQuad]
   shadows : Array[Shadow]
   backdrops : Array[BackdropBlur]
   sprites : Array[MonochromeSprite]
   path_sprites : Array[PathSprite]
+  gradient_sprites : Array[PathSprite]
   polychrome_sprites : Array[PolychromeSprite]
   images : Array[ImageSprite]
   /// 插入顺序：（图元种类，连续几个）
   runs : Array[(PrimitiveKind, Int32)]
+}
+
+///|
+/// 录下的图片图元。
+pub fn SceneRecording::images(self : SceneRecording) -> ArrayView[ImageSprite] {
+  self.images[:]
 }
 
 ///|
@@ -65,10 +77,12 @@ pub fn Scene::record_since(self : Scene, mark : SceneMark) -> SceneRecording {
   }
   {
     quads: self.quads[mark.quads:].to_owned(),
+    gradient_quads: self.gradient_quads[mark.gradient_quads:].to_owned(),
     shadows: self.shadows[mark.shadows:].to_owned(),
     backdrops: self.backdrops[mark.backdrops:].to_owned(),
     sprites: self.sprites[mark.sprites:].to_owned(),
     path_sprites: self.path_sprites[mark.path_sprites:].to_owned(),
+    gradient_sprites: self.gradient_sprites[mark.gradient_sprites:].to_owned(),
     polychrome_sprites: self.polychrome_sprites[mark.polychrome_sprites:].to_owned(),
     images: self.images[mark.images:].to_owned(),
     runs,
@@ -81,10 +95,12 @@ pub fn Scene::record_since(self : Scene, mark : SceneMark) -> SceneRecording {
 /// 不透明度。
 pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
   let mut quad = 0
+  let mut gradient_quad = 0
   let mut shadow = 0
   let mut backdrop = 0
   let mut sprite = 0
   let mut path = 0
+  let mut gradient_sprite = 0
   let mut polychrome = 0
   let mut image = 0
   for run in recording.runs {
@@ -100,6 +116,13 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
           self.quads.push(recording.quads[i])
         }
         quad += n
+      }
+      GradientQuad => {
+        self.push_run(kind, self.gradient_quads.length(), n)
+        for i in gradient_quad..<(gradient_quad + n) {
+          self.gradient_quads.push(recording.gradient_quads[i])
+        }
+        gradient_quad += n
       }
       Shadow => {
         self.push_run(kind, self.shadows.length(), n)
@@ -128,6 +151,13 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
           self.path_sprites.push(recording.path_sprites[i])
         }
         path += n
+      }
+      GradientSprite(_) => {
+        self.push_run(kind, self.gradient_sprites.length(), n)
+        for i in gradient_sprite..<(gradient_sprite + n) {
+          self.gradient_sprites.push(recording.gradient_sprites[i])
+        }
+        gradient_sprite += n
       }
       PolychromeSprite(_) => {
         self.push_run(kind, self.polychrome_sprites.length(), n)
@@ -178,6 +208,17 @@ pub fn Scene::transform_since(
       clip: clipped(p.clip),
     }
   }
+  for i in mark.gradient_quads..<self.gradient_quads.length() {
+    let p = self.gradient_quads[i]
+    self.gradient_quads[i] = {
+      ..p,
+      quad: {
+        ..p.quad,
+        transform: placed(p.quad.transform),
+        clip: clipped(p.quad.clip),
+      },
+    }
+  }
   for i in mark.shadows..<self.shadows.length() {
     let p = self.shadows[i]
     self.shadows[i] = {
@@ -210,6 +251,14 @@ pub fn Scene::transform_since(
       clip: clipped(p.clip),
     }
   }
+  for i in mark.gradient_sprites..<self.gradient_sprites.length() {
+    let p = self.gradient_sprites[i]
+    self.gradient_sprites[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
   for i in mark.polychrome_sprites..<self.polychrome_sprites.length() {
     let p = self.polychrome_sprites[i]
     self.polychrome_sprites[i] = {
@@ -226,4 +275,176 @@ pub fn Scene::transform_since(
       clip: clipped(p.clip),
     }
   }
+}
+
+///|
+/// 将 mark 之后的图元整体平移 (`dx`, `dy`) 设备像素。没有变换的图元直接改位置，整数平移后仍按
+/// 1:1 纹素采样，文字不会变糊。
+fn Scene::translate_since(
+  self : Scene,
+  mark : SceneMark,
+  dx : Float,
+  dy : Float,
+) -> Unit {
+  let shift = (b : Bounds) => { ..b, x: b.x + dx, y: b.y + dy, }
+  let shift_mask = (m : ContentMask) => {
+    if physical_equal(m, unmasked) {
+      m
+    } else {
+      { ..m, bounds: shift(m.bounds), }
+    }
+  }
+  let move_ = Transform::translate(dx, dy)
+  // 有变换的图元位置和遮罩在局部坐标里，只改变换；没有变换的反过来
+  let bounds = (t : Transform, b : Bounds) => {
+    if t.is_identity() {
+      shift(b)
+    } else {
+      b
+    }
+  }
+  let mask = (t : Transform, m : ContentMask) => {
+    if t.is_identity() {
+      shift_mask(m)
+    } else {
+      m
+    }
+  }
+  let transform = (t : Transform) => {
+    if t.is_identity() {
+      t
+    } else {
+      t.then(move_)
+    }
+  }
+  for i in mark.quads..<self.quads.length() {
+    let p = self.quads[i]
+    self.quads[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.gradient_quads..<self.gradient_quads.length() {
+    let { quad: p, gradient_bounds, } = self.gradient_quads[i]
+    self.gradient_quads[i] = {
+      quad: {
+        ..p,
+        bounds: bounds(p.transform, p.bounds),
+        content_mask: mask(p.transform, p.content_mask),
+        transform: transform(p.transform),
+        clip: shift_mask(p.clip),
+      },
+      gradient_bounds: bounds(p.transform, gradient_bounds),
+    }
+  }
+  for i in mark.shadows..<self.shadows.length() {
+    let p = self.shadows[i]
+    self.shadows[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.backdrops..<self.backdrops.length() {
+    let p = self.backdrops[i]
+    self.backdrops[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.sprites..<self.sprites.length() {
+    let p = self.sprites[i]
+    self.sprites[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.path_sprites..<self.path_sprites.length() {
+    let p = self.path_sprites[i]
+    self.path_sprites[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      gradient_bounds: bounds(p.transform, p.gradient_bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.gradient_sprites..<self.gradient_sprites.length() {
+    let p = self.gradient_sprites[i]
+    self.gradient_sprites[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      gradient_bounds: bounds(p.transform, p.gradient_bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.polychrome_sprites..<self.polychrome_sprites.length() {
+    let p = self.polychrome_sprites[i]
+    self.polychrome_sprites[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+  for i in mark.images..<self.images.length() {
+    let p = self.images[i]
+    self.images[i] = {
+      ..p,
+      bounds: bounds(p.transform, p.bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
+}
+
+///|
+/// 把 mark 之后插入的图元搬到 `target` 末尾，并整体平移 (`dx`, `dy`) 设备像素；本场景恢复到
+/// mark 时的样子。超出窗口的弹层照常画进窗口的场景，再用它分到弹层窗口自己的场景里。
+pub fn Scene::move_since(
+  self : Scene,
+  mark : SceneMark,
+  target : Scene,
+  dx : Float,
+  dy : Float,
+) -> Unit {
+  let recording = self.record_since(mark)
+  self.quads.truncate(mark.quads)
+  self.gradient_quads.truncate(mark.gradient_quads)
+  self.shadows.truncate(mark.shadows)
+  self.backdrops.truncate(mark.backdrops)
+  self.sprites.truncate(mark.sprites)
+  self.path_sprites.truncate(mark.path_sprites)
+  self.gradient_sprites.truncate(mark.gradient_sprites)
+  self.polychrome_sprites.truncate(mark.polychrome_sprites)
+  self.images.truncate(mark.images)
+  self.batches.truncate(mark.batches)
+  if mark.batches > 0 {
+    let last = self.batches[mark.batches - 1]
+    self.batches[mark.batches - 1] = { ..last, len: mark.last_len, }
+  }
+  if self.has_layers {
+    self.has_layers = self.batches
+      .iter()
+      .any(batch => batch.kind is (BeginLayer | EndLayer(_)))
+  }
+  let start = target.mark()
+  target.replay(recording)
+  target.translate_since(start, dx, dy)
 }

@@ -21,7 +21,7 @@ extern "C" fn texture_is_null(p : Texture) -> Bool = "gpui_native_is_null"
 ///|
 /// `view` 是 NSView*、UIView*、HWND、ANativeWindow* 或 OHNativeWindow* 地址。
 /// 为 0 时创建可读回的离屏目标，仅用于像素对照测试。
-extern "C" fn native_new(view : UInt64) -> Context = "gpui_native_new"
+extern "C" fn native_new(view : UInt64, transparent : Bool) -> Context = "gpui_native_new"
 
 ///|
 extern "C" fn native_release(ctx : Context) = "gpui_native_release"
@@ -40,7 +40,12 @@ extern "C" fn native_prepare(ctx : Context) -> Bool = "gpui_native_prepare"
 extern "C" fn android_record(ctx : Context) -> Bool = "gpui_android_record"
 
 ///|
-extern "C" fn android_frame_status(ctx : Context, wait : Bool) -> UInt32 = "gpui_android_frame_status"
+/// 提交过的帧有没有失败：0 没有，0xffffffff 还在执行，其余是错误码。
+extern "C" fn native_frame_status(ctx : Context, wait : Bool) -> UInt32 = "gpui_native_frame_status"
+
+///|
+#borrow(message)
+extern "C" fn native_log(message : Bytes) = "gpui_native_log"
 
 ///|
 extern "C" fn android_cover_shadow(
@@ -161,10 +166,13 @@ priv struct NativePage {
 /// 不依赖 wgpu 和任何窗口库，只需要平台的视图或窗口句柄。
 struct Renderer {
   ctx : Context
+  /// 画面带透明度，见 `Renderer::new`
+  transparent : Bool
   mut width : UInt32
   mut height : UInt32
   staging : @encode.InstanceData
   blur : @encode.BlurPlan
+  gradients : @encode.GradientPlan
   mut backdrop : BackdropCache?
   mut atlas : @scene.Atlas?
   pages : Array[NativePage]
@@ -177,15 +185,18 @@ fn Renderer::create(
   handle : UInt64,
   width : UInt32,
   height : UInt32,
+  transparent : Bool,
 ) -> Renderer raise {
-  let ctx = native_new(handle)
+  let ctx = native_new(handle, transparent)
   guard !context_is_null(ctx) else { fail("创建原生 GPU 渲染器失败") }
   let renderer : Renderer = {
     ctx,
+    transparent,
     width: 0U,
     height: 0U,
     staging: @encode.InstanceData::new(0),
     blur: @encode.BlurPlan::new(),
+    gradients: @encode.GradientPlan::new(),
     backdrop: None,
     atlas: None,
     pages: [],
@@ -203,22 +214,31 @@ fn Renderer::create(
 /// `view` 是 macOS 的 NSView*、iOS 的 UIView*（普通视图，渲染器在其图层上加
 /// CAMetalLayer 子图层）、Windows 的 HWND、Android 的 ANativeWindow* 或鸿蒙的 OHNativeWindow*。
 /// 句柄不能为 0，必须在渲染器释放前有效。Apple 和移动平台须在主线程调用。
+///
+/// `transparent` 为真时底色和图元的透明度保留到系统合成，露出窗口后面的内容；窗口自己也要设成
+/// 透明的。只有 macOS 和 Windows 支持，其余平台忽略。
 pub fn Renderer::new(
   view : UInt64,
   width : UInt32,
   height : UInt32,
+  transparent~ : Bool = false,
 ) -> Renderer raise {
   guard view != 0UL else {
     fail("原生 GPU 渲染器需要有效的视图句柄")
   }
-  Renderer::create(view, width, height)
+  Renderer::create(view, width, height, transparent)
 }
 
 ///|
 /// 创建不依赖窗口的渲染器：画到可用 `Renderer::read_pixels` 读回的 RGBA8 纹理，
 /// 供像素对照测试使用。
 pub fn Renderer::offscreen(width : UInt32, height : UInt32) -> Renderer raise {
-  Renderer::create(0UL, width, height)
+  Renderer::create(0UL, width, height, false)
+}
+
+///|
+pub fn Renderer::is_transparent(self : Renderer) -> Bool {
+  self.transparent
 }
 
 ///|
@@ -265,7 +285,7 @@ fn Renderer::clear_textures(self : Renderer) -> Unit {
 /// 释放渲染器和图层，之后不能再使用该渲染器。
 pub fn Renderer::release(self : Renderer) -> Unit {
   if @host.ANDROID {
-    android_frame_status(self.ctx, true) |> ignore
+    native_frame_status(self.ctx, true) |> ignore
   }
   self.clear_textures()
   native_release(self.ctx)
@@ -367,22 +387,37 @@ fn[T] Renderer::upload_instances(
   items : ArrayView[T],
   encode : (@encode.InstanceData, ArrayView[T]) -> Unit,
 ) -> Unit raise {
-  if items.is_empty() {
+  self.upload(binding, stride, items.length(), out => encode(out, items))
+}
+
+///|
+/// 上传 `count` 个 `stride` 字节的实例，由 `encode` 写进暂存区；没有实例时不上传。
+fn Renderer::upload(
+  self : Renderer,
+  binding : Int32,
+  stride : Int32,
+  count : Int32,
+  encode : (@encode.InstanceData) -> Unit,
+) -> Unit raise {
+  if count == 0 {
     return
   }
   let staging = self.staging
-  staging.reset(items.length(), stride)
-  encode(staging, items)
+  staging.reset(count, stride)
+  encode(staging)
   guard native_instances(self.ctx, binding, staging.data, staging.pos) else {
     fail("创建 GPU 管线或实例缓冲失败，绑定号 \{binding}")
   }
 }
 
 ///|
-/// 只在 Android 窗口提交异步帧后查询。完成前不能更换纹理、调整尺寸或复用录制区。
+/// 查询提交过的帧。GPU 执行失败、设备被移除时抛出错误，这时要释放渲染器重建。返回上一帧是不是
+/// 已经结束，只有 Android 会返回 false：结束之前不能更换纹理、调整尺寸或复用录制区。`wait` 为真
+/// 时等它们全部结束。
+///
+/// 窗口静止时也可能出错，渲染器随后调用 `waker.h` 登记的唤醒函数，宿主醒来后要查询一次。
 pub fn Renderer::frame_ready(self : Renderer, wait~ : Bool) -> Bool raise {
-  guard @host.ANDROID else { return true }
-  match android_frame_status(self.ctx, wait) {
+  match native_frame_status(self.ctx, wait) {
     0U => true
     0xffffffffU => false
     status => {
@@ -393,6 +428,12 @@ pub fn Renderer::frame_ready(self : Renderer, wait~ : Bool) -> Bool raise {
       raise PresentFailed(status)
     }
   }
+}
+
+///|
+/// 写一行错误日志：iOS、macOS 是 NSLog，Android 是 logcat，鸿蒙是 hilog，Windows 是标准错误。
+pub fn log(message : String) -> Unit {
+  native_log(@utf8.encode(message + "\u0000"))
 }
 
 ///|
@@ -471,6 +512,16 @@ fn shadow_cover(
 }
 
 ///|
+fn premultiply(color : @scene.Rgba) -> @scene.Rgba {
+  {
+    r: color.r * color.a,
+    g: color.g * color.a,
+    b: color.b * color.a,
+    a: color.a,
+  }
+}
+
+///|
 /// 在开始绘制之前准备好全部管线、实例和纹理，然后清屏、按场景顺序绘制并提交。
 /// 取不到可绘制目标时抛出 `AcquireFailed`，呈现失败时抛出 `PresentFailed`。
 /// Android 窗口可延迟到渲染线程提交，下一帧前用 `frame_ready` 接收结果。
@@ -483,6 +534,12 @@ pub fn Renderer::draw(
 ) -> Unit raise {
   if self.width == 0U || self.height == 0U {
     return
+  }
+  // 图元按预乘透明度混合，底色也要预乘
+  let background = if self.transparent {
+    premultiply(background)
+  } else {
+    background
   }
   let ctx = self.ctx
   let prepared = if @host.ANDROID && defer_present {
@@ -529,6 +586,16 @@ pub fn Renderer::draw(
     scene.path_sprites(),
     @encode.encode_path_sprites,
   )
+  let gradients = self.gradients
+  gradients.prepare(scene)
+  let slots = gradients.quads
+  self.upload(8, @encode.GRADIENT_STRIDE, slots.count(), out => {
+    @encode.encode_gradient_quads(out, slots, scene.gradient_quads())
+  })
+  let slots = gradients.sprites
+  self.upload(9, @encode.GRADIENT_STRIDE, slots.count(), out => {
+    @encode.encode_gradient_sprites(out, slots, scene.gradient_sprites())
+  })
   let blur = self.blur
   if !(self.atlas is Some(prev) && physical_equal(prev, atlas)) {
     self.clear_textures()
@@ -705,6 +772,14 @@ pub fn Renderer::draw(
         }
       PathSprite(page) =>
         native_draw(ctx, 6, self.pages[page].texture, start, count)
+      GradientQuad => {
+        let (first, slots) = gradients.quads.range(start, count)
+        native_draw(ctx, 8, none, first, slots)
+      }
+      GradientSprite(page) => {
+        let (first, slots) = gradients.sprites.range(start, count)
+        native_draw(ctx, 9, self.pages[page].texture, first, slots)
+      }
     }
   })
   if blur.width > 0 && !retain {

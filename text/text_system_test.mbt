@@ -513,28 +513,28 @@ test "单行截短：放得下原样返回；放不下截到字形簇边界再�
     style,
     max_width=width("hello …") + 1.0,
   )
-  assert_true(physical_equal(cut, text.layout("hello…", style)))
+  assert_true(cut.is_truncated())
+  assert_eq(cut.width(), width("hello…"))
   assert_true(cut.width() <= width("hello …") + 1.0)
   let cjk = text.layout_truncated(
     "第一行很长的标题",
     style,
     max_width=width("第一行…") + 1.0,
   )
-  assert_true(physical_equal(cjk, text.layout("第一行…", style)))
+  assert_eq(cjk.width(), width("第一行…"))
   // 不止一行时总带省略号，只排一行
   let lines = text.layout_truncated(
     "第一行\n第二行",
     style,
     max_width=500.0,
   )
-  assert_true(physical_equal(lines, text.layout("第一行…", style)))
+  assert_true(lines.is_truncated())
+  assert_eq(lines.width(), width("第一行…"))
   assert_eq(lines.line_count(), 1)
   // 一个字都放不下时只剩省略号
-  assert_true(
-    physical_equal(
-      text.layout_truncated("hello", style, max_width=0.0),
-      text.layout("…", style),
-    ),
+  assert_eq(
+    text.layout_truncated("hello", style, max_width=0.0).width(),
+    width("…"),
   )
 }
 
@@ -554,11 +554,9 @@ test "富文本单行截短：分段跟着截掉，省略号用整段的样式" 
     max_width=width("hello …") + 1.0,
     runs~,
   )
-  assert_true(
-    physical_equal(
-      cut,
-      text.layout("hello…", style, runs=[{ len: 5, style: bold, }]),
-    ),
+  assert_eq(
+    cut.width(),
+    text.layout("hello…", style, runs=[{ len: 5, style: bold, }]).width(),
   )
   // 放得下时和不截短的富文本排版是同一个
   assert_true(
