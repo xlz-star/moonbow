@@ -14,7 +14,12 @@ priv type RawChild
 
 ///|
 #borrow(argv, cwd)
-extern "C" fn proc_spawn(argv : Bytes, argc : Int32, cwd : Bytes) -> RawChild = "gpui_proc_spawn"
+extern "C" fn proc_spawn(
+  argv : Bytes,
+  argc : Int32,
+  cwd : Bytes,
+  frames : Bool,
+) -> RawChild = "gpui_proc_spawn"
 
 ///|
 #borrow(child)
@@ -122,10 +127,15 @@ pub fn program_available(name : String) -> Bool {
 /// 程序名里不含路径分隔符时按 `PATH` 查找（不查当前目录）。Windows 上分隔符是 `\`
 /// 和 `/`，盘符也算路径；名字没有扩展名时依次补 `.com`、`.exe`、`.bat`、`.cmd`。
 /// Windows 上启动 `.bat`、`.cmd` 要经过 `cmd.exe`，参数里有 `"`、`%` 或换行时报错。
+///
+/// `frames` 为真时标准输出不按行切，而是按帧：每一帧前面是四个字节的小端长度，流里的一条
+/// 消息就是一帧的内容，可以是任意字节。长度到 2 GiB 的帧无效，它和之后的输出都丢弃。标准错误
+/// 始终按行。
 pub fn spawn(
   program : String,
   args : Array[String],
   cwd? : String,
+  frames~ : Bool = false,
 ) -> Child raise ProcessError {
   let argv = Buffer()
   write_c_string(argv, program)
@@ -136,7 +146,12 @@ pub fn spawn(
   if cwd is Some(cwd) {
     write_c_string(dir, cwd)
   }
-  let raw = proc_spawn(argv.to_bytes(), args.length() + 1, dir.to_bytes())
+  let raw = proc_spawn(
+    argv.to_bytes(),
+    args.length() + 1,
+    dir.to_bytes(),
+    frames,
+  )
   let error = proc_errno(raw)
   if error != 0 {
     raise ProcessError(

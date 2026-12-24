@@ -162,6 +162,8 @@ typedef struct {
 
 struct gpui_proc {
   int32_t pid;
+  // 标准输出按长度分帧，而不是按行，见 gpui_proc_feed_frames
+  int32_t frames;
   // 启动失败时的错误码（POSIX 是 errno，Windows 是 GetLastError），成功为 0
   int32_t error;
   // 写线程启动前归主线程，之后归写线程；GPUI_PROC_NO_FD 表示已关闭
@@ -782,9 +784,10 @@ static int32_t gpui_proc_launch(gpui_proc *p, char **argv, int32_t argc, const c
 #endif
 
 // `argv` 是 `argc` 个以 0 结尾的 UTF-8 字符串首尾相接；`cwd` 为空表示不切换
-// 目录，否则同样以 0 结尾。总是返回对象，失败时 gpui_proc_errno 不为 0。
+// 目录，否则同样以 0 结尾；`frames` 表示标准输出按长度分帧。总是返回对象，失败时 gpui_proc_errno
+// 不为 0。
 MOONBIT_FFI_EXPORT void *gpui_proc_spawn(moonbit_bytes_t argv_bytes, int32_t argc,
-                                         moonbit_bytes_t cwd) {
+                                         moonbit_bytes_t cwd, int32_t frames) {
   gpui_proc **payload =
       (gpui_proc **)moonbit_make_external_object(gpui_proc_finalize, sizeof(gpui_proc *));
   gpui_proc *p = (gpui_proc *)calloc(1, sizeof(gpui_proc));
@@ -796,6 +799,7 @@ MOONBIT_FFI_EXPORT void *gpui_proc_spawn(moonbit_bytes_t argv_bytes, int32_t arg
   p->stdout_fd = GPUI_PROC_NO_FD;
   p->stderr_fd = GPUI_PROC_NO_FD;
   p->refs = 1;
+  p->frames = frames;
   gpui_proc_cond_init(&p->write_cond);
   *payload = p;
 
@@ -878,6 +882,14 @@ typedef struct {
   size_t cap;
   // [0, scanned) 里没有换行符
   size_t scanned;
+  // 按帧读时用：正在收的帧、下一个字节写到哪里、还差多少；没有正在收的帧时，已经读到的长度
+  gpui_bg_message *frame;
+  uint8_t *write;
+  size_t rest;
+  uint8_t header[4];
+  int header_len;
+  // 帧的长度无效，之后的输出丢弃
+  int broken;
 } gpui_proc_buffer;
 
 static void gpui_proc_buffer_append(gpui_proc_buffer *b, const uint8_t *src, size_t n) {
@@ -921,17 +933,61 @@ static void gpui_proc_emit_lines(gpui_bg_stream *stream, gpui_proc_buffer *b) {
   b->scanned = b->len;
 }
 
-// 读到 n 个字节：加进缓冲区，推送其中完整的行。
-static void gpui_proc_feed(gpui_bg_stream *stream, gpui_proc_buffer *b, const uint8_t *src,
-                           size_t n) {
+// 读到 n 个字节：拼成帧（四个字节的小端长度，后面是内容），收满一帧就推送。内容按长度一次分配好，
+// 不走上面逐步变大的缓冲区：macOS 上反复 realloc 大块内存，占用会一直涨。
+static void gpui_proc_feed_frames(gpui_bg_stream *stream, gpui_proc_buffer *b, const uint8_t *src,
+                                  size_t n) {
+  while (n > 0 && !b->broken) {
+    if (b->frame == NULL) {
+      b->header[b->header_len++] = *src++;
+      n -= 1;
+      if (b->header_len < 4) {
+        continue;
+      }
+      b->header_len = 0;
+      b->rest = (size_t)b->header[0] | ((size_t)b->header[1] << 8) | ((size_t)b->header[2] << 16) |
+                ((size_t)b->header[3] << 24);
+      if (b->rest > INT32_MAX) {
+        // 放不进 `Bytes`，后面的内容也对不上了
+        b->broken = 1;
+        return;
+      }
+      b->frame = gpui_bg_message_new(b->rest);
+      b->write = gpui_bg_message_data(b->frame);
+    } else {
+      size_t take = n < b->rest ? n : b->rest;
+      memcpy(b->write, src, take);
+      b->write += take;
+      b->rest -= take;
+      src += take;
+      n -= take;
+    }
+    if (b->rest == 0) {
+      gpui_bg_stream_push_message(stream, b->frame);
+      b->frame = NULL;
+    }
+  }
+}
+
+// 读到 n 个字节：加进缓冲区，推送其中完整的行或帧。
+static void gpui_proc_feed(gpui_bg_stream *stream, gpui_proc_buffer *b, int frames,
+                           const uint8_t *src, size_t n) {
+  if (frames) {
+    gpui_proc_feed_frames(stream, b, src, n);
+    return;
+  }
   gpui_proc_buffer_append(b, src, n);
   gpui_proc_emit_lines(stream, b);
 }
 
-// 管道读到结尾：结尾没有换行的最后一行也送出，释放缓冲区。
-static void gpui_proc_feed_end(gpui_bg_stream *stream, gpui_proc_buffer *b) {
-  if (b->len > 0) {
+// 管道读到结尾：结尾没有换行的最后一行也送出，不完整的帧丢掉，释放缓冲区。
+static void gpui_proc_feed_end(gpui_bg_stream *stream, gpui_proc_buffer *b, int frames) {
+  if (b->len > 0 && !frames) {
     gpui_proc_push_line(stream, b->data, b->len);
+  }
+  if (b->frame != NULL) {
+    gpui_bg_message_free(b->frame);
+    b->frame = NULL;
   }
   free(b->data);
   b->data = NULL;
@@ -984,6 +1040,7 @@ static gpui_proc_thread_result GPUI_PROC_THREAD_CALL gpui_proc_reader(void *arg)
   gpui_proc *p = reader->proc;
   HANDLE pipe = reader->index == 0 ? p->stdout_fd : p->stderr_fd;
   gpui_bg_stream *stream = reader->index == 0 ? p->out : p->err;
+  int frames = reader->index == 0 && p->frames;
   gpui_proc_buffer buffer;
   memset(&buffer, 0, sizeof(buffer));
   uint8_t *chunk = (uint8_t *)malloc(GPUI_PROC_CHUNK_SIZE);
@@ -998,10 +1055,10 @@ static gpui_proc_thread_result GPUI_PROC_THREAD_CALL gpui_proc_reader(void *arg)
     }
     // 对端写了 0 字节也会让 ReadFile 返回，不是结尾
     if (n > 0) {
-      gpui_proc_feed(stream, &buffer, chunk, (size_t)n);
+      gpui_proc_feed(stream, &buffer, frames, chunk, (size_t)n);
     }
   }
-  gpui_proc_feed_end(stream, &buffer);
+  gpui_proc_feed_end(stream, &buffer, frames);
   free(chunk);
   CloseHandle(pipe);
 
@@ -1042,9 +1099,9 @@ static gpui_proc_thread_result GPUI_PROC_THREAD_CALL gpui_proc_reader(void *arg)
       }
       ssize_t n = read(fds[i].fd, chunk, GPUI_PROC_CHUNK_SIZE);
       if (n > 0) {
-        gpui_proc_feed(streams[i], &buffers[i], chunk, (size_t)n);
+        gpui_proc_feed(streams[i], &buffers[i], i == 0 && p->frames, chunk, (size_t)n);
       } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
-        gpui_proc_feed_end(streams[i], &buffers[i]);
+        gpui_proc_feed_end(streams[i], &buffers[i], i == 0 && p->frames);
         close(fds[i].fd);
         fds[i].fd = -1;
         open -= 1;
@@ -1055,6 +1112,7 @@ static gpui_proc_thread_result GPUI_PROC_THREAD_CALL gpui_proc_reader(void *arg)
     if (fds[i].fd >= 0) {
       close(fds[i].fd);
     }
+    gpui_bg_message_free(buffers[i].frame);
     free(buffers[i].data);
   }
   free(chunk);

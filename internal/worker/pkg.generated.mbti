@@ -1,0 +1,53 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/worker"
+
+import {
+  "xlz-star/moonbow/background",
+}
+
+// Values
+pub const PROCESS_FLAG : String = "--moonbow-worker"
+
+pub fn encode_call(Int32, String, Int32) -> Bytes
+
+pub fn encode_cancel(Int32) -> Bytes
+
+pub fn has_threads() -> Bool
+
+pub fn is_canceled() -> Bool
+
+pub fn is_worker() -> Bool
+
+pub fn parse_header(Bytes) -> (ReplyKind, Int32)
+
+pub fn program() -> String
+
+pub fn refuse_ui() -> Bool
+
+pub fn reply(ReplyKind, Bytes) -> Unit
+
+pub fn serve(() -> (String, Bytes) -> Unit) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) enum ReplyKind {
+  Ready
+  Progress
+  Done
+  Failed
+  Unknown
+  Dropped
+}
+pub fn ReplyKind::from_code(Int32) -> Self
+
+type Thread
+pub fn Thread::cancel(Self, Int32) -> Unit
+pub fn Thread::close(Self) -> Unit
+pub fn Thread::send(Self, Int32, String, Bytes) -> Unit
+pub fn Thread::start() -> (Self, @background.Stream)?
+pub fn Thread::take(Self) -> Bytes
+
+// Type aliases
+
+// Traits

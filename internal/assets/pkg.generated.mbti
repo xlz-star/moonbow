@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/assets"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn fonts() -> Array[FontFamily]
+
+pub fn install(@json.Json, (String) -> Bytes?) -> Unit
+
+pub fn load(String, scale? : Float) -> Bytes?
+
+pub fn load_text(String) -> String?
+
+pub fn resolve(String, scale? : Float) -> (String, Float)?
+
+pub fn revision() -> Int32
+
+// Errors
+
+// Types and methods
+pub(all) struct FontFamily {
+  family : String
+  files : Array[String]
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,25 @@
+import {
+  "xlz-star/moonbow/background",
+}
+
+#cfg(target="native")
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+
+#cfg(target="wasm-gc")
+import {
+  "xlz-star/moonbow/internal/jsbridge",
+  "moonbitlang/core/queue",
+}
+
+supported_targets = "native+wasm-gc"
+
+pkgtype(kind: "library")
+
+options(
+  "native-stub": [ "worker.c" ],
+  link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: { "host_native.mbt": [ "native" ], "host_web.mbt": [ "wasm-gc" ] },
+)

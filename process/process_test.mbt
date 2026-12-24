@@ -270,3 +270,17 @@ test "子进程：写入不等子进程读，超过管道缓冲区也立即返�
     expect_success(@process.spawn("rm", ["-r", dir]))
   }
 }
+
+///|
+test "子进程：按帧读标准输出，帧里可以有换行，空帧也送出，不完整的帧丢掉" {
+  // Windows 上没有能方便写任意字节的命令，分帧和平台无关，只在 POSIX 上跑
+  guard !is_windows() else { return }
+  let child = @process.spawn(
+    "/bin/sh",
+    [
+      "-c", "printf '\\003\\000\\000\\000a\\nb\\000\\000\\000\\000\\001'; sleep 0.05; printf '\\000\\000\\000z\\011\\000\\000\\000half'",
+    ],
+    frames=true,
+  )
+  assert_eq(drain(child.stdout()), (["a\nb", "", "z"], 0))
+}

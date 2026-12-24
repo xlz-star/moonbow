@@ -43,6 +43,14 @@ void *gpui_bg_stream_object(gpui_bg_stream *stream);
 // 推送一条消息（复制 `data` 的 `len` 个字节），然后唤醒主线程事件循环。
 void gpui_bg_stream_push(gpui_bg_stream *stream, const void *data, size_t len);
 
+// 事先知道长度的大消息用这几个，省掉一次复制：新建之后写满 `gpui_bg_message_data` 指向的
+// `len` 个字节，再推送出去；推送之后不能再碰它。不推送的要释放。
+typedef struct gpui_bg_message gpui_bg_message;
+gpui_bg_message *gpui_bg_message_new(size_t len);
+uint8_t *gpui_bg_message_data(gpui_bg_message *message);
+void gpui_bg_message_free(gpui_bg_message *message);
+void gpui_bg_stream_push_message(gpui_bg_stream *stream, gpui_bg_message *message);
+
 // 生产者结束：主线程取完剩下的消息后收到结束和 `code`。之后不能再使用 `stream`。
 void gpui_bg_stream_finish(gpui_bg_stream *stream, int32_t code);
 

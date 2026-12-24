@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/assets"
+
+import {
+  "moonbitlang/core/json",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub fn install(@json.Json, (String) -> Bytes?) -> Unit
+
+pub fn load(String, scale? : Float) -> Bytes?
+
+pub fn load_text(String) -> String?
+
+pub fn register_fonts(@ui.App) -> Unit
+
+pub fn resolve(String, scale? : Float) -> (String, Float)?
+
+pub fn revision() -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

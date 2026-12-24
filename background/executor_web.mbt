@@ -10,6 +10,7 @@ struct Job {
   id : Int32
   mut run : (() -> Unit)?
   mut ready : Bool
+  mut canceled : Bool
 }
 
 ///|
@@ -19,14 +20,14 @@ let next_job_id : Ref[Int32] = Ref(0)
 /// 创建一个同步任务：`run` 在取回任务时执行一次。
 pub fn Job::new(run : () -> Unit) -> Job {
   next_job_id.val += 1
-  { id: next_job_id.val, run: Some(run), ready: false, }
+  { id: next_job_id.val, run: Some(run), ready: false, canceled: false, }
 }
 
 ///|
 /// 创建一个等待宿主完成的任务，见 `Job::finish`。
 pub fn Job::deferred() -> Job {
   next_job_id.val += 1
-  { id: next_job_id.val, run: None, ready: false, }
+  { id: next_job_id.val, run: None, ready: false, canceled: false, }
 }
 
 ///|
@@ -39,6 +40,12 @@ pub fn Job::id(self : Job) -> Int32 {
 /// 标记 `Job::deferred` 创建的任务已经完成，`Executor` 之后才会交回它。
 pub fn Job::finish(self : Job) -> Unit {
   self.ready = true
+}
+
+///|
+/// 任务已经取消，结果不会有人取：等宿主完成的任务据此丢弃结果。
+pub fn Job::is_canceled(self : Job) -> Bool {
+  self.canceled
 }
 
 ///|
@@ -108,7 +115,14 @@ pub fn Executor::spawn(self : Executor, job : Job) -> TaskId {
 ///|
 /// 取消任务：还没取回的不再执行，也不会交回。对已经取走的任务没有效果。
 pub fn Executor::cancel(self : Executor, task : TaskId) -> Unit {
-  self.jobs.retain(entry => entry.0 != task.0)
+  self.jobs.retain(entry => {
+    if entry.0 == task.0 {
+      entry.1.canceled = true
+      false
+    } else {
+      true
+    }
+  })
 }
 
 ///|

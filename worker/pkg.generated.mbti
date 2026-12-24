@@ -2,20 +2,72 @@
 package "xlz-star/moonbow/worker"
 
 import {
-  "xlz-star/moonbow/process",
+  "moonbitlang/core/debug",
   "xlz-star/moonbow/ui",
 }
 
 // Values
-pub fn spawn(@ui.App, Array[String], String, (Worker, Bytes, @ui.App) -> Unit, on_finished~ : (Int32, @ui.App) -> Unit, interactive? : Bool, program? : String, on_stderr? : (Bytes, @ui.App) -> Unit) -> Worker raise @process.ProcessError
+pub fn serve((Registry) -> Unit) -> Bool
+
+pub fn simulate(@ui.App, (Registry) -> Unit, latency? : Double) -> Simulation
+
+pub fn supported() -> Bool
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror WorkerError {
+  Failed(String)
+  UnknownHandler(String)
+  Crashed(String)
+  Unavailable(String)
+  Unsupported(String)
+  Closed
+}
+pub impl Show for WorkerError
 
 // Types and methods
-type Worker
-pub fn Worker::cancel(Self) -> Unit
-pub fn Worker::finish_input(Self) -> Unit
-pub fn Worker::send(Self, String) -> Unit raise @process.ProcessError
+type Call
+pub fn Call::cancel(Self) -> Unit
+pub fn Call::is_pending(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Column {
+  Text
+  Int
+  Double
+}
+
+type Pool
+pub fn Pool::call(Self, String, Bytes, (Result[Bytes, WorkerError], @ui.App) -> Unit, on_progress? : (Bytes, @ui.App) -> Unit) -> Call
+pub fn Pool::close(Self) -> Unit
+pub fn Pool::new(@ui.App, size? : Int32, on_crash? : (String, @ui.App) -> Unit) -> Self
+pub async fn Pool::run(Self, String, Bytes, on_progress? : (Bytes, @ui.App) -> Unit) -> Bytes raise WorkerError
+
+type Registry
+pub fn Registry::handle(Self, String, (Bytes, Request) -> Bytes raise) -> Unit
+
+type Request
+pub fn Request::is_canceled(Self) -> Bool
+pub fn Request::progress(Self, Bytes) -> Unit
+
+type Simulation
+pub fn Simulation::crash(Self) -> Unit
+pub fn Simulation::stop(Self) -> Unit
+
+type Table
+pub fn Table::columns(Self) -> ArrayView[Column]
+pub fn Table::double(Self, Int32, Int32) -> Double
+pub fn Table::int(Self, Int32, Int32) -> Int64
+pub fn Table::open(Bytes) -> Self raise
+pub fn Table::rows(Self) -> Int32
+pub fn Table::text(Self, Int32, Int32) -> String
+
+type TableWriter
+pub fn TableWriter::double(Self, Double) -> Unit
+pub fn TableWriter::finish(Self) -> Bytes
+pub fn TableWriter::int(Self, Int64) -> Unit
+pub fn TableWriter::new(Array[Column]) -> Self
+pub fn TableWriter::text(Self, StringView) -> Unit
 
 // Type aliases
 

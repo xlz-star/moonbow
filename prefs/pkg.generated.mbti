@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/prefs"
+
+import {
+  "moonbitlang/core/debug",
+  "xlz-star/moonbow/paths",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub fn memory() -> Prefs
+
+pub fn open(@ui.App, name? : String) -> Prefs raise PrefsError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror PrefsError {
+  InvalidName(String)
+  Location(@paths.PathError)
+  Io(String)
+}
+pub impl Show for PrefsError
+
+// Types and methods
+type Prefs
+pub fn Prefs::clear(Self) -> Unit
+pub fn Prefs::contains(Self, String) -> Bool
+pub fn Prefs::corrupted_backup(Self) -> String?
+pub fn Prefs::flush(Self, (Result[Unit, PrefsError]) -> Unit) -> Unit
+pub fn Prefs::get_bool(Self, String) -> Bool?
+pub fn Prefs::get_double(Self, String) -> Double?
+pub fn Prefs::get_int(Self, String) -> Int64?
+pub fn Prefs::get_string(Self, String) -> String?
+pub fn Prefs::get_string_list(Self, String) -> Array[String]?
+pub fn Prefs::keys(Self) -> Array[String]
+pub fn Prefs::on_write_error(Self, (PrefsError) -> Unit) -> Unit
+pub fn Prefs::remove(Self, String) -> Unit
+pub fn Prefs::set_bool(Self, String, Bool) -> Unit
+pub fn Prefs::set_double(Self, String, Double) -> Unit
+pub fn Prefs::set_int(Self, String, Int64) -> Unit
+pub fn Prefs::set_string(Self, String, String) -> Unit
+pub fn Prefs::set_string_list(Self, String, Array[String]) -> Unit
+
+// Type aliases
+
+// Traits

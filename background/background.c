@@ -541,11 +541,11 @@ void gpui_bg_set_waker(void (*waker)(void)) {
 
 // ---- 消息流 ----
 
-typedef struct gpui_bg_message {
+struct gpui_bg_message {
   struct gpui_bg_message *next;
   size_t len;
   uint8_t data[];
-} gpui_bg_message;
+};
 
 // 字段都由 gpui_bg_mutex 保护
 struct gpui_bg_stream {
@@ -606,12 +606,29 @@ void *gpui_bg_stream_object(gpui_bg_stream *stream) {
   return payload;
 }
 
-void gpui_bg_stream_push(gpui_bg_stream *stream, const void *data, size_t len) {
-  gpui_bg_message *m = (gpui_bg_message *)gpui_bg_alloc(sizeof(gpui_bg_message) + len);
+gpui_bg_message *gpui_bg_message_new(size_t len) {
+  gpui_bg_message *m = (gpui_bg_message *)malloc(sizeof(gpui_bg_message) + len);
+  if (m == NULL) {
+    gpui_bg_fatal("out of memory");
+  }
+  m->next = NULL;
   m->len = len;
+  return m;
+}
+
+uint8_t *gpui_bg_message_data(gpui_bg_message *message) { return message->data; }
+
+void gpui_bg_message_free(gpui_bg_message *message) { free(message); }
+
+void gpui_bg_stream_push(gpui_bg_stream *stream, const void *data, size_t len) {
+  gpui_bg_message *m = gpui_bg_message_new(len);
   if (len > 0) {
     memcpy(m->data, data, len);
   }
+  gpui_bg_stream_push_message(stream, m);
+}
+
+void gpui_bg_stream_push_message(gpui_bg_stream *stream, gpui_bg_message *m) {
   gpui_bg_mutex_lock(&gpui_bg_mutex);
   if (stream->closed) {
     gpui_bg_mutex_unlock(&gpui_bg_mutex);
@@ -670,8 +687,10 @@ MOONBIT_FFI_EXPORT moonbit_bytes_t gpui_bg_stream_pop(void *object) {
   if (m == NULL) {
     gpui_bg_fatal("no message to pop");
   }
-  moonbit_bytes_t bytes = moonbit_make_bytes((int32_t)m->len, 0);
-  memcpy(bytes, m->data, m->len);
+  moonbit_bytes_t bytes = moonbit_make_bytes_raw((int32_t)m->len);
+  if (m->len > 0) {
+    memcpy(bytes, m->data, m->len);
+  }
   free(m);
   return bytes;
 }

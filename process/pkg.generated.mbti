@@ -11,7 +11,7 @@ pub fn open(String) -> Unit
 
 pub fn program_available(String) -> Bool
 
-pub fn spawn(String, Array[String], cwd? : String) -> Child raise ProcessError
+pub fn spawn(String, Array[String], cwd? : String, frames? : Bool) -> Child raise ProcessError
 
 // Errors
 #derive(@debug.Debug)

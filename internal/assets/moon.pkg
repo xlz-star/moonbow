@@ -1,0 +1,26 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+#cfg(target="wasm-gc")
+import {
+  "xlz-star/moonbow/internal/jsbridge",
+}
+
+supported_targets = "native+wasm-gc"
+
+pkgtype(kind: "library")
+
+// 应用资源的读取。`ui` 可以直接依赖这个包；应用用 `assets`，它另外提供要用到 `ui` 的字体注册。
+
+options(
+  "native-stub": [ "native.c" ],
+  link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+  targets: {
+    "read_native.mbt": [ "native" ],
+    "read_web.mbt": [ "wasm-gc" ],
+    "bundle_wbtest.mbt": [ "native" ],
+  },
+)

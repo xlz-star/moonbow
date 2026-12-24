@@ -1,8 +1,33 @@
 import {
-  "xlz-star/moonbow/process",
+  "xlz-star/moonbow/internal/worker" @worker_host,
   "xlz-star/moonbow/ui",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/env",
+  "moonbitlang/core/queue",
 }
 
-supported_targets = "native"
+#cfg(target="native")
+import {
+  "xlz-star/moonbow/host",
+  "xlz-star/moonbow/process",
+}
+
+import {
+  "xlz-star/moonbow/testing",
+  "xlz-star/moonbow/worker",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+} for "test"
+
+supported_targets = "native+wasm-gc"
+
+pkgtype(kind: "library")
+
+// 原生端的工作端是线程（手机）或进程（桌面），浏览器里是 Web Worker。
+
+options(
+  targets: {
+    "link_native.mbt": [ "native" ],
+    "link_web.mbt": [ "wasm-gc" ],
+    "process_test.mbt": [ "native" ],
+  },
+)
