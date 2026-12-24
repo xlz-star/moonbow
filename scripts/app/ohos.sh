@@ -49,10 +49,13 @@ export PATH DEVECO_SDK_HOME
 for tool in node ohpm hvigorw; do
   command -v "$tool" >/dev/null 2>&1 || die "找不到 ${tool}，请检查 HarmonyOS 命令行工具"
 done
+command -v unzip >/dev/null 2>&1 || die '找不到 unzip，打包后要用它核对包里的 .so'
 
 # 每个 ABI 编译一份 libgpui.so，和框架的宿主一起放进工程（这些文件不提交，见 ohos/.gitignore）。
+# 应用自带的 .so 也在 entry/libs/<ABI>/ 里，只清掉上次放进去的 libgpui.so，包括这次不编译的 ABI。
 lib_name=$(basename "$entry")
-rm -rf "$project/entry/libs"
+rm -f "$project"/entry/libs/*/libgpui.so
+rmdir "$project"/entry/libs/* 2>/dev/null || :
 old_ifs=$IFS
 IFS=,
 for abi in $abis; do
@@ -121,6 +124,22 @@ else
     || ls "$build_dir"/entry/build/default/outputs/default/entry-default-unsigned.hap)
   dest=$app/_build/ohos/hap
 fi
+# 库没打进包时要到运行才崩，所以打包后就核对：entry/libs 里的 .so 都要在包里。.app 里面套着 HAP。
+if [ "$action" = app ]; then
+  haps=$app/_build/ohos/app-haps
+  rm -rf "$haps"
+  unzip -qo "$built" '*.hap' -d "$haps"
+  packed=$(find "$haps" -name '*.hap' -exec unzip -Z1 {} \;)
+  rm -rf "$haps"
+else
+  packed=$(unzip -Z1 "$built")
+fi
+for lib in "$project"/entry/libs/*/*.so; do
+  lib=${lib#"$project/entry/"}
+  printf '%s\n' "$packed" | grep -Fxq "$lib" || die "$(basename "$built") 里缺少 $lib，请检查 build-profile.json5 的 abiFilters 和打包选项"
+  [ -f "$project/entry/${lib%/*}/libgpui.so" ] \
+    || warn "包里有 $lib，但这次没有编译这个 ABI 的 libgpui.so，在这种设备上无法启动。用 MOONBOW_OHOS_ABIS 加上这个 ABI，或者移走这个文件。"
+done
 case "$built" in *-unsigned.*) suffix=-unsigned ;; *) suffix= ;; esac
 mkdir -p "$dest"
 out=$dest/$name-$mode$suffix.${built##*.}

@@ -1,5 +1,5 @@
 # mb 每次构建前从框架复制或编译
-entry/libs/
+entry/libs/*/libgpui.so
 entry/src/main/ets/gpui/
 entry/src/main/cpp/types/libgpui/
 entry/src/main/resources/rawfile/moonbow_assets/

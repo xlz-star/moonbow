@@ -286,6 +286,7 @@ moonbow upgrade                # 更新项目中的框架依赖
 - **用链接打开应用**：`moonbow.json` 的 `"links"` 声明自定义协议和域名，构建时写进各平台工程，代码用 `App::on_open_link` 接收，见[链接](docs/links.md)。
 - **iOS**：`build ipa` 做 archive 和 `-exportArchive`，按 `--export-method` 为主程序和每个扩展各找一个描述文件手动签名，或用 `--export-options-plist`；`MOONBOW_XCODE_*` 透传 Xcode 构建设置。
 - **Android**：release 按 Flutter 模板的惯例读 `android/key.properties` 签名，没有时回落到 debug 证书并警告；`--target-platform android-arm64,android-x64`、`--split-per-abi`。
+- **鸿蒙**：应用自带的 `.so` 放在 `ohos/entry/libs/<ABI>/`，构建时只替换框架自己的 `libgpui.so`。打包后核对这个目录里的 `.so` 都进了 HAP，缺少时构建失败。
 - **自定义构建脚本**（`moonbow.json` 的 `mobile_script`）收到和框架流程相同的一组 `MOONBOW_*` 环境变量，把产物路径写进 `$MOONBOW_ARTIFACTS` 后由 mb 统一列出。
 
 MoonBit 代码用 `xlz-star/moonbow/appinfo` 包读取这些值，相当于 Flutter 的 package_info 和 `String.fromEnvironment`：

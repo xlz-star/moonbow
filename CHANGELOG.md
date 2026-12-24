@@ -2,6 +2,12 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 未发布
+
+**修复**
+
+- 鸿蒙打包不再删除应用放在 `ohos/entry/libs/<ABI>/` 里的 `.so`，只替换框架自己的 `libgpui.so`。打包后核对这些库都在 HAP 或 `.app` 里，缺少时构建失败。以前建的工程如果要提交自带的 `.so`，把 `ohos/.gitignore` 里的 `entry/libs/` 改成 `entry/libs/*/libgpui.so`。
+
 ## 框架 0.11.1（2026-12-24）
 
 **新增**

@@ -1,6 +1,7 @@
 // node --test scripts/test/*.test.cjs：打包脚本的纯函数（版本和常量写进 appinfo、平台工程模板、
 // iOS 签名和导出选项）。
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -65,6 +66,72 @@ test("平台工程模板：各平台的应用标识合法，已有的平台目�
     assert.ok(!fs.existsSync(path.join(root, platform, "gitignore")), platform);
   }
   assert.throws(() => create(root, "demo_app", "com.example", ["android"], templates), /已存在/);
+});
+
+// 用假的 hvigorw 和编译脚本跑真正的 scripts/app/ohos.sh，不需要鸿蒙 SDK，也不编译 MoonBit。
+test("鸿蒙打包：保留应用自带的 .so，清掉旧的 libgpui.so，库没进包时构建失败", () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ohos-")));
+  const repo = path.join(__dirname, "../..");
+  const [root, app, tools] = ["root", "app", "tools"].map((name) => path.join(dir, name));
+  const write = (file, text, mode) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode });
+  };
+  for (const file of ["ohos.sh", "common.sh"]) {
+    write(path.join(root, "scripts/app", file), fs.readFileSync(path.join(repo, "scripts/app", file)));
+  }
+  fs.symlinkSync(path.join(repo, "scripts/lib"), path.join(root, "scripts/lib"));
+  fs.mkdirSync(path.join(root, "ohos"));
+  fs.symlinkSync(path.join(repo, "ohos/host"), path.join(root, "ohos/host"));
+  write(path.join(root, "scripts/ohos.sh"),
+    'out=$GPUI_APP_ROOT/_build/ohos/$OHOS_ABI/$(basename "$2"); mkdir -p "$out"; echo new > "$out/libgpui.so"\n');
+  fs.mkdirSync(path.join(tools, "sdk/default/openharmony/native"), { recursive: true });
+  write(path.join(tools, "bin/ohpm"), "#!/bin/sh\n", 0o755);
+  write(path.join(tools, "bin/hvigorw"), `#!/bin/sh
+set -e
+out=entry/build/default/outputs/default
+rm -rf build entry/build && mkdir -p "$out" build/outputs/default
+(cd entry && zip -qr "../$out/entry-default-unsigned.hap" libs $FAKE_ZIP_ARGS)
+case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.app "$out/entry-default-unsigned.hap" ;; esac
+`, 0o755);
+  create(app, "demo", "com.example", ["ohos"], path.join(repo, "templates"));
+  write(path.join(app, "moon.mod"), 'name = "demo/app"\n');
+  write(path.join(app, "cmd/ohos/moon.pkg"), "");
+  const plugins = path.join(app, "_build/moonbow/plugins-ohos.json");
+  write(plugins, JSON.stringify({ version: 1, platform: "ohos", plugins: [], ldflags: [], workspace: [] }));
+  const libs = path.join(app, "ohos/entry/libs");
+  write(path.join(libs, "arm64-v8a/libengine.so"), "engine");
+  write(path.join(libs, "arm64-v8a/libgpui.so"), "old");
+  write(path.join(libs, "x86_64/libgpui.so"), "old");
+  const build = (action, args = "") => {
+    const run = spawnSync("sh", [path.join(root, "scripts/app/ohos.sh"), action], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH, HOME: dir, DEVECO_SDK_HOME: path.join(tools, "sdk"),
+        MOONBOW_APP_ROOT: app, MOONBOW_PLUGINS: plugins, FAKE_ZIP_ARGS: args,
+      },
+    });
+    return { status: run.status, output: run.stdout + run.stderr };
+  };
+  const hap = build("hap");
+  assert.equal(hap.status, 0, hap.output);
+  assert.equal(fs.readFileSync(path.join(libs, "arm64-v8a/libengine.so"), "utf8"), "engine");
+  assert.equal(fs.readFileSync(path.join(libs, "arm64-v8a/libgpui.so"), "utf8"), "new\n");
+  assert.ok(!fs.existsSync(path.join(libs, "x86_64")));
+  assert.doesNotMatch(hap.output, /无法启动/);
+  const bundle = build("app");
+  assert.equal(bundle.status, 0, bundle.output);
+  for (const action of ["hap", "app"]) {
+    const missing = build(action, "-x libs/arm64-v8a/libengine.so");
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.output, /缺少 libs\/arm64-v8a\/libengine\.so/);
+  }
+  // 应用的库比框架多一个 ABI：能打包，但要提醒
+  write(path.join(libs, "x86_64/libengine.so"), "engine");
+  const extra = build("hap");
+  assert.equal(extra.status, 0, extra.output);
+  assert.match(extra.output, /libs\/x86_64\/libengine\.so.*无法启动/);
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("属性列表：读得出描述文件里的字典、数组、日期、数据和布尔，写出的能读回来", () => {
