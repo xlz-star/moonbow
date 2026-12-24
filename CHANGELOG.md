@@ -2,6 +2,103 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 框架 0.11.0、CLI 0.12.0（2026-12-24）
+
+**升级前先看**
+
+- 文字大小默认跟随系统设置，用户调过系统字号时已有应用的画面会变。自己已经按系统字号缩放过的应用要调用 `app.set_text_scale(1.0)`，否则会放大两次。
+- `Window::text_style().style` 的字号和行高已经乘过文字缩放倍数，自绘控件不要再乘。逐个字段构造 `ResolvedText`、`TextRefinement` 的代码要补上新字段。
+- `ImageSource` 多了 `Url` 和 `Asset`，对它的穷尽匹配要补上这两项。
+- 图片不再一直留到窗口关闭。不显示的图片可能被淘汰，再次出现时重新加载；上限用 `App::set_image_cache_limit` 调整。
+- `http` 的 `HttpError` 由 `enum` 改为 `suberror`，构造器不变。`testing` 的 `TesterError` 多了 `TaskFailed`，对它的穷尽匹配要补上这一项。
+- `KitStrings` 多了 `pull_refresh`、`pull_refreshing`、`pull_refreshed`。逐个字段构造它的代码要补上，用 `..KitStrings::en()` 的不受影响。
+- `list` 只响应竖向为主的滚动，和 `uniform_list` 一致。
+- 宽高都给了的图片改为露出来才加载，没加载完就不再显示的会取消，本地文件也一样。要预加载，在绘制之外调用 `Window::image_size`。
+- 加载失败的图片不再显示后会忘掉原因，再次出现时重试。
+- 图集里的图片可能比原图小，原图尺寸用 `Window::image_size` 取。
+- 绘制出错时窗口不再关闭，框架自动重建画面。`on_error` 每轮连续失败只调用一次，在立即重建也失败之后；要关窗口由应用自己处理。
+- `gpu` 的 `RendererError` 多了 `DeviceLost`，对它的穷尽匹配要补上这一项。
+- 已有的 Android 工程在 `AndroidManifest.xml` 的 `configChanges` 里加上 `fontScale`，否则用户改系统字号时会重建 Activity，见[迁移说明](docs/host-android.md#已有工程迁移)。
+- 已有的鸿蒙工程要加 `configuration.json` 并在 `app.json5` 里引用，否则系统字号始终按标准大小算，见[迁移说明](docs/host-ohos.md#迁移已有工程)。
+- 自己复制了 Android 或鸿蒙宿主文件的工程，要把宿主文件和 `libgpui.so` 一起更新。
+- `Keystroke` 多了 `code` 字段，直接写结构体字面量的代码要补上 `code: None`。
+- macOS 上按着 Shift 时，`Keystroke::key` 是不带 Shift 的键（`=` 而不是 `+`），打出的字符看 `key_char`。
+- `FileDialog` 多了 `OpenFolder` 和 `OpenFolders`，对它的穷尽匹配要补上这两项。
+- Linux 的文件对话框改用桌面门户和 `zenity`，不再支持 `kdialog`。
+- `platform` 的 `WindowOptions` 多了字段。直接写结构体字面量的代码请改用 `WindowOptions::new`。
+- 手机和网页上调用 `App::open_window` 会触发 `on_error`，以前没有任何反应。
+- 有子窗口拒绝关闭时，父窗口的 `request_close` 返回 `false`。
+- `Display` 多了 `Grid`，`Background` 多了 `Gradient`，`PrimitiveKind` 多了 `GradientQuad` 和 `GradientSprite`，对它们的穷尽匹配要补上。
+- `Style` 多了字段，直接写结构体字面量的代码要补上。
+- 自己读 `Scene` 图元的代码：多色标、径向和扫描渐变不在 `Scene::quads()`、`Scene::path_sprites()` 里，要读 `gradient_quads()` 和 `gradient_sprites()`。
+- 输入法同时删除光标两边的文字，现在算一步撤销。
+- 已有的 iOS 和鸿蒙工程要在 `SceneDelegate`、`EntryAbility` 里加转发代码，才能收到链接和恢复状态，见[生命周期](docs/lifecycle.md)。`moonbow.json` 声明了 `links` 却没有转发时，构建会报错。
+- Android 子类覆写 `onStart`、`onStop`、`onSaveInstanceState`、`onNewIntent` 时要调用 `super`。声明了 `links` 时，启动界面的 `launchMode` 要能复用（模板是 `singleTask`）。
+- iOS 插件的 `onOpenURL` 现在也会收到 Universal Links。
+- 去掉 `@worker.spawn` 和 `Worker`。后台计算改用 `@worker.serve` 和 `@worker.Pool`，启动别的程序改用 `@process.spawn`，见[后台计算](docs/worker.md)。
+
+**新增**
+
+- 文字随系统字号缩放：Android、iOS、鸿蒙、Windows、Linux（Wayland）和 Web，运行中修改立即生效，`kit` 控件跟着长高。用 `Div::max_text_scale` 限制一块界面的倍数，自绘控件用 `Window::text_scale` 和 `kit.fit_text_height`，见[文字缩放](docs/text-scale.md)。
+- `testing` 可以设置文字倍数，检查大字号下的布局。
+- 手机滚动：下拉刷新 `PullRefresh`，可折叠标题栏和嵌套滚动 `NestedScroll`，侧滑操作 `SwipeActions`，虚拟网格 `uniform_grid`；`list` 和 `uniform_list` 支持吸顶分组标题，见[滚动](docs/scrolling.md)。
+- `ListState::splice` 在列表中间增删项，正在看的内容不跳动。`ScrollBounce` 可以包住 `list`、网格和嵌套滚动。
+- 用 `async fn` 写多步异步流程：`App::spawn` 和 `Context::spawn` 启动任务，`Client::fetch` 等待 HTTP 响应，支持取消、超时、全部等待和取最先完成的。实体释放后，它启动的任务自动取消，见[异步任务](docs/async.md)。
+- `HttpError` 和 `ImageError` 可以直接转成说明文字。
+- 界面测试结束时，有没结束的异步任务或没人接的错误会失败。
+- 随应用打包图片、字体和数据文件：在 `moonbow.json` 的 `assets` 和 `fonts` 里声明，所有平台和构建模式都带上，声明有误时构建前报错。用新的 `assets` 包同步读取、按屏幕倍率选图、注册字体，见[应用资源和字体](docs/assets.md)。需要同时升级 CLI。
+- `ImageSource::asset` 直接显示随包图片，按窗口缩放选用 `2.0x/` 等高分辨率版本，开发时保存图片后立即更新，见[图片](docs/images.md)。
+- `mb create` 的新项目带 `assets/` 示例，iOS 工程带隐私清单 `PrivacyInfo.xcprivacy`。
+- `TextSystem::load_font_family` 可以指定 `family`，和系统字体重名时用加载的字体。
+- 网络图片 `ImageSource::url`，启动时用 `http` 包的 `Client::serve_images` 或 `App::set_image_fetcher` 接上下载器。相同地址只下载一次，最多同时下载 6 张，不再显示的自动取消，见[图片](docs/images.md)。
+- 图片按显示尺寸解码，放大时在后台换成清晰的，期间接着显示旧的。
+- 图片缓存有了上限，默认 100 MiB。移动端收到内存警告时清掉没在显示的图片。
+- `paths` 包：应用数据、缓存、文档和临时目录，支持桌面和移动端，见[本地存储](docs/storage.md)。
+- `prefs` 包：普通键值存储，自动落盘，支持多个命名空间，文件损坏时留备份并从空的开始，浏览器里写 `localStorage`。
+- SQLite 可以用 `moonbitstack/moonsqlite`，接入步骤见[本地存储](docs/storage.md#sqlite)。
+- `Window::record_paint` 和 `Window::replay_recording`：录下一段绘制结果，隔多少帧重放都不会丢图片。
+- `Context::on_release`、`Context::observe_release` 和 `App::observe_release`：实体释放后回调一次，带上它最后的状态，用来断开连接、关闭文件等。
+- 剪贴板可以一次写入文字、HTML、图片、文件和自定义数据，并能查询现有格式，见[剪贴板和文件](docs/clipboard-and-files.md)。
+- 文件对话框支持选文件夹、限定文件类型和起始目录。`Window::prompt_files` 不阻塞界面，选完后回调。
+- `Div::drag_out` 把文件、文字、图片拖到别的桌面应用，支持放下时才生成文件。
+- 按键松开事件、捕获阶段的按键监听、键盘布局查询，以及按物理键位绑定快捷键（`cmd-[KeyZ]`），见[快捷键](docs/keymap-and-editing.md)。
+- 桌面窗口可以保存和恢复位置，在运行中移动、缩放、置顶、最大化和全屏，并能枚举显示器，见[窗口](docs/windows.md)。
+- 浮动面板、模态子窗口、弹层窗口，以及透明和模糊的窗口背景。
+- `App::set_popup_windows` 打开后，菜单、选择框和提示可以超出窗口，默认关闭。
+- Wayland 上可以拖动自绘标题栏。
+- `testing` 可以模拟多台显示器和窗口移动。
+- `websocket` 包：跨平台 WebSocket 客户端，支持子协议、请求头、心跳、消息上限、待发字节数和测试用的假连接，见 [WebSocket](docs/websocket.md)。
+- 网格布局：固定、按比例、按内容和自动填充的行列，跨行跨列，从右往左时自动翻转，见[网格](docs/grid.md)。
+- `Div::aspect_ratio` 和 `Img::aspect_ratio` 按宽高比算尺寸。
+- `Div::line_clamp` 限制文字行数，省略号可以放在开头或中间，并能查询文字是否被截短，见[文字截短](docs/text-truncation.md)。
+- 输入框格式化：最大长度、限定字符、手机号、银行卡、金额和自定义，见[输入格式化](docs/input-format.md)。
+- 多色标线性渐变、径向渐变、扫描渐变和渐变文字，见[渐变](docs/gradients.md)。
+- 应用级生命周期：`App::lifecycle` 查询、`App::observe_lifecycle` 观察前台、不活动、后台和即将结束，见[生命周期](docs/lifecycle.md)。
+- 用链接打开应用：在 `moonbow.json` 的 `links` 里声明自定义协议和域名，构建时写进各平台工程，`App::on_open_link` 统一接收。Windows、Linux 上应用已在运行时转交给现有进程，网页可以用 `App::set_location` 改写地址栏，见[链接](docs/links.md)。需要同时升级 CLI。
+- 状态恢复：应用被系统回收后重新打开时，恢复导航栈、滚动位置、输入框和自定义的值。
+- `testing` 可以模拟生命周期变化、收到链接，以及保存后从头启动。
+- 后台计算：`@worker.Pool` 在后台执行自己的 MoonBit 代码，不卡界面，支持 iOS、Android、鸿蒙、Web 和桌面，可以回报进度、取消、保留状态和开多个工作端，见[后台计算](docs/worker.md)。
+- `testing` 可以用替身代替工作端，并模拟崩溃。
+- `@process.spawn` 可以按帧读取二进制输出。
+
+**修复**
+
+- 消息流结束后，回调和它捕获的对象没有释放。
+- 显卡驱动更新、设备丢失或绘制失败时，窗口关闭或应用退出。现在自动重建，应用状态、输入焦点和读屏内容都保留；连续失败时按 0.25、1、4 秒的间隔重试。
+- Android 清单要求 OpenGL ES 3.1，实际只需要 3.0，应用商店会挡住只支持 3.0 的设备。模板已改，已有工程把 `glEsVersion` 改成 `0x00030000`。
+- Android 的“无法显示应用界面”提示只在应用从未画出过画面时出现，期间继续重试，恢复后自动关闭。
+- iOS、鸿蒙和 Android 默认滚动物理下，手指抬起后惯性仍按拖动算，拉出的边缘不能立即弹回。
+- `list` 吞掉横向滚动，行里的横向滚动条收不到事件。
+- 运行中改变文字倍数或行高时，`uniform_list`、网格、可折叠标题栏和展开的侧滑行保持原来的位置。
+- 网页上，事件处理里设的定时器如果没有引起重绘，要等下一次重绘才触发。
+- 开发会话里 `@mbwatch.asset_bytes` 读不到文字和 JSON 文件。
+- iOS 模板缺少隐私清单，上架时可能被 App Store 拦下。已有工程把模板的 `PrivacyInfo.xcprivacy` 复制到 `ios/Runner/`，再按自己的用途补充，见[iOS 隐私清单](docs/storage.md#ios-隐私清单)。
+- iOS 构建依赖 `moonbitlang/async` 的包（例如 `moonsqlite`）时，缺少 `sys/vnode.h`，编译失败。
+- 鸿蒙上使用 HTTP 客户端会崩溃：没有签名的应用在创建客户端时，其他应用在发请求时。
+- macOS 上要按 Shift 的符号快捷键（如 `cmd-+`）匹配不上。
+- 俄语等布局下 `cmd-z` 这类快捷键不可用，或和 `cmd-shift-z` 混淆；Windows、Linux 上德语等布局的 `ctrl-/` 不可用。
+- 浏览器里法语等布局按美式键位匹配快捷键，现在按实际字符匹配。
+
 ## 框架 0.10.0、CLI 0.11.0（2026-12-23）
 
 **升级前先看**

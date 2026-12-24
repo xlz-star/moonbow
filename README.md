@@ -15,7 +15,7 @@ moonbow run --watch
 
 从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。
 
-安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。目前的 0.1.0 只兼容框架 0.8.x，更新的框架要等它发新版本。
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.11.x 用它的 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
@@ -282,6 +282,8 @@ moonbow upgrade                # 更新项目中的框架依赖
 - **版本号**写一次：`moonbow.json` 的 `"version": "1.2.3+42"`，`--build-name`、`--build-number` 覆盖。mb 在构建前写进 iOS（主程序和扩展一致）、Android、鸿蒙的工程。
 - **构建模式**：所有 `build`、`run` 都支持 `--debug`、`--profile`、`--release`，`build` 默认 release，`run` 默认 debug。
 - **编译期常量**：`--define 名字=值`、`--define-from-file config.json`（或 `.env`），对应 `--dart-define`。
+- **资源和字体**：`moonbow.json` 的 `"assets": ["assets/"]` 和 `"fonts"` 声明随应用打包的文件，代码用 `assets` 包读取，见[应用资源和字体](docs/assets.md)。
+- **用链接打开应用**：`moonbow.json` 的 `"links"` 声明自定义协议和域名，构建时写进各平台工程，代码用 `App::on_open_link` 接收，见[链接](docs/links.md)。
 - **iOS**：`build ipa` 做 archive 和 `-exportArchive`，按 `--export-method` 为主程序和每个扩展各找一个描述文件手动签名，或用 `--export-options-plist`；`MOONBOW_XCODE_*` 透传 Xcode 构建设置。
 - **Android**：release 按 Flutter 模板的惯例读 `android/key.properties` 签名，没有时回落到 debug 证书并警告；`--target-platform android-arm64,android-x64`、`--split-per-abi`。
 - **自定义构建脚本**（`moonbow.json` 的 `mobile_script`）收到和框架流程相同的一组 `MOONBOW_*` 环境变量，把产物路径写进 `$MOONBOW_ARTIFACTS` 后由 mb 统一列出。
@@ -362,7 +364,7 @@ moon run examples/todo --target native           # 待办：输入框（支持�
 
 使用 Android 10（API 29）及以上、支持 OpenGL ES 3.0 的设备或模拟器。构建脚本支持 macOS 和 Linux，需要 MoonBit native 工具链、Node.js、JDK 17、`rsync`、`zip` 和 Android SDK。用 Android Studio 的 SDK Manager 安装 Platform 36、Build Tools 36.0.0、Platform Tools 和 NDK r28，设置 `ANDROID_HOME` 指向 SDK 目录。
 
-如果模拟器的 `-gpu host` 只提供 OpenGL ES 3.0，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。图形初始化失败时，`GPUIActivity` 停止绘制并显示系统提示，确认后关闭当前页面。用 `adb logcat -d | grep 'Moonbow GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
+如果模拟器用 `-gpu host` 画不出画面，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。启动后一直画不出画面时，`GPUIActivity` 显示系统提示并继续重试，恢复后自动关闭提示；点“确定”则关闭当前页面。用 `adb logcat -d | grep 'Moonbow GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
 
 在仓库根目录执行以下命令。`run` 使用 `adb` 安装并启动示例，同时连接多台设备时用 `ANDROID_SERIAL` 指定设备。
 
@@ -401,9 +403,9 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 应用可以直接继承 `dev.gpui.GPUIActivity`。在应用清单中把示例 Activity 名称换成子类的全限定名，保留 `singleTask` 和启动过滤器，把深链过滤器也放到该 Activity。`scripts/android.sh run` 会启动清单中的桌面入口。不要移动基类里的 JNI 声明。
 
-在子类的 `onCreate(Bundle state)` 里先调用 `super.onCreate(state)`，首次启动时通过 `getIntent()` 读取参数。重建时用 `state == null` 区分首次启动，避免重复处理链接。热启动时覆写 `onNewIntent(Intent intent)`，先调用 `super.onNewIntent(intent)`，再调用 `setIntent(intent)` 更新 `getIntent()` 的返回值。两处都应按应用允许的协议和路径校验外部数据。
+只想接收链接时不用写子类，见[链接](docs/links.md)。需要读取其他启动参数时，在子类的 `onCreate(Bundle state)` 里先调用 `super.onCreate(state)`，首次启动时通过 `getIntent()` 读取。重建时用 `state == null` 区分首次启动，避免重复处理。热启动时覆写 `onNewIntent(Intent intent)`，先调用 `super.onNewIntent(intent)`，再调用 `setIntent(intent)` 更新 `getIntent()` 的返回值。两处都应校验外部数据。
 
-`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，需要应用自行恢复数据。
+`GPUIActivity` 在主线程启动 MoonBit，首次绘制前载入系统字体。`window.viewport_size()` 的单位为 dp，已扣除系统栏和软键盘。`Choreographer` 按需调度。首帧、尺寸变化和系统要求的重绘同步呈现，日常帧由渲染线程上传实例并提交。上一帧未完成时主线程继续接收输入，下一帧按最新状态绘制。`SurfaceView` 的绘制表面销毁后释放 GPU 资源，同一进程内重建表面时保留实体状态。进程被系统回收后，用 `restorable` 登记过的导航、滚动位置和草稿会恢复，见[生命周期](docs/lifecycle.md)。
 
 默认使用 Android 原生滚动。单指拖动超过系统触摸阈值时开始滚动，首次只滚动超出阈值的部分。抬手后是否继续滑动取决于 Android `VelocityTracker` 测得的速度，惯性距离由系统 `OverScroller` 计算。按住页面可以停止惯性滚动。
 
@@ -446,7 +448,7 @@ GPUI_APP_ROOT=../my-app scripts/ohos.sh lib main
 
 自行管理 DevEco 工程时，将 `libgpui.so` 放入 `entry/libs/<ABI>/`，将 [ArkTS 宿主](ohos/host)的 `.ets` 文件放入 `entry/src/main/ets/gpui/`，将 [types](ohos/host/types) 放入 `entry/src/main/cpp/types/libgpui/`。参照 [entry 模板](templates/ohos/entry)配置本地依赖、能力、页面及所需权限。在自己的源码中保存定制，脚本会重新生成 `project/` 下的模板文件。
 
-当前每个进程使用一个窗口。ArkUI 按系统安全区和键盘实际高度调整 XComponent，`window.viewport_size()` 的单位是 vp。视图销毁时释放 EGL 和原生窗口，重建视图保留实体。静止页面停止请求帧，定时器、触摸或后台任务可唤醒。进程被回收时由应用保存和恢复数据。使用 `ui`、`scene` 和 `channel` 等共享包，避免引入桌面 `platform`、`gpu`、`process`。读屏、多指手势、原生视图和系统语言见[鸿蒙宿主](docs/host-ohos.md)，这几项还没有在设备上运行过。
+当前每个进程使用一个窗口。ArkUI 按系统安全区和键盘实际高度调整 XComponent，`window.viewport_size()` 的单位是 vp。视图销毁时释放 EGL 和原生窗口，重建视图保留实体。静止页面停止请求帧，定时器、触摸或后台任务可唤醒。进程被系统回收后，用 `restorable` 登记过的状态会恢复，需要 API 14，见[生命周期](docs/lifecycle.md)。使用 `ui`、`scene` 和 `channel` 等共享包，避免引入桌面 `platform`、`gpu`、`process`。读屏、多指手势、原生视图和系统语言见[鸿蒙宿主](docs/host-ohos.md)，这几项还没有在设备上运行过。
 
 ### iOS
 
@@ -508,7 +510,7 @@ scripts/web.sh build examples/web_counter            # 只构建，产物在 _bu
 
 自己的应用用 `moonbow create --platforms web .` 加上 `cmd/web` 入口，再运行 `moonbow run -d web`。入口调用 `@web.run(app, (window, app) => window.set_root(...))`，共享界面的 `supported_targets` 要包含 `wasm-gc`。
 
-中文和 emoji 默认用浏览器的系统字体，不用打包字体文件。输入法、剪贴板、触摸手势、拖放文件、系统深浅色和语言都已接上，读屏用一份隐藏的 ARIA 元素。不支持多窗口、系统菜单、托盘、通知、原生视图和文件选择对话框，也没有后台线程。只在 Chrome 上验收过，见 [Web 宿主](docs/host-web.md)。
+中文和 emoji 默认用浏览器的系统字体，不用打包字体文件。输入法、剪贴板、触摸手势、拖放文件、系统深浅色和语言都已接上，读屏用一份隐藏的 ARIA 元素。不支持多窗口、系统菜单、托盘、通知、原生视图和文件选择对话框。后台计算用 Web Worker，见[后台计算](docs/worker.md)。只在 Chrome 上验收过，见 [Web 宿主](docs/host-web.md)。
 
 ### 新建自己的项目
 
@@ -532,7 +534,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.10.0",
+  "xlz-star/moonbow@0.11.0",
 }
 ```
 
@@ -730,7 +732,7 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 
 尺寸单位是逻辑像素，数值都写成 `Float` 字面量（`16.0`）。颜色用 `@scene.rgb(0xRRGGBBU)` 或 `@scene.rgba(0xRRGGBBAAU)`，`.opacity(0.5)` 可以调透明度。
 
-背景（`bg`，以及 `hover`、`active`、`focus`、`group_hover`、`drag_over` 里的 `bg`）既收纯色，也收两个色标的线性渐变。`linear_gradient` 的角度遵循 CSS 约定，0 度自下向上，顺时针增大，90 度自左向右。色标位置从 0 到 1，默认在 sRGB 编码值上插值，`.color_space(Oklab)` 改在 Oklab 里插值。
+背景（`bg`，以及 `hover`、`active`、`focus`、`group_hover`、`drag_over` 里的 `bg`）既收纯色，也收渐变。两个色标的线性渐变用 `linear_gradient`，更多色标用 `linear_gradient_stops`，还有 `radial_gradient` 和 `sweep_gradient`，见[渐变](docs/gradients.md)。`linear_gradient` 的角度遵循 CSS 约定，0 度自下向上，顺时针增大，90 度自左向右。色标位置从 0 到 1，默认在 sRGB 编码值上插值，`.color_space(Oklab)` 改在 Oklab 里插值。
 
 ```moonbit nocheck
 @ui.div().size(120.0).bg(
@@ -810,14 +812,14 @@ fn member_card(
 
 | 类别 | 方法 |
 |---|---|
-| 布局方式 | `flex_row`、`flex_col`、`flex_wrap`；`hidden()` 既不参与布局也不绘制 |
+| 布局方式 | `flex_row`、`flex_col`、`flex_wrap`；`grid_cols`、`grid_rows`、`grid_cols_auto_fill`、`col_span` 等，见[网格](docs/grid.md)；`hidden()` 既不参与布局也不绘制 |
 | 对齐 | `items_start` / `items_center` / `items_end` / `items_stretch`，`justify_start` / `justify_center` / `justify_end` / `justify_between` / `justify_around`，`self_center` |
 | 伸缩 | `flex_1`、`flex_grow`、`flex_none` |
-| 尺寸 | `w`、`h`、`size`、`w_full`、`h_full`、`size_full`、`w_relative` / `h_relative`（父元素的比例），`min_w`、`min_h`、`max_w`、`max_h` |
+| 尺寸 | `w`、`h`、`size`、`w_full`、`h_full`、`size_full`、`w_relative` / `h_relative`（父元素的比例），`min_w`、`min_h`、`max_w`、`max_h`，`aspect_ratio`、`aspect_square` |
 | 间距 | `p`、`px`、`py`、`pt`、`pr`、`pb`、`pl`，`m`、`mx`、`my`、`mt`、`mb`、`ml_auto`、`mx_auto`，`gap`、`gap_x`、`gap_y` |
 | 定位 | `absolute()` 加上 `top`、`right`、`bottom`、`left`、`left_relative` / `right_relative`、`top_full` / `bottom_full`，相对父元素定位 |
 | 外观 | `bg`，`backdrop_blur`，`liquid_glass`，`border`、`border_t` / `border_r` / `border_b` / `border_l`，`border_color`，`rounded`、`corner_radii`（超过短边一半时按一半画，给很大的值得到胶囊或正圆），`shadow_sm` / `shadow_md` / `shadow_lg`、`shadow`，`opacity`、`group_opacity` |
-| 文字（子元素继承） | `text_size`、`text_color`、`font_weight`、`font_family`、`line_height`、`letter_spacing`、`italic`、`underline`、`line_through`、`truncate` |
+| 文字（子元素继承） | `text_size`、`text_color`、`text_gradient`、`font_weight`、`font_family`、`line_height`、`letter_spacing`、`italic`、`underline`、`line_through`，`truncate`、`line_clamp`、`text_ellipsis_start` / `text_ellipsis_middle`（见[文字截短](docs/text-truncation.md)） |
 | 溢出 | `overflow_hidden`、`overflow_y_scroll(scroll)` |
 | 交互状态 | `hover`、`active`、`focus`、`drag_over`：可以改 `bg`、`border_color` 和 `text_color`（文字颜色传给里面没自己设颜色的文字和图标）；`group(名字)` 加 `group_hover` / `group_active`，鼠标在组里任何位置都算；`on_hover` 在鼠标进出时回调 |
 | 光标 | `cursor_pointer`、`cursor(...)` |
@@ -1204,6 +1206,7 @@ impl @ui.Render for Editor with fn render(self, window, cx) {
 - 需要预留编辑区时，在多行输入框上设置 `min_lines=8, max_lines=16`。最小高度按 8 行样式行高计算，正文或占位符可以把输入框撑高。占位符更高时，预留编辑区垂直居中，空光标和占位符一起下移，最多用到下内边距。不设置 `min_lines` 时保持顶部对齐。
 - 中文占位符和拉丁正文使用不同字体时，可以为多行输入框设置 `align_placeholder_baseline=true`。编辑区在两者共用的高度内居中，占位符首行与空编辑区按字母基线对齐。开始输入后只有占位符首行参与测量。该选项默认关闭，可与 `auto_line_height=true` 一起使用。
 - 外观用 `TextInputStyle` 定制，例如 `{ ..@ui.TextInputStyle::default(), corner_radius: 10.0 }`，在创建时传进去，或者之后调用 `set_style`。外观要跟着主题变时传函数 `style_fn=() => my_style()`（或调用 `set_style_fn`），每次重画时重新取。
+- 边输入边限制或排版内容用 `formatters`，例如 `formatters=[@ui.InputFormatter::phone()]`。内置最大长度、限定字符、手机号、银行卡和金额，也可以自己写，见[输入格式化](docs/input-format.md)。
 - `set_key_context` 给输入框本身再加一个按键上下文，适合让菜单的上下键在输入框里也能生效。
 
 Android、iOS 和鸿蒙支持以下键盘选项。
@@ -1223,7 +1226,7 @@ let code = app.new_entity(cx => @ui.TextInput::new(cx, keyboard_type=Number, ret
 
 `Password` 始终使用单行输入。每个字素显示一个圆点，选区仍以原文的 UTF-16 偏移计数。可以粘贴，禁止复制和剪切，不保留撤销历史，不启用一次性码提示。应用仍可通过 `text()` 读取原文，避免将其写入日志或再次绘制。Android 在密码框聚焦期间为整个窗口启用截屏保护。iOS 使用系统安全输入。鸿蒙向输入法同步等长遮罩。
 
-普通数字字段省略 `one_time_code`。一次性码提示使用 Android `smsOTPCode` 和 iOS `.oneTimeCode`，是否推荐取决于系统和自动填充服务。鸿蒙只接受一种键盘类型，数字验证码优先使用数字键盘。键盘布局不会过滤粘贴或硬件输入，字符范围和长度由应用校验。
+普通数字字段省略 `one_time_code`。一次性码提示使用 Android `smsOTPCode` 和 iOS `.oneTimeCode`，是否推荐取决于系统和自动填充服务。鸿蒙只接受一种键盘类型，数字验证码优先使用数字键盘。键盘布局不会过滤粘贴或硬件输入，要限制字符范围和长度，用上面的 `formatters`。
 
 `return_key=Done` 在 iPhone 数字键盘上提供工具栏完成按钮，其他键盘使用系统完成键。完成时先分发 `enter`，未被处理时自动失焦。外层若用 `on_action` 消费回车，可在校验通过后调用 `window.blur()` 收键盘。默认回车保持原有分发方式。自绘编辑器可以在 `window.handle_input` 传 `keyboard`，类型为 `@ui.KeyboardOptions`。
 
@@ -1460,10 +1463,14 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 **图片来源（`ImageSource`）**：
 
 - `File(path)`：文件路径。
+- `ImageSource::asset(名字)`：随应用打包的图片，按窗口缩放选用 `2.0x/` 等高分辨率版本，见[应用资源和字体](docs/assets.md)。
+- `ImageSource::url(地址, headers=[...])`：网络图片。启动时先用 `http` 包的 `Client::serve_images` 接上下载器，例如 `@http_system.client(app).serve_images()`。
 - `Data(key~, bytes~)`：内存里的编码数据。
 - `Rgba(key~, width~, height~, pixels~)`：程序生成的像素，逐行紧密排列的 RGBA8。
 
-同一窗口里 `key` 相同的图片只解码一次。`object_fit` 可以取 `Fill`、`Contain`、`Cover`、`ScaleDown`、`None`；`shrink_to_fit()` 在图片比容器宽时按比例缩小，窄的不放大。
+同一窗口里 `key` 相同的算同一张图片。图片按显示尺寸在后台解码，缓存超过上限（默认 100 MiB，用 `app.set_image_cache_limit` 改）时淘汰最久没显示的，再次出现时重新加载，见[图片](docs/images.md)。
+
+`object_fit` 可以取 `Fill`、`Contain`、`Cover`、`ScaleDown`、`None`；`shrink_to_fit()` 在图片比容器宽时按比例缩小，窄的不放大。
 
 **图标和 SVG**：
 
@@ -1778,7 +1785,7 @@ anchor.child(@ui.deferred(popup))
 
 ### 11. 子进程与后台任务
 
-MoonBit 代码都在主线程上运行。需要等待的事情交给后台线程，结果再回到主线程。
+MoonBit 代码默认都在主线程上运行。需要等待的事情交给后台线程，结果再回到主线程。
 
 **子进程**：`@process.spawn` 启动程序，标准输出和标准错误在后台线程上按行读取，每一行在主线程的一次更新里交给回调：
 
@@ -1839,8 +1846,7 @@ impl @ui.Render for Runner with fn render(self, _window, _cx) {
 **后台任务**：`cx.spawn_background(job, 回调)` 把任务交给 C 线程池，完成后在主线程调用回调；返回的 `BackgroundTask` 可以 `cancel()`。
 
 - 任务必须由 C 代码创建，工作线程上不执行 MoonBit 代码。内置的任务有图片解码（`@image.decode_file_job` 等），`img` 元素在内部用的就是它。
-- 纯 MoonBit 的重计算，目前只能在主线程上分段做，或者放进子进程。
-- 桌面端可以用 `@worker.spawn(app, args, request, on_message, on_finished=...)` 把 MoonBit 计算放进独立进程，需要导入 `xlz-star/moonbow/worker`。默认重新启动当前程序，入口要先检查参数并执行任务。首条请求和每条结果各占一行，传给 `on_message` 的是 UTF-8 字节。需要连续发送请求时设 `interactive=true`，再用 `Worker::send`。`Worker::cancel` 会终止进程，之后不再触发回调。
+- 解析大 JSON、搜索、排序这类自己写的 MoonBit 计算，用 `@worker.serve` 登记处理函数，再用 `@worker.Pool` 在后台执行，支持进度和取消，需要导入 `xlz-star/moonbow/worker`。桌面用独立进程，手机用线程，浏览器用 Web Worker，写法相同，见[后台计算](docs/worker.md)。
 
 **多窗口与文件选择**：桌面端的窗口共用一个 `App` 和事件循环，最后一个窗口关闭后 `@platform.run` 返回。
 
@@ -1861,7 +1867,10 @@ fn open_documents(
 }
 ```
 
-- `choose_files` 支持 `OpenFile`、`OpenFiles` 和 `SaveFile(文件名或完整路径)`，在选择结束前阻塞主线程。Linux 需要 zenity 或 kdialog。
+- `choose_files` 在选择结束前阻塞主线程。`window.prompt_files` 参数相同，但立即返回，对话框开着时窗口照常重画，选完后回调。
+- 两者都支持 `OpenFile`、`OpenFiles`、`OpenFolder`、`OpenFolders` 和 `SaveFile(文件名或完整路径)`，可以限定文件类型和起始目录。Linux 依次用桌面门户和 zenity。
+- 剪贴板的 HTML、图片、文件和自定义数据，以及把内容拖到别的应用，见[剪贴板和文件](docs/clipboard-and-files.md)。
+- 保存和恢复窗口位置、多台显示器、置顶和全屏、模态子窗口、浮动面板，以及让菜单超出窗口，见[窗口](docs/windows.md)。
 - `window.on_close_requested` 返回 `false` 可以拦下关闭。`app.request_quit()` 会先询问所有窗口，有一个拒绝就全部保留。未保存的文档可以交给 `@ui.can_leave_documents` 逐个确认。
 - `window.on_closed` 里释放该窗口独占的实体和定时器。
 
@@ -2063,7 +2072,7 @@ test "提示条两秒后消失" {
 | 时间 | `pump(ms=)` 推进时钟并画一帧；`pump_and_settle()` 一直推进到动画和定时器都结束，超过时限报错并说明还有什么在动 |
 | 窗口 | `resize`、`set_appearance(Dark)`、`set_direction(Rtl)`；`run` 和 `variants` 的 `input=Touch` 按触屏方式交付输入（轻点一下，没有悬停） |
 | 多个窗口 | `let other = t.open_window(width=, height=)` 在同一个应用里再开一个窗口，返回操作它的 `Tester`，挂视图、找元素、点击都只作用在那个窗口；时钟、后台任务和假平台共用，从任何一个窗口 `pump` 都推进所有窗口，测试结束时一起检查、释放。新开的窗口是活动窗口，`activate()` 换活动窗口，`close_window()` 关掉一个窗口 |
-| 假平台 | `clipboard()`、`notifications()`、`set_file_picker_result(Selected([...]))` |
+| 假平台 | `clipboard()`、`clipboard_item()`、`notifications()`、`set_file_picker_result(Selected([...]))`、`file_prompts()`、`drag_out()` |
 | 快照 | `inspect(t.dump(), content=...)` 把元素树写成文本，`moon test --update` 更新 |
 | 多指手势 | `pinch`、`rotate`、`two_finger_pan`、`two_finger_tap`；`start_touches` 分步移动每根手指 |
 | 读屏 | `by_role(Button, name="保存")` 按读屏里的角色和名字找，`semantic` 取节点，`semantic_tap`、`semantic_increment`、`semantic_set_value` 执行读屏动作，`announcements()` 是播报过的内容；`expect_accessible()` 检查能操作的元素都有名字、图片都有描述 |
@@ -2107,7 +2116,7 @@ test "浅色和深色、鼠标和触屏下都能加一" {
 
 `kit` 包移植自 [gpui-kit](https://github.com/longbridge/gpui-kit)（Longbridge 的 GPUI 组件库，shadcn/ui 风格）的主题和组件，外观、配色、动画、键盘操作和各状态下的颜色都与它一致，gpui-kit 里这些组件的测试也一并移植成了 MoonBit 测试。简单的组件是 `RenderOnce`：在 `render` 里按当前状态构建，选中、开关、数值这些状态存在调用方的视图里，回调里改完再 `notify`，和前面手写的组件一样；下拉选择、列表、表格、菜单这类有内部状态的组件和 gpui-kit 一样，由一个状态实体（`SelectState`、`ListState`、`TableState`、`PopupMenu`）加每帧构建的元素组成。
 
-`moon run examples/kit_window --target native` 打开展示页，标题栏中间的标签栏切换十六页演示：基础组件、标签与滑块、弹层与提示、对话框、菜单、下拉选择、组合框、表格、导航、数据、输入与选择、轮播、图表、设置页、通知、停靠面板。
+`moon run examples/kit_window --target native` 打开展示页，标题栏中间的标签栏切换二十二页演示：基础组件、标签与滑块、弹层与提示、对话框、菜单、下拉选择、组合框、表格、导航、数据、输入与选择、轮播、图表、设置页、通知、停靠面板、手机滚动、剪贴板与文件、窗口、WebSocket、生命周期与链接、后台计算。
 
 ![组件库展示页：按钮、表单控件、角标和标签、提示条、标签栏、折叠面板](https://raw.githubusercontent.com/xlz-star/moonbow/main/docs/images/kit.png)
 
@@ -2757,7 +2766,7 @@ client.close() // 进行中的请求得到 Canceled
 |---|---|---|---|
 | macOS、iOS | `http/cupertino` | NSURLSession（临时会话） | 系统会把同名响应头合并：`Set-Cookie` 拆回逐条，其他头按名字排序 |
 | Android | `http/okhttp` | OkHttp 4.12，C 经由 JNI 调用 | 见下文 |
-| 鸿蒙 | `http/rcp` | HMS Remote Communication Kit 的 C 接口（API 13 起） | C 接口取不到版本号，默认 User-Agent 里的版本是 `0`。目前只做了编译和链接检查，没有在设备上实测 |
+| 鸿蒙 | `http/rcp` | HMS Remote Communication Kit 的 C 接口（API 13 起） | C 接口取不到版本号，默认 User-Agent 里的版本是 `0`。在模拟器上测过 GET 和图片下载，上传、取消和证书错误还没有在设备上测过 |
 | Windows | `http/winhttp` | WinHTTP | 使用系统的证书和代理设置 |
 | Linux | `http/curl` | 运行时加载的 libcurl（`libcurl.so.4`） | 不在链接时依赖 libcurl，没有安装时请求都得到 `Unavailable` |
 
@@ -3106,7 +3115,7 @@ fn machine_prefix() -> Bytes? {
 | `image` | 用 Wuffs 解码 PNG、JPEG、GIF、BMP、WebP，生成预乘 alpha 的 RGBA 和多级纹理，可以作为后台任务运行 |
 | `background` | C 线程池和消息流，结果在主线程交付 |
 | `process` | 子进程：后台写标准输入，按行读标准输出和标准错误 |
-| `worker` | 桌面端的 MoonBit 工作进程，按行交换请求和结果 |
+| `worker` | 在后台执行自己的 MoonBit 代码：按名字登记处理函数，进度、取消、多个工作端，支持桌面、手机和浏览器，见[后台计算](docs/worker.md) |
 | `gpu` | macOS 窗口使用 `MetalRenderer`，`Renderer` 在 Windows 使用 D3D11，其他平台使用 wgpu。`render_offscreen` 使用 wgpu。各后端共用图元编码、合批顺序和着色器源码 |
 | `platform` | AppKit 和 SDL3 事件循环，多窗口、输入和输入法、候选窗定位、系统剪贴板、文件选择、读屏、菜单栏、托盘、通知、自绘标题栏、原生视图、按需重绘 |
 | `ios` | UIKit 场景、Metal 窗口、触控、系统键盘与输入法、安全区和键盘避让、[平台通道与原生缓冲区](#ios-原生互操作) |
@@ -3117,6 +3126,11 @@ fn machine_prefix() -> Bytes? {
 | `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
 | `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
+| `websocket` | WebSocket 客户端：子协议、请求头、心跳、消息上限、待发字节数、测试用的 `Client::mock`，见 [WebSocket](docs/websocket.md) |
+| `websocket/system`、`websocket/cupertino`、`websocket/okhttp`、`websocket/netstack`、`websocket/winhttp`、`websocket/curl`、`websocket/browser` | 各平台的 WebSocket 实现，`websocket/system` 按平台选择 |
+| `paths` | 应用数据、缓存、文档和临时目录，支持桌面和移动端，见[本地存储](docs/storage.md) |
+| `prefs` | 普通键值存储，自动落盘，见[本地存储](docs/storage.md#键值存储-prefs)。密码和令牌用 `moonbow_secure_storage` |
+| `assets` | 读取随应用打包的图片、字体和数据文件，按屏幕倍率选图，见[应用资源和字体](docs/assets.md) |
 | `testing` | 界面测试：假时钟、确定性的后台任务、方块测试字体、假平台；找元素、点击、多指手势、按键、模拟移动端输入法、按读屏语义查找和操作；同一个应用里开多个窗口；多种子、多变体运行，元素树快照，点击区域和对比度检查，见[教程第 14 节](#14-测试与离屏渲染) |
 | `testing/golden` | 截图对比，只能在桌面上的测试里用，见[测试补充](docs/testing-golden-channel.md) |
 | `appinfo` | 应用的版本号、构建号、构建模式和编译期常量，由 mb 构建时写入，见[打包与发布](#打包与发布) |
@@ -3141,7 +3155,7 @@ fn machine_prefix() -> Bytes? {
 | `ios_bench` | iOS 模拟器 Release 下的[待办场景构建与原生调用测评](#移动端性能测评) | `sh tools/ios_bench/run.sh` |
 | `platform_input` | 拖放文件、剪贴板图片、通知、Dock 角标、窗口前台状态 | `moon run examples/platform_input --target native` |
 | `motion_window` | 动画演示：弹簧、过渡、进出场、关键帧、依次播放、错开延迟、展开、变换 | `moon run examples/motion_window --target native` |
-| `kit_window` | 组件库展示页：十六页演示，标题栏中间的标签栏切换，右上角切换浅色、深色主题 | `moon run examples/kit_window --target native` |
+| `kit_window` | 组件库展示页：二十二页演示，标题栏中间的标签栏切换，右上角切换浅色、深色主题 | `moon run examples/kit_window --target native` |
 | `web_kit_gallery`、`android_kit_gallery` | 同一份组件库展示页，在浏览器和 Android 上运行 | `scripts/web.sh serve examples/web_kit_gallery 8000`、`scripts/android.sh run examples/android_kit_gallery` |
 | `web_counter`、`web_lab` | 浏览器里的计数器；文本框、密码框、多指手势和拖放文件的验收页 | `scripts/web.sh serve examples/web_counter 8000` |
 | `macos_host`、`desktop_host` | 读屏、菜单栏、托盘、通知、自绘标题栏、原生视图和触控板手势，前者只在 macOS 上运行 | `moon run examples/desktop_host --target native` |
@@ -3208,7 +3222,7 @@ moon publish
 - 窗口默认按逻辑像素取整。高密度屏幕上如需保留文字宽度、小数行高或绘制单个设备像素的分隔线，可调用 `window.set_layout_rounding(false)`，再用 `1.0 / window.scale()` 设置线高。字形横向保留四分之一像素精度，纵向按最终基线和字形偏移就近对齐到设备像素。
 - 需要按逻辑像素对齐文字基线时，调用 `window.set_text_baseline_rounding(true)`。它先将字体高度取整，再平分剩余行距，把基线相对每行顶部的距离取整。文字和装饰线共用这条基线。该选项默认关闭，独立于布局取整，保留小数行高、滚动位置和输入框选区。直接调用 `text_system.paint` 时可传 `round_baseline=true`。
 - 移动端和 Web 只支持单窗口。各平台系统能力的支持情况见[教程第 16 节](#16-系统能力读屏语言手势菜单栏和原生视图)的表。代码编辑器没有补全、折叠和多光标。
-- 后台线程只能运行 C 代码，要等 MoonBit 官方的多线程方案。
+- `background` 线程池里的任务只能用 C 写。后台跑 MoonBit 代码用 `worker`，工作端里不能用 `ui`，也不能用 `moonbitlang/async` 的事件循环。
 - `vendor/` 下带着四个库的补丁版，上游发新版本时要重新比对补丁，见[内置的补丁版依赖](#内置的补丁版依赖)。
 
 ## 内置的补丁版依赖
@@ -3285,4 +3299,3 @@ Apache-2.0，见 [LICENSE](https://github.com/xlz-star/moonbow/blob/main/LICENSE
 - `ui` 里的动画（`easing.mbt`、`timing.mbt`、`motion*.mbt`）移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的 `gpui-base`（Apache-2.0，Longbridge），弹簧的解析解移植自 [gpui-ce](https://github.com/gpui-ce/gpui-ce) 的 `spring.rs`（Apache-2.0）。
 - `kit` 移植自 gpui-kit 的 `gpui-component`（Apache-2.0，Longbridge）；默认主题和 Tailwind 调色板由它的 `default-theme.json`、`default-colors.json` 生成。
 - `kit/editor` 的部分实现来自 mdp（MIT，Eric Hamiter）和 GPUI Notepad（MIT，Ashutosh Swamy）的移植版，许可见 `kit/editor/LICENSE-mdp` 和 `kit/editor/LICENSE-notepad`。
-- Windows 和 Linux 的文件选择使用 [`justjavac/dialog`](https://github.com/justjavac/moonbit-dialog)（MIT，`platform/LICENSE-dialog`）。
