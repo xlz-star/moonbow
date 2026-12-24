@@ -32,8 +32,17 @@ pub(all) struct WindowOptions {
   height : Float
   background : @scene.Rgba
   titlebar : @ui.TitlebarStyle
+  minimum : (Float, Float)?
+  maximum : (Float, Float)?
+  resizable : Bool
+  always_on_top : Bool
+  backdrop : @ui.WindowBackdrop
+  position : @ui.Point?
+  display : String?
+  state : @ui.WindowState
+  placement : @ui.WindowPlacement?
 }
-pub fn WindowOptions::new(title? : String, width? : Float, height? : Float, background? : @scene.Rgba, titlebar? : @ui.TitlebarStyle) -> Self
+pub fn WindowOptions::new(title? : String, width? : Float, height? : Float, background? : @scene.Rgba, titlebar? : @ui.TitlebarStyle, minimum? : (Float, Float), maximum? : (Float, Float), resizable? : Bool, always_on_top? : Bool, backdrop? : @ui.WindowBackdrop, position? : @ui.Point, display? : String, state? : @ui.WindowState, placement? : @ui.WindowPlacement) -> Self
 
 // Type aliases
 

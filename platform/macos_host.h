@@ -9,7 +9,8 @@
 
 // 向宿主事件队列投递一条事件，可以在任意线程调用；投递后唤醒主线程的事件循环，
 // `about_to_wait` 里由 MoonBit 用 `gpui_mbt_host_next_event` 取走。
-// kind：menu、tray_menu、tray_click、notification、locale、scrollers。
+// kind：menu、tray_menu、tray_click、notification、locale、scrollers、displays、geometry、open_link，
+// 以及 `desktop_io.mbt` 里的几种。
 void gpui_mbt_host_post(NSString *kind, NSString *payload);
 
 // 以 NUL 结尾的 UTF-8 的 Bytes 转成 NSString（空指针得到空串）。

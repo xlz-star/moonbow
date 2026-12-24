@@ -1,5 +1,9 @@
+import { resourceManager } from '@kit.LocalizationKit'
+
 export const start: (wake: () => void,
   receive: (kind: number, id: bigint, name: string, method: string, data: Uint8Array) => void) => number
+// 应用的 resourceManager，供 assets 包读取 rawfile，在 start 之前调用
+export const resources: (manager: resourceManager.ResourceManager) => void
 export const attach: (id: bigint, syncEditor: (focus: number, text: string | null, start: number,
   end: number, reset: boolean, x: number, y: number, height: number, options: number) => void,
   read: () => string, write: (text: string) => void, hasText: () => boolean) => void
@@ -28,3 +32,14 @@ export const accessibility: (active: boolean) => boolean
 export const accessibilityGeometry: (x: number, y: number, scale: number) => void
 // 系统语言偏好，从高到低，标签以逗号连接
 export const locale: (tags: string) => void
+// 应用目录，供 paths 包使用，在 start 之前调用
+export const directories: (files: string, cache: string, temp: string) => void
+// 系统设置里的字体大小，1 是标准大小
+export const textScale: (scale: number) => void
+// 应用级事件，由 GPUIAbility 调用。应用的状态：0 在前台 1 不能操作 2 在后台 3 即将结束
+export const lifecycle: (state: number) => void
+export const openLink: (url: string) => void
+// 放回系统保存的状态，start 之后、第一帧之前调用一次，没有时传空串
+export const restoreState: (text: string) => void
+// 系统要保存状态时取，没有要保存的是空串
+export const savedState: () => string

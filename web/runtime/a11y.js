@@ -276,6 +276,7 @@ export class A11yMirror {
     this.canvas.parentNode.insertBefore(this.root, this.canvas.nextSibling);
     this.root.addEventListener("click", (e) => this.onClick(e));
     this.root.addEventListener("keydown", (e) => this.onKey(e));
+    this.root.addEventListener("keyup", (e) => this.host.onKeyUp(e));
     this.root.addEventListener("focusin", (e) => this.onFocus(e));
     this.placeRoot();
     new ResizeObserver(() => this.placeRoot()).observe(this.canvas);

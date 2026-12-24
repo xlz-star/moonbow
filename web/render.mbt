@@ -34,6 +34,13 @@ const KIND_BACKDROP : Int32 = 6
 const KIND_BACKDROP_SHAPE : Int32 = 7
 
 ///|
+/// 多色标、径向和扫描渐变的矩形、精灵。`count` 是槽数，见 `@encode.GradientSlots`。
+const KIND_GRADIENT_QUAD : Int32 = 8
+
+///|
+const KIND_GRADIENT_SPRITE : Int32 = 9
+
+///|
 const EFFECT_BEGIN_LAYER : Int32 = 0
 
 ///|
@@ -51,6 +58,7 @@ priv struct Gfx {
   renderer : Int32
   staging : @encode.InstanceData
   blur : @encode.BlurPlan
+  gradients : @encode.GradientPlan
   /// 已经同步到 JS 的图集页版本
   mono_versions : Array[Int32]
   color_versions : Array[Int32]
@@ -64,6 +72,7 @@ fn Gfx::new(renderer : Int32) -> Gfx {
     renderer,
     staging: @encode.InstanceData::new(4),
     blur: @encode.BlurPlan::new(),
+    gradients: @encode.GradientPlan::new(),
     mono_versions: [],
     color_versions: [],
     images: @hashset.HashSet([]),
@@ -254,6 +263,28 @@ fn Gfx::upload(
     @encode.encode_images(staging, images)
     self.flush(KIND_IMAGE, images.length())
   }
+  let gradients = self.gradients
+  gradients.prepare(scene)
+  let slots = gradients.quads.count()
+  if slots > 0 {
+    staging.reset(slots, @encode.GRADIENT_STRIDE)
+    @encode.encode_gradient_quads(
+      staging,
+      gradients.quads,
+      scene.gradient_quads(),
+    )
+    self.flush(KIND_GRADIENT_QUAD, slots)
+  }
+  let slots = gradients.sprites.count()
+  if slots > 0 {
+    staging.reset(slots, @encode.GRADIENT_STRIDE)
+    @encode.encode_gradient_sprites(
+      staging,
+      gradients.sprites,
+      scene.gradient_sprites(),
+    )
+    self.flush(KIND_GRADIENT_SPRITE, slots)
+  }
   if self.renderer == RENDERER_WEBGPU {
     let blur = self.blur
     blur.prepare(
@@ -310,6 +341,7 @@ fn Gfx::present(
   self.sync_images(atlas)
   self.upload(scene, width, height)
   let offsets = self.blur.offsets
+  let gradients = self.gradients
   let mut backdrop = 0
   @encode.draw_batches(scene, (kind, start, count) => {
     match kind {
@@ -317,6 +349,14 @@ fn Gfx::present(
       Shadow => js_gfx_draw(KIND_SHADOW, 0, start, count)
       MonochromeSprite(page) => js_gfx_draw(KIND_SPRITE, page, start, count)
       PathSprite(page) => js_gfx_draw(KIND_PATH_SPRITE, page, start, count)
+      GradientQuad => {
+        let (first, slots) = gradients.quads.range(start, count)
+        js_gfx_draw(KIND_GRADIENT_QUAD, 0, first, slots)
+      }
+      GradientSprite(page) => {
+        let (first, slots) = gradients.sprites.range(start, count)
+        js_gfx_draw(KIND_GRADIENT_SPRITE, page, first, slots)
+      }
       PolychromeSprite(page) =>
         js_gfx_draw(KIND_POLY_SPRITE, page, start, count)
       Image(id) => js_gfx_draw(KIND_IMAGE, id, start, count)

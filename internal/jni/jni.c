@@ -57,6 +57,22 @@ jclass moonbow_jni_class(JNIEnv *env, const char *name) {
   return found;
 }
 
+// 没有公开接口能在拿不到 Activity 的地方取得 Application，ActivityThread 的这个静态方法
+// 各版本都有。
+jobject moonbow_jni_application(JNIEnv *env) {
+  jclass thread = moonbow_jni_class(env, "android.app.ActivityThread");
+  if (thread == NULL) return NULL;
+  jmethodID current = (*env)->GetStaticMethodID(env, thread, "currentApplication",
+                                                "()Landroid/app/Application;");
+  jobject app = current == NULL ? NULL : (*env)->CallStaticObjectMethod(env, thread, current);
+  (*env)->DeleteLocalRef(env, thread);
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionClear(env);
+    return NULL;
+  }
+  return app;
+}
+
 MOONBIT_FFI_EXPORT int32_t moonbow_jni_ready(void) { return vm != NULL && loader != NULL; }
 #else
 #include "moonbit.h"

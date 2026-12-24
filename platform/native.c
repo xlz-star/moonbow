@@ -4,6 +4,7 @@
 #include <string.h>
 #include "moonbit.h"
 #include "../background/background.h"
+#include "../internal/native_gpu/waker.h"
 
 // 仅在事件分发和更新对应窗口时选中。原生窗口的生命周期由 MoonBit 宿主管理。
 static SDL_Window *window;
@@ -27,6 +28,14 @@ static void host_post(const char *kind, const char *payload);
 static void ax_cache_geometry(SDL_Window *target);
 static void os_window_focus(int id, int gained);
 static SDL_HitTestResult SDLCALL frame_hit_test(SDL_Window *win, const SDL_Point *area, void *data);
+// 拖到别的应用（desktop_io.h.inc、windows_io.h.inc、linux_io.h.inc）
+static int io_filter_event(const SDL_Event *e, int32_t *i, float *p);
+static void io_drag_tick(void);
+// 窗口的创建、位置和弹层窗口在 sdl_windows.h.inc 里
+static SDL_Window *create_window(const char *title, float width, float height, int options, SDL_Window *parent);
+static SDL_Window *surface_owner(SDL_Window *target);
+static float window_unit(SDL_Window *target);
+static void drag_area_event(const SDL_Event *e);
 
 static moonbit_bytes_t copy_bytes(const void *src, size_t size) {
   if (!src || !size || size > INT32_MAX) return moonbit_empty_int8_array;
@@ -50,24 +59,20 @@ static void wake_main(void) {
   SDL_UnlockSpinlock(&wake_lock);
 }
 
-// `custom` 为真时窗口没有系统标题栏和边框（应用自己画标题栏，见 `TitlebarStyle::Custom`）：
-// 无边框、可缩放，四周的缩放边由命中测试提供。
-moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height, int32_t custom) {
-  SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+// 建好的窗口还没显示。`options` 的各位见 sdl_windows.h.inc 的 `OPEN_*`，`parent` 是父窗口的编号，没有时
+// 是 0。`OPEN_CUSTOM` 时窗口没有系统标题栏和边框（应用自己画标题栏，见 `TitlebarStyle::Custom`），四周的
+// 缩放边由命中测试提供。
+moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height, int32_t options, int32_t parent) {
   if (!SDL_Init(SDL_INIT_VIDEO)) return copy_text(SDL_GetError());
   host_init();
-  // Windows/X11 的窗口坐标通常是物理像素，Wayland 通常是逻辑像素。
-  float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-  if (scale <= 0) scale = 1;
-  SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | (custom ? SDL_WINDOW_BORDERLESS : 0);
-  SDL_Window *created = SDL_CreateWindow((const char *)title, SDL_max(1, SDL_roundf(width * scale)),
-      SDL_max(1, SDL_roundf(height * scale)), flags);
+  SDL_Window *created = create_window((const char *)title, width, height, options,
+      parent ? SDL_GetWindowFromID((SDL_WindowID)parent) : NULL);
   if (!created) {
     moonbit_bytes_t error = copy_text(SDL_GetError());
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return error;
   }
-  if (custom) SDL_SetWindowHitTest(created, frame_hit_test, NULL);
+  if (SDL_GetWindowFlags(created) & SDL_WINDOW_BORDERLESS) SDL_SetWindowHitTest(created, frame_hit_test, NULL);
   window = created;
   SDL_SetStringProperty(SDL_GetWindowProperties(window), title_key, (const char *)title);
   if (++live_windows > 1) return moonbit_empty_int8_array;
@@ -76,16 +81,13 @@ moonbit_bytes_t gpui_sdl_open(moonbit_bytes_t title, float width, float height, 
   queued = false;
   SDL_UnlockSpinlock(&wake_lock);
   gpui_bg_set_waker(wake_main);
+  gpui_native_set_waker(wake_main);
   return moonbit_empty_int8_array;
 }
 
 int32_t gpui_sdl_id(void) { return (int32_t)SDL_GetWindowID(window); }
 void gpui_sdl_select(int32_t id) { window = SDL_GetWindowFromID((SDL_WindowID)id); }
 void gpui_sdl_raise(void) { SDL_RaiseWindow(window); }
-void gpui_sdl_minimum(float width, float height) {
-  float scale = SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
-  SDL_SetWindowMinimumSize(window, SDL_roundf(width * scale), SDL_roundf(height * scale));
-}
 void gpui_sdl_title(moonbit_bytes_t title) {
   SDL_SetStringProperty(SDL_GetWindowProperties(window), title_key, (const char *)title);
   SDL_SetWindowTitle(window, (const char *)title);
@@ -150,12 +152,11 @@ float gpui_sdl_size(int32_t *size) {
   return display_scale();
 }
 
-static float logical_units(void) {
-  return SDL_GetWindowPixelDensity(window) / display_scale();
-}
+// 一个桌面坐标单位是多少逻辑像素。弹层窗口的内容按它所属窗口的缩放画。
+static float logical_units(void) { return 1 / window_unit(surface_owner(window)); }
 
 void gpui_sdl_cursor(int32_t icon) {
-  if (SDL_GetMouseFocus() != window) return;
+  if (surface_owner(SDL_GetMouseFocus()) != window) return;
   static const SDL_SystemCursor styles[] = { SDL_SYSTEM_CURSOR_DEFAULT,
     SDL_SYSTEM_CURSOR_POINTER, SDL_SYSTEM_CURSOR_TEXT,
     SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE };
@@ -197,31 +198,54 @@ static const char *key_name(SDL_KeyboardEvent *key) {
   }
 }
 
+// 按着 Ctrl 或 Super 时这个键在当前布局下连同 Shift、AltGr 打出的字符，给 `ctrl-/`（德语键盘上是
+// Ctrl+Shift+7）这样的绑定匹配。不按它们时文字从 SDL_EVENT_TEXT_INPUT 来，这里为空
+static char key_char[8];
+moonbit_bytes_t gpui_sdl_key_char(void) { return copy_text(key_char); }
+
+static void set_key_char(const SDL_KeyboardEvent *key) {
+  key_char[0] = 0;
+  if (!(key->mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) return;
+  SDL_Keycode code = SDL_GetKeyFromScancode(key->scancode, key->mod & (SDL_KMOD_SHIFT | SDL_KMOD_MODE), false);
+  // 控制字符和没有字符的键（带扫描码标志）不算
+  if (code < 0x20 || code == 0x7F || code > 0x10FFFF) return;
+  *SDL_UCS4ToUTF8(code, key_char) = 0;
+}
+
 static int modifiers(SDL_Keymod m) {
   return ((m & SDL_KMOD_CTRL) ? 1 : 0) | ((m & SDL_KMOD_ALT) ? 2 : 0) |
       ((m & SDL_KMOD_SHIFT) ? 4 : 0) | ((m & SDL_KMOD_GUI) ? 8 : 0);
 }
 
-// 返回值与 sdl.mbt 的事件分发对应。-1 无限等待，0 只取已排队的事件。
-// i[0] 是修饰键，i[1..2] 是按钮、重复标志或预编辑选区。p 是位置和滚动量。
+// 返回值与 sdl.mbt 的事件分发对应。-1 无限等待，0 只取已排队的事件，-2 只取 SDL 队列里的、不向系统
+// 要新的（在系统的模态循环里，系统消息由它分发）。
+// i[0] 是修饰键，i[1..2] 是按钮、重复标志和扫描码，或预编辑选区。p 是位置和滚动量。
 int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
   SDL_Event e;
-  if (!(timeout == 0 ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, timeout))) return 0;
+  if (timeout == -2) {
+    if (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) <= 0) return 0;
+  } else if (!(timeout == 0 ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, timeout))) return 0;
   i[3] = 0;
+  if (e.type >= SDL_EVENT_DISPLAY_FIRST && e.type <= SDL_EVENT_DISPLAY_LAST) return 27;
+  drag_area_event(&e);
   if (e.type != SDL_EVENT_USER && e.type != SDL_EVENT_SYSTEM_THEME_CHANGED && e.type != SDL_EVENT_QUIT &&
-      e.type != SDL_EVENT_LOCALE_CHANGED) {
+      e.type != SDL_EVENT_LOCALE_CHANGED && e.type != SDL_EVENT_KEYMAP_CHANGED) {
     SDL_Window *target = SDL_GetWindowFromEvent(&e);
     if (!target) return 1;
     window = target;
     i[3] = (int32_t)SDL_GetWindowID(target);
   }
+  int drag = io_filter_event(&e, i, p);
+  if (drag) return drag;
   switch (e.type) {
     case SDL_EVENT_USER:
       SDL_LockSpinlock(&wake_lock);
       queued = false;
       SDL_UnlockSpinlock(&wake_lock);
+      io_drag_tick();
       return 1;
     case SDL_EVENT_QUIT: return 20;
+    case SDL_EVENT_KEYMAP_CHANGED: return 26;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return 2;
     case SDL_EVENT_LOCALE_CHANGED: return 21;
 #if SDL_VERSION_ATLEAST(3, 4, 0)
@@ -256,8 +280,10 @@ int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
       i[0] = modifiers(e.key.mod);
       i[1] = e.key.repeat;
-      event_text = e.key.down ? key_name(&e.key) : NULL;
-      return event_text ? 12 : 13;
+      i[2] = e.key.scancode;
+      event_text = key_name(&e.key);
+      set_key_char(&e.key);
+      return !event_text ? 13 : e.key.down ? 12 : 25;
     case SDL_EVENT_TEXT_INPUT:
       event_text = e.text.text;
       return 14;
@@ -270,7 +296,7 @@ int32_t gpui_sdl_event(int32_t timeout, int32_t *i, float *p) {
       p[0] = e.drop.x * logical_units(); p[1] = e.drop.y * logical_units();
       if (e.type == SDL_EVENT_DROP_BEGIN) return 16;
       if (e.type == SDL_EVENT_DROP_POSITION) return 17;
-      if (e.type == SDL_EVENT_DROP_COMPLETE) return 19;
+      if (e.type == SDL_EVENT_DROP_COMPLETE) { i[1] = 0; return 19; }
       event_text = e.drop.data;
       return 18;
     default: return 1;
@@ -325,11 +351,16 @@ void gpui_mbt_badge(moonbit_bytes_t text) {
 }
 
 #include "sdl_host.h.inc"
+#include "desktop_io.h.inc"
+#include "sdl_windows.h.inc"
 #ifdef _WIN32
 #include "windows.h.inc"
 #include "windows_host.h.inc"
+#include "windows_io.h.inc"
 #else
 #include "linux.h.inc"
 #include "linux_host.h.inc"
+#include "linux_io.h.inc"
 #endif
+#include "links.h.inc"
 #endif

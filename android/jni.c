@@ -1,6 +1,6 @@
 #if defined(__ANDROID__)
-#include <android/looper.h>
 #include <android/log.h>
+#include <android/looper.h>
 #include <android/native_window_jni.h>
 #include <errno.h>
 #include <jni.h>
@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include "moonbit.h"
 #include "../background/background.h"
+#include "../internal/native_gpu/waker.h"
 
 int gpui_moon_main(int argc, char **argv);
 
@@ -23,6 +24,10 @@ typedef void (*Views)(int32_t, moonbit_string_t, moonbit_string_t);
 typedef moonbit_string_t (*Hit)(float, float);
 typedef int32_t (*Access)(int32_t, int64_t, int32_t, double, double, moonbit_string_t);
 typedef void (*Locale)(moonbit_string_t);
+typedef void (*TextScale)(float);
+typedef void (*Lifecycle)(int32_t);
+typedef void (*TextEvent)(moonbit_string_t);
+typedef moonbit_string_t (*SavedState)(void);
 static Frame frame;
 static Event event;
 static Edit edit;
@@ -34,6 +39,11 @@ static Views host_views;
 static Hit host_hit;
 static Access host_access;
 static Locale host_locale;
+static TextScale host_text_scale;
+static Lifecycle host_lifecycle;
+static TextEvent host_open_link, host_restore;
+static SavedState host_saved_state;
+static int host_current;  // GPUIActivity 会报告应用级事件，不是旧版本
 static jint background;
 static jboolean cupertino_scroll;
 
@@ -45,9 +55,8 @@ static jmethodID receive;
 static ANativeWindow *window;
 static jmethodID wake, sync_editor, clipboard_text, clipboard_has_text, set_clipboard_text;
 static jmethodID sync_platform_views, show_edit_menu, hide_edit_menu, show_magnifier;
-static jmethodID accessibility_update, accessibility_announce, apply_background;
+static jmethodID accessibility_update, accessibility_announce, apply_background, render_unavailable;
 static int wake_fd;
-void gpui_android_set_frame_waker(void (*wake)(void));
 
 // 后台线程只写计数器，多次完成合并为一次唤醒。只有主线程能访问 JNI 和 MoonBit。
 static void wake_main(void) {
@@ -71,7 +80,7 @@ static uint32_t channel(float value) {
 
 void gpui_android_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
                       Pointer touch, Menu edit_menu, Views native_views, Hit view_at,
-                      Access accessibility, Locale languages,
+                      Access accessibility, Locale languages, TextScale text_scale,
                       int32_t cupertino, float r, float g, float b, float a) {
   frame = draw;
   event = input;
@@ -84,10 +93,21 @@ void gpui_android_run(Frame draw, Event input, Edit text, Key press, Deliver rep
   host_hit = view_at;
   host_access = accessibility;
   host_locale = languages;
+  host_text_scale = text_scale;
   cupertino_scroll = cupertino != 0;
   background = (jint)((channel(a) << 24) | (channel(r) << 16) | (channel(g) << 8) | channel(b));
   gpui_bg_set_waker(wake_main);
-  gpui_android_set_frame_waker(wake_main);
+  gpui_native_set_waker(wake_main);
+}
+
+// 应用级事件：生命周期、链接、状态恢复，见 internal/mobile/app_events.mbt。和 gpui_android_run 分开
+// 登记，旧的 GPUIActivity 不调用它们。
+void gpui_mobile_bind_app_events(Lifecycle lifecycle, TextEvent open_link, SavedState saved_state,
+                                 TextEvent restore) {
+  host_lifecycle = lifecycle;
+  host_open_link = open_link;
+  host_saved_state = saved_state;
+  host_restore = restore;
 }
 
 static void fail(JNIEnv *env, const char *reason) {
@@ -112,6 +132,9 @@ JNIEXPORT jint JNICALL Java_dev_gpui_GPUIActivity_nativeStart(JNIEnv *env, jclas
   accessibility_update = (*env)->GetMethodID(env, cls, "accessibilityUpdate", "(Ljava/lang/String;)V");
   accessibility_announce = (*env)->GetMethodID(env, cls, "accessibilityAnnounce", "(Ljava/lang/String;Z)V");
   apply_background = (*env)->GetMethodID(env, cls, "setBackground", "(I)V");
+  // 旧的 GPUIActivity 没有这个方法，那时只写日志。
+  render_unavailable = (*env)->GetMethodID(env, cls, "setRenderUnavailable", "(Z)V");
+  if (!render_unavailable) (*env)->ExceptionClear(env);
   ALooper *looper = ALooper_forThread();
   wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   if (!looper || wake_fd < 0 || ALooper_addFd(looper, wake_fd, ALOOPER_POLL_CALLBACK,
@@ -138,6 +161,13 @@ void gpui_mobile_set_background(float r, float g, float b, float a) {
   (*main_env)->CallVoidMethod(main_env, activity, apply_background, background);
 }
 
+// 应用从来没有画出过画面，或者后来画出来了：在 `frame` 里同步调用，Java 侧等 nativeFrame 返回之后
+// 再弹出或关掉提示。
+void gpui_android_render_unavailable(int32_t visible) {
+  if (!activity || !render_unavailable) return;
+  (*main_env)->CallVoidMethod(main_env, activity, render_unavailable, (jboolean)(visible != 0));
+}
+
 JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeAttach(JNIEnv *env, jobject self,
                                                                jobject surface) {
   window = ANativeWindow_fromSurface(env, surface);
@@ -162,6 +192,12 @@ JNIEXPORT jdouble JNICALL Java_dev_gpui_GPUIActivity_nativeFrame(JNIEnv *env, jc
     jint width, jint height, jfloat scale, jint traits) {
   (void)env;
   (void)cls;
+  if (!host_current) {
+    host_current = 1;
+    __android_log_print(ANDROID_LOG_WARN, "Moonbow",
+                        "工程里的 GPUIActivity 是旧版本，应用收不到生命周期和链接，也不能恢复状态。"
+                        "请把宿主文件和 libgpui.so 一起更新，见 docs/lifecycle.md");
+  }
   return frame((uintptr_t)window, width, height, scale, traits);
 }
 
@@ -190,18 +226,6 @@ static moonbit_string_t to_moon(jstring text) {
 
 static jstring from_moon(moonbit_string_t text) {
   return (*main_env)->NewString(main_env, text, Moonbit_array_length(text));
-}
-
-// 帧内只记录错误，窗口由 Java 在 nativeFrame 返回后断开。
-void gpui_android_render_error(moonbit_string_t message) {
-  JNIEnv *env = main_env;
-  jstring reason = from_moon(message);
-  const char *text = (*env)->GetStringUTFChars(env, reason, NULL);
-  if (text) {
-    __android_log_write(ANDROID_LOG_ERROR, "Moonbow GLES", text);
-    (*env)->ReleaseStringUTFChars(env, reason, text);
-  }
-  (*env)->DeleteLocalRef(env, reason);
 }
 
 // 业务消息与帧、触摸和输入法分开。异步使用的数据在穿过 JNI 时复制一次。
@@ -290,6 +314,45 @@ JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeLocale(JNIEnv *env, jcla
   (void)env;
   (void)cls;
   host_locale(to_moon(tags));
+}
+
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeTextScale(JNIEnv *env, jclass cls,
+    jfloat scale) {
+  (void)env;
+  (void)cls;
+  host_text_scale(scale);
+}
+
+// 每次创建 Activity 都调用，第一帧之前。应用已经在运行时框架忽略它。
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeRestoreState(JNIEnv *env, jclass cls,
+    jstring text) {
+  (void)env;
+  (void)cls;
+  host_current = 1;
+  host_restore(to_moon(text));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_gpui_GPUIActivity_nativeSavedState(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  moonbit_string_t text = host_saved_state();
+  jstring result = Moonbit_array_length(text) ? from_moon(text) : NULL;
+  moonbit_decref(text);
+  return result;
+}
+
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeLifecycle(JNIEnv *env, jclass cls,
+    jint state) {
+  (void)env;
+  (void)cls;
+  host_lifecycle(state);
+}
+
+JNIEXPORT void JNICALL Java_dev_gpui_GPUIActivity_nativeOpenLink(JNIEnv *env, jclass cls,
+    jstring url) {
+  (void)env;
+  (void)cls;
+  host_open_link(to_moon(url));
 }
 
 void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t changed,

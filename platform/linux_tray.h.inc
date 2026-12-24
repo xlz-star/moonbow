@@ -903,6 +903,7 @@ static void lx_handle_session(DBusMessage *m) {
     (void)ns;
     if (key && !strcmp(key, "enable-animations")) host_post("reduce_motion", "");
     else if (key && !strcmp(key, "overlay-scrolling")) host_post("scrollers", "");
+    else if (key && !strcmp(key, "text-scaling-factor")) host_post("text_scale", "");
   } else if (!strcmp(iface, "org.freedesktop.DBus.Properties") && !strcmp(member, "PropertiesChanged") && path &&
       !strcmp(path, "/org/a11y/bus")) {
     if (!dbus.iter_init(m, &it)) return;

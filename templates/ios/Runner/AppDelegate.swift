@@ -10,8 +10,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let engine = GPUIEngine.shared
-        // 冷启动带来的链接先交给插件（插件声明了 open_url 时需要）。
-        engine.plugins.open(connectionOptions.urlContexts)
+        // 放回系统保存的状态，收下启动应用的链接。
+        engine.connect(session, connectionOptions)
         let root = engine.makeViewController()
         registerNativeServices(engine.messenger, root: root)
         let window = UIWindow(windowScene: scene)
@@ -20,8 +20,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
     }
 
+    // 应用已在运行时收到的链接：自定义协议，和关联域名的 Universal Links。
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-        // 插件没有处理的链接留给应用自己处理。
-        _ = contexts.subtracting(GPUIEngine.shared.plugins.open(contexts))
+        GPUIEngine.shared.open(contexts)
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        GPUIEngine.shared.open(userActivity)
+    }
+
+    // 退到后台时系统保存它，被系统回收后再打开时经 connect 放回来。
+    func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
+        GPUIEngine.shared.stateRestorationActivity
     }
 }

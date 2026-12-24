@@ -1,10 +1,10 @@
 import {
-  "justjavac/dialog",
-  "moonbitlang/x/path",
   "xlz-star/moonbow/gpu",
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/internal/a11y",
+  "xlz-star/moonbow/internal/recovery",
+  "xlz-star/moonbow/internal/worker" @worker_host,
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/vendor/window/core",
@@ -12,14 +12,12 @@ import {
   "xlz-star/moonbow/vendor/window/macos",
   "moonbit-community/clipboard",
   "Milky2018/windowing",
+  "moonbitlang/core/encoding/utf16",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
-
-import {
-  "moonbitlang/core/json",
-} for "wbtest"
 
 supported_targets = "native"
 
@@ -33,6 +31,9 @@ options(
     "macos_notify.c",
     "macos_accessibility.c",
     "macos_views.c",
+    "macos_transfer.c",
+    "macos_windows.c",
+    "macos_links.c",
   ],
   link: { "native": { "stub-cc-flags": "${build.PLATFORM_FLAGS}" } },
 )

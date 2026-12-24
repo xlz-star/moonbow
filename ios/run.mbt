@@ -28,9 +28,9 @@ extern "C" fn application_main(
 ) -> Bool = "gpui_ios_run"
 
 ///|
-/// 把新增的入口登记给 UIKit 宿主：原始触点、系统编辑菜单、原生视图、读屏动作、系统语言。
-/// 必须在 `application_main` 之前调用；回调都在主线程运行。
-#borrow(pointer, menu_action, menu_dismissed, view_event, view_hit_test, views_reset, accessibility_active, accessibility_action, accessibility_dismiss, locales)
+/// 把新增的入口登记给 UIKit 宿主：原始触点、系统编辑菜单、原生视图、读屏动作、系统语言、
+/// 系统文字大小。必须在 `application_main` 之前调用；回调都在主线程运行。
+#borrow(pointer, menu_action, menu_dismissed, view_event, view_hit_test, views_reset, accessibility_active, accessibility_action, accessibility_dismiss, locales, text_scale)
 extern "C" fn bind_host(
   pointer : FuncRef[(Int32, Int32, Float, Float, Double, Bool) -> Bool],
   menu_action : FuncRef[(Int32, Int32) -> Bool],
@@ -42,6 +42,7 @@ extern "C" fn bind_host(
   accessibility_action : FuncRef[(String, Int32, Int32, String) -> Bool],
   accessibility_dismiss : FuncRef[() -> Bool],
   locales : FuncRef[(String) -> Unit],
+  text_scale : FuncRef[(Float) -> Unit],
 ) -> Unit = "gpui_ios_bind_host"
 
 ///|
@@ -98,6 +99,9 @@ pub fn run(
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
 ) -> Unit {
+  if @worker_host.refuse_ui() {
+    return
+  }
   guard @host.IOS else {
     abort("请使用 scripts/ios.sh 为 iOS 构建应用")
   }
@@ -110,6 +114,7 @@ pub fn run(
   })
   register_accessibility()
   @mobile.start(app, init, background)
+  install_clipboard(app)
   bind_host(
     (phase, id, x, y, time, more) => {
       @mobile.pointer(phase, id, x, y, time, more)
@@ -123,6 +128,7 @@ pub fn run(
     (id, code, arg, text) => accessibility_action(id, code, arg, text),
     () => accessibility_dismiss(),
     tags => set_system_locales(tags),
+    scale => @mobile.set_system_text_scale(scale),
   )
   let embedded = application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),

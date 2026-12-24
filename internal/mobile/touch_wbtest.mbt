@@ -188,3 +188,33 @@ test "底栏跨帧接管子项横拖，越界松手，轻点只点击一次，�
   assert_eq(bar, [Down(p), Cancel, Down(p), Cancel, Down(p), Cancel])
   assert_eq(clicks.val, 1)
 }
+
+///|
+test "收到内存警告：前台只清掉没在显示的图片" {
+  let window = @ui.Window::new(@ui.App::new())
+  running.val = Some(
+    Host::new(window, (_, _) => (), @scene.rgb(0xFFFFFFU), _ => (), (_, _, _) => {
+      fail("这个测试不绘制")
+    }),
+  )
+  let picture = (key : String) => {
+    let source : @ui.ImageSource = Rgba(
+      key~,
+      width=2,
+      height=2,
+      pixels=Bytes::make(16, b'\xFF'),
+    )
+    @ui.img(source).size(20.0)
+  }
+  window.draw(
+    @ui.div().child(picture("a")).child(picture("b")).into_any(),
+    100.0,
+    100.0,
+    1.0,
+  )
+  window.draw(@ui.div().child(picture("a")).into_any(), 100.0, 100.0, 1.0)
+  assert_eq(window.atlas().image_ids().length(), 2)
+  event(7, 1.0, 0.0, 0.0, 0.0) |> ignore
+  assert_eq(window.atlas().image_ids(), [window.scene().images()[0].image])
+  stop()
+}

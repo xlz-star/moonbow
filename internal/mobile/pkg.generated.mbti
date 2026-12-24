@@ -57,7 +57,11 @@ pub fn set_magnifier_sink((Bool, Float, Float, Float, Float, Float, Float, Float
 
 pub fn set_platform_view_sink((String) -> Unit) -> Unit
 
+pub fn set_render_unavailable_sink((Bool) -> Unit) -> Unit
+
 pub fn set_system_locale_tags(Array[String]) -> Unit
+
+pub fn set_system_text_scale(Float) -> Unit
 
 pub fn start(@ui.App, (@ui.Window, @ui.App) -> Unit, @scene.Rgba, on_render_error? : (String) -> Unit) -> Unit
 

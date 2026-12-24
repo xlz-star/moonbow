@@ -326,13 +326,15 @@ static uint64_t parse_u64(const char *s) {
 // ---- 窗口外壳（自绘标题栏） ----
 
 static void os_start_move(SDL_Window *target);
+static SDL_HitTestResult drag_area_hit(SDL_Window *target, const SDL_Point *at);
 
-// 自绘标题栏的窗口没有系统边框：四周用 SDL 的命中测试画出缩放边。标题栏的拖动不走这里，
-// 由 `WindowChrome::start_move` 在鼠标按下并移动后调用 `gpui_host_window_op(id, 0)`。
+// 自绘标题栏的窗口没有系统边框：四周用 SDL 的命中测试画出缩放边。标题栏的拖动在 Wayland 上也走这里
+// （`drag_area_hit`），其余平台由 `WindowChrome::start_move` 在鼠标按下并移动后调用 `gpui_host_window_op(id, 0)`。
 static SDL_HitTestResult SDLCALL frame_hit_test(SDL_Window *win, const SDL_Point *area, void *data) {
   (void)data;
   SDL_WindowFlags flags = SDL_GetWindowFlags(win);
-  if (flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) return SDL_HITTEST_NORMAL;
+  if (flags & SDL_WINDOW_FULLSCREEN) return SDL_HITTEST_NORMAL;
+  if ((flags & SDL_WINDOW_MAXIMIZED) || !(flags & SDL_WINDOW_RESIZABLE)) return drag_area_hit(win, area);
   int w = 0, h = 0;
   SDL_GetWindowSize(win, &w, &h);
   float scale = SDL_GetWindowDisplayScale(win) / SDL_GetWindowPixelDensity(win);
@@ -348,7 +350,7 @@ static SDL_HitTestResult SDLCALL frame_hit_test(SDL_Window *win, const SDL_Point
   if (bottom) return SDL_HITTEST_RESIZE_BOTTOM;
   if (left) return SDL_HITTEST_RESIZE_LEFT;
   if (right) return SDL_HITTEST_RESIZE_RIGHT;
-  return SDL_HITTEST_NORMAL;
+  return drag_area_hit(win, area);
 }
 
 // 窗口操作：0 开始系统拖动，1 最小化，2 最大化或还原，3 是否最大化，4 是否全屏，5 切换全屏。

@@ -8,6 +8,8 @@ pub fn pack_floats(FixedArray[Float], Int32) -> String
 
 pub fn unpack_bytes(String, Int32, start? : Int32) -> Bytes
 
+pub fn unpack_into(String, FixedArray[Byte], Int32, Int32, start? : Int32) -> Unit
+
 // Errors
 
 // Types and methods

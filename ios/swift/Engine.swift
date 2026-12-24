@@ -41,6 +41,9 @@ final class GPUIEngine {
         })
         let status = gpui_moon_main(CommandLine.argc, CommandLine.unsafeArgv)
         precondition(status == 0, "MoonBit initialization failed")
+        if !gpui_ios_scene_connected() {
+            NSLog("Moonbow: SceneDelegate 没有调用 GPUIEngine.shared.connect，应用收不到启动它的链接，也不能恢复状态，见 docs/lifecycle.md")
+        }
     }
 
     func makeViewController() -> GPUIViewController {

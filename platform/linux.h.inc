@@ -1,45 +1,60 @@
-// GNOME 的桌面设置（减少动画、滚动条样式）。SDL 本身没有这些接口，通过可选的 GSettings 读取。
+// GNOME 的桌面设置（减少动画、滚动条样式、文字大小）。SDL 本身没有这些接口，通过可选的 GSettings 读取。
 #include <dlfcn.h>
 
-// 读 GSettings 的布尔项。库、方案或键不存在时返回 0（`*value` 不改）。
-static int gio_boolean(const char *schema_id, const char *key, int *value) {
+static void *gio_symbol(const char *name) {
   // GSettings 能启动进程级的 D-Bus 工作线程，不能在读取完后卸载它。
   static void *gio;
   if (!gio) gio = dlopen("libgio-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
-  if (!gio) return 0;
-  void *(*get_source)(void) = dlsym(gio, "g_settings_schema_source_get_default");
-  void *(*lookup)(void *, const char *, int) = dlsym(gio, "g_settings_schema_source_lookup");
-  int (*has_key)(void *, const char *) = dlsym(gio, "g_settings_schema_has_key");
-  void (*release_schema)(void *) = dlsym(gio, "g_settings_schema_unref");
-  void *(*create)(void *, void *, const char *) = dlsym(gio, "g_settings_new_full");
-  int (*read_bool)(void *, const char *) = dlsym(gio, "g_settings_get_boolean");
-  void (*release)(void *) = dlsym(gio, "g_object_unref");
-  int found = 0;
-  if (get_source && lookup && has_key && create && read_bool && release && release_schema) {
-    void *source = get_source();
-    void *schema = source ? lookup(source, schema_id, 1) : NULL;
-    if (schema) {
-      if (has_key(schema, key)) {
-        void *settings = create(schema, NULL, NULL);
-        *value = read_bool(settings, key) != 0;
-        release(settings);
-        found = 1;
-      }
-      release_schema(schema);
-    }
-  }
-  return found;
+  return gio ? dlsym(gio, name) : NULL;
 }
 
-int32_t gpui_sdl_reduce_motion(void) {
-  int enabled = 1;
-  return gio_boolean("org.gnome.desktop.interface", "enable-animations", &enabled) && !enabled;
+// 打开界面设置，读完用 `gio_release` 释放。库、方案或键不存在时返回 NULL。
+static void *gio_interface_settings(const char *key) {
+  void *(*get_source)(void) = gio_symbol("g_settings_schema_source_get_default");
+  void *(*lookup)(void *, const char *, int) = gio_symbol("g_settings_schema_source_lookup");
+  int (*has_key)(void *, const char *) = gio_symbol("g_settings_schema_has_key");
+  void (*release_schema)(void *) = gio_symbol("g_settings_schema_unref");
+  void *(*create)(void *, void *, const char *) = gio_symbol("g_settings_new_full");
+  if (!get_source || !lookup || !has_key || !release_schema || !create || !gio_symbol("g_object_unref")) return NULL;
+  void *source = get_source();
+  void *schema = source ? lookup(source, "org.gnome.desktop.interface", 1) : NULL;
+  if (!schema) return NULL;
+  void *settings = has_key(schema, key) ? create(schema, NULL, NULL) : NULL;
+  release_schema(schema);
+  return settings;
 }
+
+static void gio_release(void *settings) {
+  void (*release)(void *) = gio_symbol("g_object_unref");
+  release(settings);
+}
+
+// 读布尔项，读不到时返回 `fallback`。
+static int gio_boolean(const char *key, int fallback) {
+  int (*read)(void *, const char *) = gio_symbol("g_settings_get_boolean");
+  void *settings = read ? gio_interface_settings(key) : NULL;
+  if (!settings) return fallback;
+  int value = read(settings, key) != 0;
+  gio_release(settings);
+  return value;
+}
+
+int32_t gpui_sdl_reduce_motion(void) { return !gio_boolean("enable-animations", 1); }
 
 // “显示滚动条”：GNOME 的 overlay-scrolling 关闭时滚动条一直显示。读不到时按覆盖式（滚动时显示）。
-int32_t gpui_host_scrollbar_always(void) {
-  int overlay = 1;
-  return gio_boolean("org.gnome.desktop.interface", "overlay-scrolling", &overlay) && !overlay;
+int32_t gpui_host_scrollbar_always(void) { return !gio_boolean("overlay-scrolling", 1); }
+
+// 文字大小：GNOME 的 text-scaling-factor。X11（包括 XWayland）上桌面已经把它乘进 Xft.dpi，SDL 的
+// 显示缩放取自那里，整个界面都跟着放大，这里再报一次就放大两遍。
+float gpui_host_text_scale(void) {
+  const char *driver = SDL_GetCurrentVideoDriver();
+  if (driver && !strcmp(driver, "x11")) return 1;
+  double (*read)(void *, const char *) = gio_symbol("g_settings_get_double");
+  void *settings = read ? gio_interface_settings("text-scaling-factor") : NULL;
+  if (!settings) return 1;
+  double value = read(settings, "text-scaling-factor");
+  gio_release(settings);
+  return (float)value;
 }
 
 moonbit_bytes_t gpui_mbt_clipboard_png(void) {

@@ -58,6 +58,44 @@ int32_t gpui_host_scrollbar_always(void) {
   return win_registry_dword(L"Control Panel\\Accessibility", L"DynamicScrollbars", &dynamic) && dynamic == 0;
 }
 
+// 文字大小：设置 > 辅助功能 > 文本大小，存在 HKCU 的 Accessibility\TextScaleFactor（百分比，100 到 225，
+// 没改过时没有这一项）。Win32 没有对应的接口，改动时也不一定广播 WM_SETTINGCHANGE，所以监视注册表。
+static HKEY win_text_key;
+static HANDLE win_text_event;
+static SDL_AtomicInt win_text_changed;
+
+static void CALLBACK win_text_scale_changed(void *data, BOOLEAN timed_out) {
+  (void)data;
+  (void)timed_out;
+  SDL_SetAtomicInt(&win_text_changed, 1);
+  host_post("text_scale", "");
+}
+
+// 登记一次改动通知，触发之后要重新登记。还没有 Accessibility 这个键时等它在上一级里出现。
+static void win_watch_text_scale(void) {
+  if (win_text_key) RegCloseKey(win_text_key);
+  win_text_key = NULL;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility", 0, KEY_NOTIFY, &win_text_key) == ERROR_SUCCESS) {
+    RegNotifyChangeKeyValue(win_text_key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, win_text_event, TRUE);
+  } else if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft", 0, KEY_NOTIFY, &win_text_key) == ERROR_SUCCESS) {
+    RegNotifyChangeKeyValue(win_text_key, FALSE, REG_NOTIFY_CHANGE_NAME, win_text_event, TRUE);
+  }
+}
+
+// 主线程调用。先登记再读，两步之间的改动会再触发一次。
+float gpui_host_text_scale(void) {
+  if (!win_text_event) {
+    HANDLE wait;
+    win_text_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (win_text_event && RegisterWaitForSingleObject(&wait, win_text_event, win_text_scale_changed, NULL, INFINITE, WT_EXECUTEDEFAULT))
+      SDL_SetAtomicInt(&win_text_changed, 1);
+  }
+  if (SDL_SetAtomicInt(&win_text_changed, 0)) win_watch_text_scale();
+  DWORD percent = 100;
+  win_registry_dword(L"Software\\Microsoft\\Accessibility", L"TextScaleFactor", &percent);
+  return percent / 100.0f;
+}
+
 // ---- 菜单栏（HMENU） ----
 
 #define WIN_MENU_BASE 0x4000
@@ -910,6 +948,7 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // 系统设置变了：语言（"intl"）、减少动态效果、滚动条样式，值都在 MoonBit 一侧重新读
       if (lp && !wcscmp((const WCHAR *)lp, L"intl")) host_post("locale", "");
       else if (wp == SPI_SETCLIENTAREAANIMATION) host_post("reduce_motion", "");
+      else if (wp == SPI_SETWORKAREA) host_post("displays", "");
       else if (!lp || (lp && !wcscmp((const WCHAR *)lp, L"Accessibility"))) host_post("scrollers", "");
       break;
     case WM_NCDESTROY: {
@@ -920,6 +959,90 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     default: break;
   }
   return CallWindowProcW(h->prev, hwnd, msg, wp, lp);
+}
+
+// ---- 显示器、透明窗口和弹层窗口 ----
+
+// 显示器的设备接口路径（含型号和连接的端口），重启后不变。
+static void os_display_id(const SDL_Rect *bounds, char *out, size_t size) {
+  RECT area = { bounds->x, bounds->y, bounds->x + bounds->w, bounds->y + bounds->h };
+  MONITORINFOEXW info;
+  info.cbSize = sizeof(info);
+  DISPLAY_DEVICEW device = { .cb = sizeof(device) };
+  out[0] = 0;
+  if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&info)) return;
+  if (!EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME)) return;
+  if (!WideCharToMultiByte(CP_UTF8, 0, device.DeviceID, -1, out, (int)size, NULL, NULL)) out[0] = 0;
+}
+
+static int os_transparent(void) { return 1; }
+
+// 系统背景材质要 Windows 11 22H2（内部版本 22621）。
+static int os_backdrop(SDL_Window *target, int kind) {
+  typedef struct { int left, right, top, bottom; } Margins;
+  typedef HRESULT(WINAPI * SetAttribute)(HWND, DWORD, LPCVOID, DWORD);
+  typedef HRESULT(WINAPI * ExtendFrame)(HWND, const Margins *);
+  typedef LONG(WINAPI * GetVersionFn)(OSVERSIONINFOW *);
+  static int ready;
+  static SetAttribute set_attribute;
+  static ExtendFrame extend_frame;
+  if (!ready) {
+    ready = 1;
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    GetVersionFn version = ntdll ? (GetVersionFn)(void *)GetProcAddress(ntdll, "RtlGetVersion") : NULL;
+    OSVERSIONINFOW info = { .dwOSVersionInfoSize = sizeof(info) };
+    HMODULE dwm = version && version(&info) == 0 && info.dwBuildNumber >= 22621 ? LoadLibraryW(L"dwmapi.dll") : NULL;
+    if (dwm) {
+      set_attribute = (SetAttribute)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+      extend_frame = (ExtendFrame)(void *)GetProcAddress(dwm, "DwmExtendFrameIntoClientArea");
+    }
+  }
+  if (!set_attribute || !extend_frame) return 0;
+  if (!kind) return 1;
+  HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(target), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+  // 材质只画在窗口边框里，把边框扩到整个客户区
+  const Margins all = { -1, -1, -1, -1 };
+  const int material = kind == 2 ? 2 /* DWMSBT_MAINWINDOW */ : 3 /* DWMSBT_TRANSIENTWINDOW */;
+  return SUCCEEDED(extend_frame(hwnd, &all)) &&
+      SUCCEEDED(set_attribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &material, sizeof(material)));
+}
+
+static const WCHAR surface_proc_prop[] = L"MoonbowSurfaceProc";
+static const WCHAR surface_owner_prop[] = L"MoonbowSurfaceOwner";
+
+// 弹层窗口的内容在父窗口的语义树里：读屏按鼠标位置找到弹层窗口时，交出父窗口的根，由它按屏幕坐标继续找。
+static LRESULT CALLBACK surface_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  WNDPROC prev = (WNDPROC)GetPropW(hwnd, surface_proc_prop);
+  if (msg == WM_GETOBJECT && (LONG)lp == UiaRootObjectId) {
+    win_note_query();
+    IRawElementProviderSimple *provider = uia_provider((int)(INT_PTR)GetPropW(hwnd, surface_owner_prop), 0);
+    if (provider) {
+      LRESULT result = UiaReturnRawElementProvider(hwnd, wp, lp, provider);
+      IRawElementProviderSimple_Release(provider);
+      return result;
+    }
+  }
+  return prev ? CallWindowProcW(prev, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static HWND surface_hwnd(SDL_Window *surface) {
+  return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(surface), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+}
+
+static void os_surface_added(SDL_Window *surface, int owner_id) {
+  HWND hwnd = surface_hwnd(surface);
+  SetPropW(hwnd, surface_owner_prop, (HANDLE)(INT_PTR)owner_id);
+  SetPropW(hwnd, surface_proc_prop, (HANDLE)GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+  SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)surface_proc);
+}
+
+static void os_surface_removed(SDL_Window *surface) {
+  HWND hwnd = surface_hwnd(surface);
+  LONG_PTR prev = (LONG_PTR)GetPropW(hwnd, surface_proc_prop);
+  if (prev) SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev);
+  UiaReturnRawElementProvider(hwnd, 0, 0, NULL);
+  RemovePropW(hwnd, surface_proc_prop);
+  RemovePropW(hwnd, surface_owner_prop);
 }
 
 // 新窗口（`window` 已选中）：接管消息、挂菜单、建读屏节点表

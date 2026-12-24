@@ -1,13 +1,23 @@
 ///|
 /// 窗口选项。尺寸单位是逻辑像素；`background` 是根视图没有覆盖到的区域的颜色；
 /// `titlebar` 为 `Custom` 时应用自己画标题栏（`kit` 的 `TitleBar`），系统的标题栏变透明、
-/// 内容铺满整个窗口。
+/// 内容铺满整个窗口。其余字段的含义和 `@ui.App::open_window` 的同名参数相同，`placement` 传上次
+/// 用 `Window::placement` 保存的区域，窗口回到原处，见 `docs/windows.md`。
 pub(all) struct WindowOptions {
   title : String
   width : Float
   height : Float
   background : @scene.Rgba
   titlebar : @ui.TitlebarStyle
+  minimum : (Float, Float)?
+  maximum : (Float, Float)?
+  resizable : Bool
+  always_on_top : Bool
+  backdrop : @ui.WindowBackdrop
+  position : @ui.Point?
+  display : String?
+  state : @ui.WindowState
+  placement : @ui.WindowPlacement?
 }
 
 ///|
@@ -15,10 +25,38 @@ pub fn WindowOptions::new(
   title~ : String = "Moonbow",
   width~ : Float = 800.0,
   height~ : Float = 600.0,
-  background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
+  background? : @scene.Rgba,
   titlebar~ : @ui.TitlebarStyle = Standard,
+  minimum? : (Float, Float),
+  maximum? : (Float, Float),
+  resizable~ : Bool = true,
+  always_on_top~ : Bool = false,
+  backdrop~ : @ui.WindowBackdrop = Opaque,
+  position? : @ui.Point,
+  display? : String,
+  state~ : @ui.WindowState = Normal,
+  placement? : @ui.WindowPlacement,
 ) -> WindowOptions {
-  { title, width, height, background, titlebar, }
+  {
+    title,
+    width,
+    height,
+    background: match (background, backdrop) {
+      (Some(color), _) => color
+      (None, Opaque) => @scene.rgb(0xFFFFFFU)
+      (None, _) => clear_color
+    },
+    titlebar,
+    minimum,
+    maximum,
+    resizable,
+    always_on_top,
+    backdrop,
+    position,
+    display,
+    state,
+    placement,
+  }
 }
 
 ///|
@@ -26,12 +64,19 @@ pub fn WindowOptions::new(
 /// 窗口变脏时请求重绘，重绘时画出根视图并用 GPU 呈现。
 priv struct Host {
   app : @ui.App
+  desktop : Desktop
+  /// 弹层窗口要在绘制之后创建
+  event_loop : @macos.ActiveEventLoop
+  on_error : (String) -> Unit
   /// 图层现在的底色，见 `Window::set_background`
   mut background : @scene.Rgba
-  on_error : (String) -> Unit
+  /// 透出窗口后面的内容，见 `@ui.WindowBackdrop`
+  transparent : Bool
   native : @macos.Window
-  renderer : @gpu.MetalRenderer
+  renderer : @recovery.Slot[@gpu.MetalRenderer]
   window : @ui.Window
+  /// 正在生成一帧，见 `Desktop::open` 里的 `on_invalidate`
+  mut drawing : Bool
   /// CAMetalLayer 仍显示这一帧时，排队请求和系统通知只提交一次。
   mut presented_frame : Int32
   mut cursor : @ui.CursorStyle
@@ -47,12 +92,22 @@ priv struct Host {
   gestures : @ui.TrackpadGestures
   /// 读屏订阅：辅助技术在用时才有
   mut ax_sub : @ui.Subscription?
+  /// 还没执行的窗口操作，见 `Host::run_commands`
+  commands : Array[@ui.WindowCommand]
+  /// 正被模态子窗口挡住
+  mut blocked : Bool
+  /// 超出窗口的弹层各自的小窗口，和它们上次同步时的帧号
+  surfaces : Array[SurfaceHost]
+  mut surface_frame : Int32
 }
 
 ///|
 priv struct Desktop {
   app : @ui.App
   hosts : Array[Host]
+  /// 剪贴板、文件对话框、拖到别的应用，见 `desktop_io.mbt`
+  io : DesktopIo
+  mut displays : Array[@ui.DisplayInfo]
   /// 上次同步给 AppKit 的菜单栏、托盘（比较后才重新设置）
   mut menu_token : @ui.MenuToken?
   mut menu_json : String
@@ -84,7 +139,12 @@ pub fn run(
   options : WindowOptions,
   init : (@ui.Window, @ui.App) -> Unit,
 ) -> Unit {
-  app.set_file_picker(choose_files)
+  if @worker_host.refuse_ui() {
+    return
+  }
+  if @host.MACOS {
+    app.set_window_features(macos_window_features)
+  }
   app.open_window(
     init,
     title=options.title,
@@ -92,6 +152,15 @@ pub fn run(
     height=options.height,
     background=options.background,
     titlebar=options.titlebar,
+    minimum?=options.minimum,
+    maximum?=options.maximum,
+    resizable=options.resizable,
+    always_on_top=options.always_on_top,
+    backdrop=options.backdrop,
+    position?=options.position,
+    display?=options.display,
+    state=options.state,
+    placement?=options.placement,
   )
   if !@host.MACOS {
     run_sdl(app)
@@ -101,6 +170,18 @@ pub fn run(
     @clipboard.write_text(text) |> ignore
   })
   app.set_clipboard_media(image=clipboard_image, files=clipboard_files)
+  let hosts : Array[Host] = []
+  let io = DesktopIo::install(
+    app,
+    window_of=window => {
+      hosts
+      .iter()
+      .find_first(host => physical_equal(host.window, window))
+      .map(host => host.ns_view)
+    },
+    // 系统拖放由事件循环驱动，不阻塞；要在鼠标事件里开始，AppKit 取当前事件
+    start_drag=start => start(),
+  )
   app.set_desktop(notify~, badge=set_dock_badge, attention=critical => {
     request_user_attention(critical~)
   })
@@ -125,12 +206,17 @@ pub fn run(
   app.set_scrollbar_visibility(system_scrollbar_visibility())
   // 语言、滚动条样式变化时原生层投递事件，在 `about_to_wait` 里处理
   macos_observe_system()
+  // 显示器变化、全屏动画结束也投递事件
+  macos_observe_windows()
+  macos_observe_links()
   // 后台任务完成时唤醒事件循环，在 `about_to_wait` 里交付结果
   macos_install_background_waker()
   let event_loop = @macos.EventLoop::EventLoop()
   let desktop : Desktop = {
     app,
-    hosts: [],
+    hosts,
+    io,
+    displays: [],
     menu_token: None,
     menu_json: "",
     tray_json: "",
@@ -149,6 +235,7 @@ pub fn run(
     y,
   ) => desktop.platform_view_hit(view, x, y))
   desktop.install_window_chrome()
+  desktop.sync_displays()
   event_loop.run_app(desktop)
 }
 
@@ -162,9 +249,22 @@ fn physical_u32(value : Int32) -> UInt32 {
 }
 
 ///|
-fn Host::fail(self : Host, err : Error) -> Unit {
-  (self.on_error)(err.to_string())
-  self.window.dispose()
+/// 创建呈现到 `native` 的渲染器，尺寸取窗口当前的大小。
+fn create_metal_renderer(
+  native : @macos.Window,
+  background : @scene.Rgba,
+  transparent : Bool,
+) -> @gpu.MetalRenderer raise {
+  let size = native.surface_size()
+  let renderer = @gpu.MetalRenderer::new(
+    native,
+    physical_u32(size.width()),
+    physical_u32(size.height()),
+    transparent~,
+  )
+  errdefer renderer.release()
+  configure_layer(native, background, transparent)
+  renderer
 }
 
 ///|
@@ -173,6 +273,9 @@ impl @macos.ApplicationHandler for Desktop with fn can_create_surfaces(
   event_loop,
 ) {
   self.sync_windows(event_loop)
+  // 启动应用的链接这时已经到了，在画第一帧之前交付
+  self.poll_host_events()
+  self.app.poll_background() |> ignore
 }
 
 ///|
@@ -181,60 +284,71 @@ fn Desktop::open(
   event_loop : @macos.ActiveEventLoop,
   options : @ui.WindowRequest,
 ) -> Unit raise {
+  let transparent = options.backdrop != Opaque
+  let platform_attrs = @core.PlatformWindowAttributes::default().with_panel_behavior(
+    match options.kind {
+      Normal | Modal => Window
+      Floating(focusable=true) => Panel
+      Floating(focusable=false) | Popup(_) => NonactivatingPanel
+    },
+  )
+  // 自绘标题栏：标题栏透明、内容铺满整个窗口、隐藏系统画的标题，红绿灯留在左上角。窗口库
+  // 创建窗口时会按 `titlebar_hidden` 统一设置这三项（单独设置会被它覆盖），所以先用这一个，再单独把透明标题栏设回去
+  let platform_attrs = if options.titlebar is Custom {
+    platform_attrs.with_titlebar_hidden(true).with_titlebar_transparent(true)
+  } else {
+    platform_attrs
+  }
+  // 摆好位置、设好种类以后才显示，见 `Host::place`
   let attrs = @core.WindowAttributes::default()
     .with_title(options.title)
+    .with_visible(false)
+    .with_resizable(options.resizable)
+    .with_platform_attributes(platform_attrs)
     .with_surface_size(
       @dpi.LogicalSize::LogicalSize(
         options.width.to_double(),
         options.height.to_double(),
       ).into_size(),
     )
-  // 自绘标题栏：标题栏透明、内容铺满整个窗口、隐藏系统画的标题，红绿灯留在左上角。窗口库
-  // 创建窗口时会按 `titlebar_hidden` 统一设置这三项（单独设置会被它覆盖），所以先用这一个，再单独把透明标题栏设回去
-  let attrs = if options.titlebar is Custom {
-    attrs.with_platform_attributes(
-      @core.PlatformWindowAttributes::default()
-      .with_titlebar_hidden(true)
-      .with_titlebar_transparent(true),
-    )
-  } else {
-    attrs
-  }
   let native = event_loop.try_create_window(attrs)
   errdefer native.drop()
-  if options.minimum is Some((width, height)) {
-    native.set_min_surface_size(
-      Some(
-        @dpi.LogicalSize::LogicalSize(width.to_double(), height.to_double()).into_size(),
-      ),
-    )
-  }
-  let size = native.surface_size()
-  let renderer = @gpu.MetalRenderer::new(
-    native,
-    physical_u32(size.width()),
-    physical_u32(size.height()),
-  )
-  errdefer renderer.release()
-  configure_layer(native, options.background)
   let ns_view = native.content_view_handle()
+  macos_setup_window(
+    ns_view,
+    macos_kind(options.kind),
+    options.always_on_top,
+    transparent,
+  )
+  if options.backdrop is (Blurred | Mica) {
+    native.set_blur(true)
+  }
+  let renderer = create_metal_renderer(native, options.background, transparent)
+  errdefer renderer.release()
   if options.titlebar is Custom {
     // 红绿灯在标题栏（34 高）里垂直居中，第一颗离窗口左边 13
     macos_position_traffic_lights(ns_view, 13.0, 34.0)
   }
-  let window = @ui.Window::new(self.app)
-  window.on_invalidate(() => native.request_redraw())
-  window.set_active(native.has_focus())
+  let window = options.create_window(self.app)
   // 系统外观：窗口没有单独设置时，`theme` 就是系统的浅色或深色
   window.set_appearance(appearance(native.theme()))
-  self.hosts.push({
+  let host : Host = {
     app: self.app,
+    desktop: self,
+    event_loop,
+    on_error: options.on_error,
+    transparent,
     native,
-    renderer,
+    renderer: @recovery.Slot::new(
+      current=renderer,
+      clock=macos_now_ms,
+      release=renderer => renderer.release(),
+      on_error=options.on_error,
+    ),
     window,
     background: options.background,
-    on_error: options.on_error,
     cursor: Arrow,
+    drawing: false,
     presented_frame: -1,
     ime_enabled: false,
     ime_area: None,
@@ -242,9 +356,24 @@ fn Desktop::open(
     ns_view,
     gestures: @ui.TrackpadGestures::new(),
     ax_sub: None,
+    commands: [],
+    blocked: false,
+    surfaces: [],
+    surface_frame: -1,
+  }
+  // 等待重建渲染器时没有垂直同步来限速，绘制中途又标脏的留到重建之后再画，否则会空转
+  window.on_invalidate(() => {
+    if !(host.drawing && host.renderer.is_waiting()) {
+      native.request_redraw()
+    }
   })
+  self.hosts.push(host)
   macos_ax_attach(ns_view)
   macos_views_attach(ns_view)
+  host.place(options)
+  // 摆放时窗口可能换了大小或换到另一台显示器
+  host.resize_renderer()
+  window.set_active(native.has_focus())
   self.app.update(() => (options.init)(window, self.app))
   native.request_redraw()
 }
@@ -266,22 +395,72 @@ impl @macos.ApplicationHandler for Desktop with fn window_event(
   event,
 ) {
   for host in self.hosts {
-    if host.native.id() == id && !host.window.is_closing() {
+    if host.window.is_closing() {
+      continue
+    }
+    if host.native.id() == id {
       host.dispatch(event)
       return
+    }
+    for surface in host.surfaces {
+      if surface.native.id() == id {
+        if surface.id >= 0 && is_pointer_event(event) {
+          host.dispatch(event, surface~)
+        }
+        return
+      }
     }
   }
 }
 
 ///|
-fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
+/// 弹层窗口上只有鼠标、触控板和拖放的事件要交给父窗口，其余（大小、焦点、重绘）由
+/// `Host::sync_surfaces` 自己管。
+fn is_pointer_event(event : @core.WindowEvent) -> Bool {
+  event
+  is (PointerMoved(_, _, _, _)
+  | PointerLeft(_, _, _, _)
+  | PointerButton(_, _, _, _, _)
+  | MouseWheel(_, _, _)
+  | PinchGesture(_, _, _)
+  | RotationGesture(_, _, _)
+  | DragEntered(_, _)
+  | DragMoved(_)
+  | DragDropped(_, _)
+  | DragLeft(_))
+}
+
+///|
+/// 绘制区改成窗口现在的大小。
+fn Host::resize_renderer(self : Host) -> Unit {
+  let size = self.native.surface_size()
+  self.renderer.attempt(renderer => {
+    renderer.resize(physical_u32(size.width()), physical_u32(size.height()))
+  })
+  |> ignore
+}
+
+///|
+/// `surface` 是事件所在的弹层窗口，位置换算成父窗口的窗口坐标。
+fn Host::dispatch(
+  self : Host,
+  event : @core.WindowEvent,
+  surface? : SurfaceHost,
+) -> Unit {
   let native = self.native
   let window = self.window
-  let renderer = self.renderer
-  let scale = Float::from_double(native.scale_factor())
+  let (scale, origin_x, origin_y) = match surface {
+    Some(surface) =>
+      (
+        Float::from_double(surface.native.scale_factor()),
+        surface.bounds.x,
+        surface.bounds.y,
+      )
+    None => (Float::from_double(native.scale_factor()), 0.0, 0.0)
+  }
   let point = (p : @dpi.PhysicalPositionF64) => @ui.Point::{
-    x: Float::from_double(p.x) / scale,
-    y: Float::from_double(p.y) / scale,
+    x: Float::from_double(p.x) / scale + origin_x,
+    y: Float::from_double(p.y) / scale + origin_y,
   }
   let modifiers = window.modifiers()
   let was_dirty = window.is_dirty()
@@ -294,14 +473,13 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
     | MouseWheel(_, _, _))
   match event {
     CloseRequested => {
-      window.request_close() |> ignore
+      window.close_from_system()
       return
     }
+    Moved(_) => self.sync_geometry()
     SurfaceResized(_) | ScaleFactorChanged(_, _) => {
-      let size = native.surface_size()
-      renderer.resize(physical_u32(size.width()), physical_u32(size.height())) catch {
-        err => return self.fail(err)
-      }
+      self.resize_renderer()
+      self.sync_geometry()
       // 当场画出新尺寸的一帧：AppKit 在改尺寸的回调里等绘制完成，等到下一轮
       // 事件循环再画，窗口会先以新尺寸显示旧画面
       self.presented_frame = -1
@@ -320,7 +498,10 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
       window.dispatch_mouse_event(
         Move({ position: point(position), modifiers, }),
       )
-    PointerLeft(_, _, _, _) => window.mouse_exited()
+    PointerLeft(_, _, _, _) =>
+      if self.surfaces.is_empty() || !self.contains_mouse() {
+        window.mouse_exited()
+      }
     PointerButton(_, state, position, _, Mouse(button)) => {
       let button : @ui.MouseButton = match button {
         Left => Left
@@ -362,10 +543,13 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
         )
       }
     KeyboardInput(_, key_event, _) =>
-      if key_event.state().is_pressed() &&
-        keystroke(key_event, modifiers) is Some(keystroke) {
-        window.dispatch_key_down({ keystroke, is_held: key_event.repeat(), })
-        |> ignore
+      if keystroke(key_event, modifiers) is Some(keystroke) {
+        if key_event.state().is_pressed() {
+          window.dispatch_key_down({ keystroke, is_held: key_event.repeat(), })
+          |> ignore
+        } else {
+          window.dispatch_key_up({ keystroke, }) |> ignore
+        }
       }
     Ime(Preedit(text, cursor)) =>
       window.dispatch_ime_preedit(
@@ -443,30 +627,46 @@ fn Host::dispatch(self : Host, event : @core.WindowEvent) -> Unit {
 fn Host::redraw(self : Host) -> Unit {
   let native = self.native
   let window = self.window
-  let renderer = self.renderer
   let scale = Float::from_double(native.scale_factor())
   let size = native.surface_size()
+  let ready = self.renderer.acquire(() => {
+    let renderer = create_metal_renderer(
+      native,
+      self.background,
+      self.transparent,
+    )
+    // 新图层上还没有画面，窗口内容没变也要提交一次
+    self.presented_frame = -1
+    renderer
+  })
+  self.drawing = true
   window.render_root(
     Float::from_int(size.width()) / scale,
     Float::from_int(size.height()) / scale,
     scale,
   )
   |> ignore
+  self.drawing = false
   // 原生视图的变化和这一帧画面一起生效，在提交画面之前
   self.sync_platform_views()
-  if self.presented_frame == window.frame_count() {
+  if !ready || self.presented_frame == window.frame_count() {
     return
   }
   let rendered = macos_now_ms()
   native.pre_present_notify()
-  try {
+  let presented = self.renderer.present((renderer, recovering) => {
     if window.background() is Some(color) && color != self.background {
       self.background = color
-      configure_layer(native, color)
+      configure_layer(native, color, self.transparent)
     }
     renderer.draw(window.scene(), window.atlas(), self.background)
-  } catch {
-    err => return self.fail(err)
+    if recovering {
+      renderer.check_frames(wait=true)
+    }
+  })
+  // 失败时由 `sync_windows` 安排重建
+  if !presented {
+    return
   }
   self.presented_frame = window.frame_count()
   if self.trace is Some(trace) && trace.pending is Some(input) {
@@ -505,17 +705,18 @@ fn Desktop::sync_windows(
       err => (request.on_error)(err.to_string())
     }
   }
+  self.close_windows()
+  self.sync_blocked()
+  for host in self.hosts {
+    host.run_commands()
+    host.sync_geometry()
+  }
   let mut wake = self.app.next_timer_at()
   for i = self.hosts.length() - 1; i >= 0; i = i - 1 {
     let host = self.hosts[i]
     let w = host.window
-    if w.is_closing() {
-      self.hosts.remove(i) |> ignore
-      w.dispose()
-      host.renderer.release()
-      host.native.drop()
-      continue
-    }
+    host.follow_parent()
+    host.sync_surfaces()
     if w.take_activation_request() {
       host.native.focus_window()
     }
@@ -523,8 +724,27 @@ fn Desktop::sync_windows(
       host.native.set_title(title)
       host.native.set_document_edited(edited)
     }
-    if w.next_frame_at() is Some(at) && !w.advance_time() {
-      wake = Some(at.min(wake.unwrap_or(at)))
+    // 窗口静止时也可能出错：渲染器会唤醒事件循环，在这里取走错误
+    host.renderer.attempt(renderer => renderer.check_frames(wait=false))
+    |> ignore
+    for surface in host.surfaces {
+      surface.renderer.attempt(renderer => renderer.check_frames(wait=false))
+      |> ignore
+      if surface.renderer.retry_in() is Some(ms) {
+        let at = macos_now_ms() + ms
+        wake = Some(at.min(wake.unwrap_or(at)))
+      }
+    }
+    match host.renderer.retry_in() {
+      Some(ms) if ms > 0.0 => {
+        let at = macos_now_ms() + ms
+        wake = Some(at.min(wake.unwrap_or(at)))
+      }
+      Some(_) => host.native.request_redraw()
+      None =>
+        if w.next_frame_at() is Some(at) && !w.advance_time() {
+          wake = Some(at.min(wake.unwrap_or(at)))
+        }
     }
   }
   if self.hosts.is_empty() {
@@ -545,9 +765,10 @@ impl @macos.ApplicationHandler for Desktop with fn about_to_wait(
   if macos_take_quit() {
     self.app.request_quit() |> ignore
   }
+  self.poll_host_events()
   self.app.poll_background() |> ignore
   self.run_deferred()
-  self.poll_host_events()
+  self.sync_lifecycle()
   self.sync_windows(event_loop)
   self.sync_menus()
   for host in self.hosts {
@@ -575,11 +796,14 @@ extern "C" fn macos_configure_layer(
 ) = "gpui_mbt_macos_configure_layer"
 
 ///|
-/// 改尺寸时露出的区域显示图层底色，见 `macos_native.c`。
+/// 改尺寸时露出的区域显示图层底色，见 `macos_native.c`。透明窗口的底色已经画在画面里，图层再有
+/// 底色会叠加两次。
 fn configure_layer(
   native : @macos.Window,
   background : @scene.Rgba,
+  transparent : Bool,
 ) -> Unit raise {
+  let background = if transparent { clear_color } else { background }
   if @windowing.HasWindowHandle::window_handle(native).as_raw()
     is AppKit(handle) {
     macos_configure_layer(
@@ -660,15 +884,22 @@ fn Host::sync_cursor(
   let cursor = window.cursor_style()
   if cursor != self.cursor {
     self.cursor = cursor
-    native.set_cursor_icon(
-      match cursor {
-        Arrow => Default
-        Pointer => Pointer
-        Text => Text
-        ResizeColumn => ColResize
-        ResizeRow => RowResize
-      },
-    )
+    let icon = cursor_icon(cursor)
+    native.set_cursor_icon(icon)
+    for surface in self.surfaces {
+      surface.native.set_cursor_icon(icon)
+    }
+  }
+}
+
+///|
+fn cursor_icon(cursor : @ui.CursorStyle) -> @core.CursorIcon {
+  match cursor {
+    Arrow => Default
+    Pointer => Pointer
+    Text => Text
+    ResizeColumn => ColResize
+    ResizeRow => RowResize
   }
 }
 
@@ -721,14 +952,19 @@ fn keystroke(
         _ => return None
       }
     Character(" ") => "space"
-    Character(s) => s.to_lower()
+    Character(s) | Dead(Some(s)) => s.to_lower()
     _ => return None
   }
   let key_char = match event.logical_key() {
     Character(s) => Some(s)
     _ => None
   }
-  Some({ modifiers, key, key_char, })
+  let code = match event.physical_key() {
+    // 窗口库的键位枚举和 W3C 的名字相同
+    Code(Unidentified) | Unidentified(_) => None
+    Code(code) => Some(code.to_string())
+  }
+  Some({ modifiers, key, key_char, code, })
 }
 
 ///|

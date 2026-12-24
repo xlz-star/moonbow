@@ -3,9 +3,11 @@ import {
   "xlz-star/moonbow/channel",
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/internal/mobile",
+  "xlz-star/moonbow/internal/worker" @worker_host,
   "xlz-star/moonbow/ios/buffer",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
+  "moonbitlang/core/encoding/utf8",
 }
 
 supported_targets = "native"
@@ -18,6 +20,8 @@ options(
     "accessibility.c",
     "edit_menu.c",
     "platform_views.c",
+    "clipboard.c",
+    "app_events.c",
   ],
   link: { "native": { "stub-cc-flags": "${build.UIKIT_FLAGS}" } },
 )

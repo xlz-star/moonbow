@@ -44,6 +44,31 @@ pub fn unpack_bytes(text : String, length : Int32, start~ : Int32 = 0) -> Bytes 
 }
 
 ///|
+/// 同 `unpack_bytes`，写进 `out` 从 `at` 起的 `length` 个字节，用来分块解开大块数据。
+/// 码元要够。
+pub fn unpack_into(
+  text : String,
+  out : FixedArray[Byte],
+  at : Int32,
+  length : Int32,
+  start~ : Int32 = 0,
+) -> Unit {
+  let end = at + length
+  let mut i = at
+  let mut u = start
+  while i + 1 < end {
+    let unit = text.code_unit_at(u).to_int()
+    out[i] = (unit & 0xFF).to_byte()
+    out[i + 1] = (unit >> 8).to_byte()
+    i += 2
+    u += 1
+  }
+  if i < end {
+    out[i] = (text.code_unit_at(u).to_int() & 0xFF).to_byte()
+  }
+}
+
+///|
 /// 把 `data` 的前 `count` 个单精度浮点数打成字符串：每个数两个码元，低 16 位在前。
 /// JS 一侧把码元写进 `Uint16Array`，再用同一块内存当 `Float32Array`。
 pub fn pack_floats(data : FixedArray[Float], count : Int32) -> String {

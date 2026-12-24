@@ -77,11 +77,55 @@ const EV_IMAGE_DONE : Int32 = 22
 const EV_TOUCH_END : Int32 = 23
 
 ///|
+/// 根元素的字号变了。
+const EV_TEXT_SCALE : Int32 = 24
+
+///|
+/// 渲染器出错并且已经释放，或者重建失败；`s` 是原因。
+const EV_RENDERER_LOST : Int32 = 25
+
+///|
+/// 渲染器重建好了，上面还没有任何纹理。
+const EV_RENDERER_READY : Int32 = 26
+
+///|
+/// 重建之后的第一帧已经由 GPU 执行完，没有出错。
+const EV_RENDERER_CONFIRMED : Int32 = 27
+
+///|
+/// 剪贴板写完了；`a` 是写入的编号，`s` 是出错的原因，成功时为空。
+const EV_CLIPBOARD_DONE : Int32 = 28
+
+///|
+/// 页面可见性或焦点变了，`a` 见 `js_lifecycle`。
+const EV_LIFECYCLE : Int32 = 40
+
+///|
+/// 用户前进、后退到了另一个地址，`s` 是完整地址。
+const EV_LINK : Int32 = 41
+
+///|
+/// 渲染器的状态。
+priv enum RenderState {
+  /// 可以绘制
+  Ready(Gfx)
+  /// 已经释放，按 `Host::backoff` 的节奏等着重建
+  Failed
+  /// JS 正在重建
+  Building
+}
+
+///|
 priv struct Host {
   app : @ui.App
   window : @ui.Window
   background : @scene.Rgba
-  gfx : Gfx
+  /// 渲染后端：1 是 WebGPU，2 是 Canvas2D
+  renderer : Int32
+  mut render : RenderState
+  backoff : @recovery.Backoff
+  /// 正在生成一帧，见 `run` 里的 `on_invalidate`
+  mut drawing : Bool
   /// 画布的 CSS 尺寸和设备像素比
   mut width : Float
   mut height : Float
@@ -97,6 +141,18 @@ priv struct Host {
   mut touch_on_clickable : Bool
   /// 读屏订阅：读屏镜像启用时才有
   mut a11y : @ui.Subscription?
+  /// 已经请求浏览器在什么时候再跑一帧，见 `js_request_wake`
+  mut wake_at : Double?
+}
+
+///|
+fn lifecycle_of(state : Int32) -> @ui.Lifecycle {
+  match state {
+    0 => Active
+    1 => Inactive
+    2 => Background
+    _ => Terminating
+  }
 }
 
 ///|
@@ -139,6 +195,9 @@ pub fn run(
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
 ) -> Unit {
+  if @worker_host.refuse_ui() {
+    return
+  }
   guard running.val is None else { abort("@web.run 只能调用一次") }
   load_fonts(app.text_system())
   install_glyph_provider(app.text_system())
@@ -154,9 +213,19 @@ pub fn run(
     },
     js_clipboard_write,
   )
+  install_clipboard(app)
   let prefs = js_host_info(4).to_int()
   app.set_system_reduce_motion((prefs & 2) != 0)
+  app.set_system_text_scale(Float::from_double(js_host_info(6)))
   app.set_system_locale_tags(language_tags(js_languages()))
+  // 只有一个画面，位置、大小由页面决定
+  app.set_window_features([])
+  app.set_address_bar(js_location, (url, replace) => {
+    js_set_location(url, if replace { 1 } else { 0 }) != 0
+  })
+  app.set_lifecycle(lifecycle_of(js_lifecycle()))
+  // 打开页面的地址就是启动应用的链接
+  app.open_link(js_location())
   let window = @ui.Window::new(app)
   window.set_appearance(if (prefs & 1) != 0 { Dark } else { Light })
   let renderer = js_host_info(3).to_int()
@@ -164,7 +233,10 @@ pub fn run(
     app,
     window,
     background,
-    gfx: Gfx::new(renderer),
+    renderer,
+    render: Ready(Gfx::new(renderer)),
+    backoff: @recovery.Backoff::new(),
+    drawing: false,
     width: Float::from_double(js_host_info(0)),
     height: Float::from_double(js_host_info(1)),
     dpr: Float::from_double(js_host_info(2)),
@@ -177,9 +249,15 @@ pub fn run(
     touch_on_input: false,
     touch_on_clickable: false,
     a11y: None,
+    wake_at: None,
   }
   running.val = Some(host)
-  window.on_invalidate(() => js_request_frame())
+  // 没有渲染器时，绘制中途又标脏的留到重建之后再画，否则每个动画帧都在空转
+  window.on_invalidate(() => {
+    if !host.drawing || host.render is Ready(_) {
+      js_request_frame()
+    }
+  })
   js_register((kind, a, b, c, d, e, s, t) => dispatch(kind, a, b, c, d, e, s, t))
   app.update(() => init(window, app))
   window.refresh()
@@ -224,7 +302,26 @@ fn dispatch(
   t : String,
 ) -> Int32 {
   guard running.val is Some(host) else { return 0 }
-  host.app.update(() => host.handle(kind, a, b, c, d, e, s, t))
+  let handled = host.app.update(() => host.handle(kind, a, b, c, d, e, s, t))
+  if kind != EV_FRAME {
+    host.wake_for_timer()
+  }
+  handled
+}
+
+///|
+/// 事件处理里可能新设了定时器。窗口不用重绘时没有下一帧来安排它，在这里请求唤醒。
+fn Host::wake_for_timer(self : Host) -> Unit {
+  guard self.app.next_timer_at() is Some(at) else { return }
+  if !(self.wake_at is Some(planned) && planned <= at) {
+    self.request_wake(at)
+  }
+}
+
+///|
+fn Host::request_wake(self : Host, at : Double) -> Unit {
+  self.wake_at = Some(at)
+  js_request_wake((at - self.app.now()).max(0.0))
 }
 
 ///|
@@ -298,20 +395,27 @@ fn Host::handle(
       let bits = e.to_int()
       let modifiers = modifiers_of(bits & 15)
       window.set_modifiers(modifiers)
-      // 单独按下或松开修饰键：只更新修饰键状态
-      guard !s.is_empty() else { return 0 }
-      let handled = window.dispatch_key_down({
-        keystroke: {
-          modifiers,
-          key: s,
-          key_char: if t.is_empty() {
-            None
-          } else {
-            Some(t)
-          },
-        },
-        is_held: (bits & 16) != 0,
-      })
+      // 单独按下或松开修饰键：只更新修饰键状态。带松开标志时浏览器漏送了别的键的松开
+      if s.is_empty() {
+        if (bits & 32) != 0 {
+          window.release_keys()
+        }
+        return 0
+      }
+      let keystroke = web_keystroke(modifiers, s, t)
+      let handled = if (bits & 32) != 0 {
+        window.dispatch_key_up({ keystroke, })
+      } else {
+        let handled = window.dispatch_key_down({
+          keystroke,
+          is_held: (bits & 16) != 0,
+        })
+        // 软键盘、浏览器代发的按键没有松开
+        if (bits & 64) != 0 {
+          window.dispatch_key_up({ keystroke, }) |> ignore
+        }
+        handled
+      }
       if handled {
         1
       } else {
@@ -351,6 +455,38 @@ fn Host::handle(
     }
     EV_MOTION => {
       self.app.set_system_reduce_motion(a != 0.0)
+      0
+    }
+    EV_TEXT_SCALE => {
+      self.app.set_system_text_scale(Float::from_double(a))
+      0
+    }
+    EV_RENDERER_LOST => {
+      self.render = Failed
+      if self.backoff.fail(self.app.now()) {
+        println("Moonbow: 网页呈现失败：\{s}")
+      }
+      0
+    }
+    EV_RENDERER_READY => {
+      self.render = Ready(Gfx::new(self.renderer))
+      self.presented_frame = -1
+      0
+    }
+    EV_RENDERER_CONFIRMED => {
+      self.backoff.reset()
+      0
+    }
+    EV_CLIPBOARD_DONE => {
+      finish_clipboard_write(a.to_int(), s)
+      0
+    }
+    EV_LIFECYCLE => {
+      self.app.set_lifecycle(lifecycle_of(a.to_int()))
+      0
+    }
+    EV_LINK => {
+      self.app.open_link(s)
       0
     }
     EV_LANGUAGES => {
@@ -456,6 +592,21 @@ fn Host::handle(
 }
 
 ///|
+/// `EV_KEY` 的字符和物理键位：`字符\n键位`，字符可以为空；软键盘的按键整个为空。
+fn web_keystroke(
+  modifiers : @ui.Modifiers,
+  key : String,
+  detail : String,
+) -> @ui.Keystroke {
+  let (char, code) = match detail.find("\n") {
+    Some(i) => (detail[:i].to_owned(), detail[i + 1:].to_owned())
+    None => ("", "")
+  }
+  let present = text => if text == "" { None } else { Some(text) }
+  { modifiers, key, key_char: present(char), code: present(code), }
+}
+
+///|
 /// 手指原地抬起时决定软键盘的去留：返回 1 要弹出，2 要收起，0 不动。输入处理器要在
 /// 绘制时登记，而浏览器只在用户手势里弹键盘，所以就在这个事件里画完一帧。
 fn Host::keyboard_after_touch(self : Host) -> Int32 {
@@ -484,13 +635,18 @@ fn Host::frame(self : Host) -> Unit {
   let window = self.window
   let app = self.app
   app.poll_background() |> ignore
-  window.advance_time() |> ignore
+  // 等待重建渲染器时没有画面可以更新，动画先停着
+  if self.render is Ready(_) {
+    window.advance_time() |> ignore
+  }
   let width = (self.width * self.dpr).round().to_int().max(1)
   let height = (self.height * self.dpr).round().to_int().max(1)
+  self.drawing = true
   window.render_root(self.width, self.height, self.dpr) |> ignore
-  if self.presented_frame != window.frame_count() {
+  self.drawing = false
+  if self.render is Ready(gfx) && self.presented_frame != window.frame_count() {
     self.presented_frame = window.frame_count()
-    self.gfx.present(
+    gfx.present(
       window.scene(),
       window.atlas(),
       width,
@@ -503,17 +659,35 @@ fn Host::frame(self : Host) -> Unit {
   if window.take_title() is Some((title, _)) {
     js_set_title(title)
   }
-  if window.is_dirty() {
-    js_request_frame()
-    return
+  let next = match self.render {
+    Ready(_) => {
+      if window.is_dirty() {
+        js_request_frame()
+        return
+      }
+      window.next_frame_at()
+    }
+    Failed => {
+      let now = app.now()
+      let wait = self.backoff.remaining(now)
+      if wait > 0.0 {
+        Some(now + wait)
+      } else {
+        self.render = Building
+        js_rebuild_renderer()
+        None
+      }
+    }
+    Building => None
   }
-  let next = match (window.next_frame_at(), app.next_timer_at()) {
+  let next = match (next, app.next_timer_at()) {
     (Some(a), Some(b)) => Some(a.min(b))
     (Some(a), None) => Some(a)
     (None, b) => b
   }
+  self.wake_at = None
   if next is Some(at) {
-    js_request_wake((at - app.now()).max(0.0))
+    self.request_wake(at)
   }
 }
 

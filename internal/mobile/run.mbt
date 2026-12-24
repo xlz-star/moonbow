@@ -3,11 +3,44 @@ priv struct Host {
   window : @ui.Window
   background : @scene.Rgba
   mut init : ((@ui.Window, @ui.App) -> Unit)?
-  on_render_error : (String) -> Unit
-  mut renderer : @native_gpu.Renderer?
+  renderer : @recovery.Slot[@native_gpu.Renderer]
+  notice : RenderNotice
+  /// 按视图句柄和物理像素尺寸创建渲染器
+  create : (UInt64, UInt32, UInt32) -> @native_gpu.Renderer raise
   mut size : (UInt32, UInt32)
+  /// 已经提交的帧，见 `Window::frame_count`；-1 表示要重新提交
+  mut presented_frame : Int32
   /// 和原生编辑器的同步状态，见 `@ui.PlatformEditor`
   editor : @ui.PlatformEditor
+}
+
+///|
+fn Host::new(
+  window : @ui.Window,
+  init : (@ui.Window, @ui.App) -> Unit,
+  background : @scene.Rgba,
+  on_render_error : (String) -> Unit,
+  create : (UInt64, UInt32, UInt32) -> @native_gpu.Renderer raise,
+) -> Host {
+  let notice = RenderNotice::new()
+  {
+    window,
+    background,
+    init: Some(init),
+    renderer: @recovery.Slot::new(
+      clock=() => window.app().now(),
+      release=renderer => renderer.release(),
+      on_error=message => {
+        on_render_error("Moonbow: 移动端呈现失败：\{message}")
+        notice.fail()
+      },
+    ),
+    notice,
+    create,
+    size: (0U, 0U),
+    presented_frame: -1,
+    editor: @ui.PlatformEditor::new(window),
+  }
 }
 
 ///|
@@ -26,11 +59,13 @@ extern "C" fn clipboard_has_text() -> Bool = "gpui_mobile_clipboard_has_text"
 extern "C" fn set_clipboard_text(text : String) -> Unit = "gpui_mobile_set_clipboard_text"
 
 ///|
+/// 登记应用，之后由宿主驱动 `frame` 和 `event`。渲染出错时按 `@recovery.Backoff` 的节奏重建，
+/// 应用照常运行；立即重建也失败时调用一次 `on_render_error`，默认写进系统日志。
 pub fn start(
   app : @ui.App,
   init : (@ui.Window, @ui.App) -> Unit,
   background : @scene.Rgba,
-  on_render_error~ : (String) -> Unit = message => abort(message),
+  on_render_error~ : (String) -> Unit = @native_gpu.log,
 ) -> Unit {
   app.set_clipboard(
     () => {
@@ -44,17 +79,21 @@ pub fn start(
     set_clipboard_text,
     has_text=() => clipboard_has_text(),
   )
+  // 只有一个铺满的窗口，位置、大小由系统决定
+  app.set_window_features([])
   let window = @ui.Window::new(app)
   window.set_system_edit_menu(sinks.show_edit_menu is Some(_))
-  running.val = Some({
-    window,
-    background,
-    init: Some(init),
-    on_render_error,
-    renderer: None,
-    size: (0U, 0U),
-    editor: @ui.PlatformEditor::new(window),
-  })
+  running.val = Some(
+    Host::new(window, init, background, on_render_error, (view, width, height) => {
+      @native_gpu.Renderer::new(view, width, height)
+    }),
+  )
+  bind_app_events(
+    state => lifecycle(state),
+    url => open_link(url),
+    () => saved_state(),
+    text => restore(text),
+  )
 }
 
 ///|
@@ -72,6 +111,8 @@ pub fn defer_reply(reply : () -> Unit) -> Unit {
 }
 
 ///|
+/// 处理完积压的工作并画一帧。返回多少毫秒之后再调用：0 是下一次垂直同步，-1 是一直休眠，等输入
+/// 或后台结果唤醒。
 pub fn frame(
   view : UInt64,
   width : UInt32,
@@ -92,35 +133,34 @@ pub fn frame(
     init(window, app)
   }
   app.poll_background() |> ignore
-  window.advance_time() |> ignore
-  let synchronous = @host.ANDROID && (traits & 8) != 0
-  let ready = host.draw(view, width, height, scale, synchronous) catch {
-    @native_gpu.AcquireFailed => {
-      window.refresh()
-      true
-    }
-    // EGL_CONTEXT_LOST：下一帧从 CPU 图集重建全部 GPU 资源。
-    @native_gpu.PresentFailed(0x300EU) => {
-      host.release_renderer()
-      window.refresh()
-      true
-    }
-    err => {
-      // -1 为正常休眠，-2 通知宿主在帧回调返回后断开窗口，避免重入事件分发。
-      (host.on_render_error)("Moonbow: 移动端呈现失败：\{err}")
-      return -2.0
-    }
+  // 等待重建渲染器时没有画面可以更新，动画先停着
+  if !host.renderer.is_waiting() {
+    window.advance_time() |> ignore
   }
+  let synchronous = @host.ANDROID && (traits & 8) != 0
   // 保留脏标记，下一次 vsync 使用最新的输入和动画状态，不排队旧场景。
-  if !ready {
+  if !host.draw(view, width, height, scale, synchronous) {
     return 0.0
   }
   host.sync_input()
   flush_selection(window)
-  if window.is_dirty() {
+  host.next_delay()
+}
+
+///|
+/// 离下一次调用 `frame` 还有多少毫秒，见 `frame`。
+fn Host::next_delay(self : Host) -> Double {
+  let window = self.window
+  let app = window.app()
+  let retry = self.renderer.retry_in()
+  if retry is None && window.is_dirty() {
     return 0.0
   }
-  let next = match (window.next_frame_at(), app.next_timer_at()) {
+  let frame = match retry {
+    Some(ms) => Some(app.now() + ms)
+    None => window.next_frame_at()
+  }
+  let next = match (frame, app.next_timer_at()) {
     (Some(a), Some(b)) => Some(a.min(b))
     (Some(a), None) => Some(a)
     (None, b) => b
@@ -132,6 +172,8 @@ pub fn frame(
 }
 
 ///|
+/// 生成一帧并提交。上一帧还在提交、这次什么也没做时返回 false。没有渲染器时照常生成：输入法、
+/// 读屏和原生视图都跟着最新的状态走，只是不提交画面。
 fn Host::draw(
   self : Host,
   view : UInt64,
@@ -139,50 +181,52 @@ fn Host::draw(
   height : UInt32,
   scale : Float,
   synchronous : Bool,
-) -> Bool raise {
+) -> Bool {
   let window = self.window
+  let slot = self.renderer
   let resized = self.size != (width, height)
-  let defer_present = @host.ANDROID &&
-    !synchronous &&
-    !resized &&
-    self.renderer is Some(_)
-  let renderer = match self.renderer {
-    None => {
-      let renderer = @native_gpu.Renderer::new(view, width, height)
-      self.renderer = Some(renderer)
-      window.refresh()
-      renderer
-    }
-    Some(renderer) => {
-      guard renderer.frame_ready(wait=!defer_present) else { return false }
-      if resized {
-        renderer.resize(width, height)
-      }
-      renderer
-    }
+  let deferrable = @host.ANDROID && !synchronous && !resized
+  if slot.attempt(renderer => {
+      renderer.frame_ready(wait=@host.ANDROID && !deferrable)
+    })
+    is Some(false) {
+    return false
+  }
+  if resized {
+    slot.attempt(renderer => renderer.resize(width, height)) |> ignore
   }
   self.size = (width, height)
-  let drawn = window.render_root(
+  // 首帧和重建后的第一帧同步提交
+  let defer_present = deferrable && slot.is_ready()
+  let ready = slot.acquire(() => {
+    let renderer = (self.create)(view, width, height)
+    self.presented_frame = -1
+    window.refresh()
+    renderer
+  })
+  window.render_root(
     Float::from_uint(width) / scale,
     Float::from_uint(height) / scale,
     scale,
   )
+  |> ignore
   let background = window.background().unwrap_or(self.background)
   flush_background(background)
   // 原生视图的位置和裁剪随这一帧一起生效：先通知宿主，再提交画面
   flush_platform_views(window)
-  if drawn {
-    renderer.draw(window.scene(), window.atlas(), background, defer_present~)
+  if ready && self.presented_frame != window.frame_count() {
+    let presented = slot.present((renderer, recovering) => {
+      renderer.draw(window.scene(), window.atlas(), background, defer_present~)
+      if recovering {
+        renderer.frame_ready(wait=true) |> ignore
+      }
+    })
+    if presented {
+      self.presented_frame = window.frame_count()
+      self.notice.present()
+    }
   }
   true
-}
-
-///|
-fn Host::release_renderer(self : Host) -> Unit {
-  if self.renderer is Some(renderer) {
-    renderer.release()
-    self.renderer = None
-  }
 }
 
 ///|
@@ -207,14 +251,23 @@ pub fn event(
       window.set_modifiers(@ui.Modifiers::none())
       window.set_active(false)
       if kind == 2 {
-        host.release_renderer()
+        // 之后是另一个窗口，这个窗口上的失败不再算数
+        host.renderer.release()
+        host.renderer.reset()
+        host.notice.detach()
         host.editor.detach()
         window.reset_platform_views()
         window.end_touch_selection()
       }
     }
-    // 后台收到内存警告时先释放 GPU 资源，回到前台由 draw 重建，保留输入和应用状态。
-    7 => host.release_renderer()
+    // 内存警告：清掉没在显示的图片。在后台（x 为 0）时连 GPU 资源一起释放，回到前台由
+    // draw 重建，保留输入和应用状态。
+    7 => {
+      window.app().clear_unused_images()
+      if x == 0 {
+        host.renderer.release()
+      }
+    }
     4 | 5 | 6 => return dispatch_scroll(window, kind, { x, y, }, dx, dy)
     14..<=27 => return dispatch_gesture(window, kind, x, y, dx, dy)
     _ => dispatch_touch(window, kind, { x, y, })

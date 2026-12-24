@@ -6,6 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include "moonbit.h"
 #include "../background/background.h"
+#include "../internal/native_gpu/waker.h"
 
 // 与 internal/mobile/run.mbt 的 event 对应。所有 MoonBit 回调都在主线程执行。
 enum { Active, Inactive, Disconnect, Tap, ScrollStart, ScrollMove, ScrollEnd, MemoryWarning, LongPress };
@@ -36,6 +37,7 @@ typedef void (*HostAccessibilityActive)(int32_t);
 typedef int32_t (*HostAccessibilityAction)(moonbit_string_t, int32_t, int32_t, moonbit_string_t);
 typedef int32_t (*HostAccessibilityDismiss)(void);
 typedef void (*HostLocales)(moonbit_string_t);
+typedef void (*HostTextScale)(float);
 int32_t (*gpui_host_pointer)(int32_t, int32_t, float, float, double, int32_t);
 int32_t (*gpui_host_edit_menu_action)(int32_t, int32_t);
 void (*gpui_host_edit_menu_dismissed)(int32_t);
@@ -46,11 +48,13 @@ void (*gpui_host_accessibility_active)(int32_t);
 int32_t (*gpui_host_accessibility_action)(moonbit_string_t, int32_t, int32_t, moonbit_string_t);
 int32_t (*gpui_host_accessibility_dismiss)(void);
 void (*gpui_host_locales)(moonbit_string_t);
+static HostTextScale host_text_scale;
 
 void gpui_ios_bind_host(HostPointer pointer, HostMenuAction menuAction, HostMenuDismissed menuDismissed,
                         HostViewEvent viewEvent, HostViewHitTest viewHitTest, HostViewsReset viewsReset,
                         HostAccessibilityActive accessibilityActive, HostAccessibilityAction accessibilityAction,
-                        HostAccessibilityDismiss accessibilityDismiss, HostLocales locales) {
+                        HostAccessibilityDismiss accessibilityDismiss, HostLocales locales,
+                        HostTextScale textScale) {
   gpui_host_pointer = pointer;
   gpui_host_edit_menu_action = menuAction;
   gpui_host_edit_menu_dismissed = menuDismissed;
@@ -61,6 +65,7 @@ void gpui_ios_bind_host(HostPointer pointer, HostMenuAction menuAction, HostMenu
   gpui_host_accessibility_action = accessibilityAction;
   gpui_host_accessibility_dismiss = accessibilityDismiss;
   gpui_host_locales = locales;
+  host_text_scale = textScale;
 }
 
 static moonbit_string_t to_moon(NSString *text) { return gpui_to_moon(text); }
@@ -301,6 +306,8 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   BOOL _a11yOn;
   BOOL _a11yQueried;
   NSString *_locales;
+  // 上次交给框架的系统文字大小档位
+  UIContentSizeCategory _contentSize;
 }
 
 - (UIView *)surface { return _surface; }
@@ -315,7 +322,8 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   [super viewDidLoad];
   if (@available(iOS 17.0, *)) {
     [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitLayoutDirection.class,
-                                    UITraitDisplayScale.class] withAction:@selector(wake)];
+                                    UITraitDisplayScale.class, UITraitPreferredContentSizeCategory.class]
+                       withAction:@selector(wake)];
   }
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardWillChange:)
                                              name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -458,7 +466,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 
 - (void)didReceiveMemoryWarning {
   [super didReceiveMemoryWarning];
-  if (!_active && self == current) event(MemoryWarning, 0, 0, 0, 0);
+  if (self == current) event(MemoryWarning, _active ? 1 : 0, 0, 0, 0);
 }
 
 #if __IPHONE_OS_VERSION_MIN_REQUIRED < 170000
@@ -485,6 +493,16 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   if ([joined isEqualToString:_locales]) return;
   _locales = joined;
   gpui_host_locales(to_moon(joined));
+}
+
+// 系统的文字大小：正文字号和标准档（17）的比，包括辅助功能的大字号档。档位变化会触发一帧，在画之前
+// 交给框架。
+- (void)pushTextScale {
+  UIContentSizeCategory category = self.traitCollection.preferredContentSizeCategory;
+  if ([category isEqualToString:_contentSize]) return;
+  _contentSize = category;
+  UIFont *body = [UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:self.traitCollection];
+  host_text_scale(body.pointSize / 17);
 }
 
 - (void)updateAccessibility {
@@ -676,6 +694,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   uint32_t width = (uint32_t)lrint(size.width * scale);
   uint32_t height = (uint32_t)lrint(size.height * scale);
   if (!width || !height) return;
+  [self pushTextScale];
   int traits = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0)
     | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0);
   double delay = frame((uintptr_t)(__bridge void *)_surface, width, height, scale, traits);
@@ -835,34 +854,47 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   return !handled;
 }
 
-- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)input {
-  if (presses.count == 1 && !self.editor.markedTextRange) {
-    UIKey *k = presses.anyObject.key;
-    NSString *name = k.charactersIgnoringModifiers.lowercaseString;
-    switch (k.keyCode) {
-      case UIKeyboardHIDUsageKeyboardLeftArrow: name = @"left"; break;
-      case UIKeyboardHIDUsageKeyboardRightArrow: name = @"right"; break;
-      case UIKeyboardHIDUsageKeyboardUpArrow: name = @"up"; break;
-      case UIKeyboardHIDUsageKeyboardDownArrow: name = @"down"; break;
-      case UIKeyboardHIDUsageKeyboardEscape: name = @"escape"; break;
-      case UIKeyboardHIDUsageKeyboardTab: name = @"tab"; break;
-      case UIKeyboardHIDUsageKeyboardReturnOrEnter: name = @"enter"; break;
-      case UIKeyboardHIDUsageKeyboardDeleteOrBackspace: name = @"backspace"; break;
-      case UIKeyboardHIDUsageKeyboardDeleteForward: name = @"delete"; break;
-      default: break;
-    }
-    if (name.length) {
-      if (!self.editor.isFirstResponder && [name isEqualToString:@" "]) name = @"space";
-      [self.editor flushEdits];
-      UIKeyModifierFlags f = k.modifierFlags;
-      int flags = (f & UIKeyModifierControl ? 1 : 0) | (f & UIKeyModifierAlternate ? 2 : 0)
-        | (f & UIKeyModifierShift ? 4 : 0) | (f & UIKeyModifierCommand ? 8 : 0);
-      BOOL handled = key(to_moon(name), flags);
-      [self wake];
-      if (handled) return;
-    }
+// 外接键盘的按下和松开交给框架，返回有没有处理。`extra` 是按下、松开的标志，位的含义见
+// internal/mobile/input.mbt 的 key；第 8 位起是键码。
+- (BOOL)sendPress:(UIPress *)press extra:(int32_t)extra {
+  UIKey *k = press.key;
+  NSString *name = k.charactersIgnoringModifiers.lowercaseString;
+  switch (k.keyCode) {
+    case UIKeyboardHIDUsageKeyboardLeftArrow: name = @"left"; break;
+    case UIKeyboardHIDUsageKeyboardRightArrow: name = @"right"; break;
+    case UIKeyboardHIDUsageKeyboardUpArrow: name = @"up"; break;
+    case UIKeyboardHIDUsageKeyboardDownArrow: name = @"down"; break;
+    case UIKeyboardHIDUsageKeyboardEscape: name = @"escape"; break;
+    case UIKeyboardHIDUsageKeyboardTab: name = @"tab"; break;
+    case UIKeyboardHIDUsageKeyboardReturnOrEnter: name = @"enter"; break;
+    case UIKeyboardHIDUsageKeyboardDeleteOrBackspace: name = @"backspace"; break;
+    case UIKeyboardHIDUsageKeyboardDeleteForward: name = @"delete"; break;
+    default: break;
   }
+  if (!name.length) return NO;
+  if (!self.editor.isFirstResponder && [name isEqualToString:@" "]) name = @"space";
+  [self.editor flushEdits];
+  UIKeyModifierFlags f = k.modifierFlags;
+  int flags = (f & UIKeyModifierControl ? 1 : 0) | (f & UIKeyModifierAlternate ? 2 : 0)
+    | (f & UIKeyModifierShift ? 4 : 0) | (f & UIKeyModifierCommand ? 8 : 0);
+  BOOL handled = key(to_moon(name), flags | extra | 64 | (int32_t)k.keyCode << 8);
+  [self wake];
+  return handled;
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)input {
+  if (presses.count == 1 && !self.editor.markedTextRange && [self sendPress:presses.anyObject extra:0]) return;
   [super pressesBegan:presses withEvent:input];
+}
+
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)input {
+  for (UIPress *press in presses) [self sendPress:press extra:32];
+  [super pressesEnded:presses withEvent:input];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)input {
+  for (UIPress *press in presses) [self sendPress:press extra:32];
+  [super pressesCancelled:presses withEvent:input];
 }
 @end
 
@@ -917,6 +949,8 @@ void gpui_mobile_accessibility_announce(moonbit_string_t text, int32_t assertive
 - (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
 @end
 
+void gpui_ios_wake(void) { [current wake]; }
+
 // 后台线程不接触 UIKit 或 MoonBit 对象。
 static void wake_main(void) {
   dispatch_async(dispatch_get_main_queue(), ^{ [current wake]; });
@@ -928,10 +962,23 @@ static void wake_main(void) {
 
 @implementation GPUIWindowSceneDelegate
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+  gpui_ios_restore_state(session.stateRestorationActivity);
+  [self scene:scene openURLContexts:options.URLContexts];
+  for (NSUserActivity *activity in options.userActivities) [self scene:scene continueUserActivity:activity];
   self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
   self.window.rootViewController = [[GPUIViewController alloc] init];
   [self.window makeKeyAndVisible];
 }
+
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+  for (UIOpenURLContext *context in contexts) gpui_ios_open_link(context.URL);
+}
+
+- (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)activity {
+  if ([activity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb]) gpui_ios_open_link(activity.webpageURL);
+}
+
+- (NSUserActivity *)stateRestorationActivityForScene:(UIScene *)scene { return gpui_ios_saved_state(); }
 @end
 
 @interface GPUIApplicationDelegate : UIResponder <UIApplicationDelegate>
@@ -949,6 +996,7 @@ int32_t gpui_ios_run(Frame draw, Event input, Edit text, Key press, Deliver rece
     deliver = receive;
     background = [UIColor colorWithRed:r green:g blue:b alpha:a];
     gpui_bg_set_waker(wake_main);
+    gpui_native_set_waker(wake_main);
     if (sendMessage) return 1;
     NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
     int argc = (int)args.count;

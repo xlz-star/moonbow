@@ -1,12 +1,15 @@
 #ifdef __OHOS__
+#include <hilog/log.h>
 #include <napi/native_api.h>
 #include <native_window/external_window.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include "moonbit.h"
 #include "../background/background.h"
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include "accessibility.h"
+#include "../include/moonbow/ohos.h"
 
 int gpui_moon_main(int argc, char **argv);
 typedef double (*Frame)(uint64_t, uint32_t, uint32_t, float, int32_t);
@@ -25,12 +28,21 @@ typedef void (*EmbedEvent)(moonbit_string_t, int32_t, moonbit_string_t);
 typedef void (*EmbedReset)(void);
 typedef void (*AccessActive)(int32_t);
 typedef void (*Locale)(moonbit_string_t);
+typedef void (*TextScale)(float);
 static Pointer pointer_hook;
 static HitTest hit_test_hook;
 static EmbedEvent embed_event_hook;
 static EmbedReset embed_reset_hook;
 static AccessActive access_active_hook;
 static Locale locale_hook;
+static TextScale text_scale_hook;
+typedef void (*Lifecycle)(int32_t);
+typedef void (*TextEvent)(moonbit_string_t);
+typedef moonbit_string_t (*SavedState)(void);
+static Lifecycle lifecycle_hook;
+static TextEvent open_link_hook, restore_hook;
+static SavedState saved_state_hook;
+static bool host_current;  // ArkTS 宿主会报告应用级事件，不是旧版本
 static uint32_t background;
 static OHNativeWindow *window;
 static napi_env ui;
@@ -67,16 +79,26 @@ void gpui_ohos_run(Frame draw, Event input, Edit text, Key press, Deliver reply,
 static void wake_main(void);
 static void run_before_access_action(void);
 
-// 原生视图、触点、读屏、系统语言的入口，和 `gpui_ohos_run` 分开登记。
+// 原生视图、触点、读屏、系统语言、系统字体大小的入口，和 `gpui_ohos_run` 分开登记。
 void gpui_ohos_hooks(Pointer point, HitTest hit, EmbedEvent embed, EmbedReset reset,
-                     AccessActive active, GpuiAccessAction act, Locale locale) {
+                     AccessActive active, GpuiAccessAction act, Locale locale, TextScale text_scale) {
   pointer_hook = point;
   hit_test_hook = hit;
   embed_event_hook = embed;
   embed_reset_hook = reset;
   access_active_hook = active;
   locale_hook = locale;
+  text_scale_hook = text_scale;
   gpui_ohos_a11y_setup(wake_main, run_before_access_action, act);
+}
+
+// 应用级事件：生命周期、链接、状态恢复，见 internal/mobile/app_events.mbt。旧的 ArkTS 宿主不调用它们。
+void gpui_mobile_bind_app_events(Lifecycle lifecycle, TextEvent open_link, SavedState saved_state,
+                                 TextEvent restore) {
+  lifecycle_hook = lifecycle;
+  open_link_hook = open_link;
+  saved_state_hook = saved_state;
+  restore_hook = restore;
 }
 
 static napi_value fail(napi_env env, const char *reason) {
@@ -188,6 +210,38 @@ static napi_value start(napi_env env, napi_callback_info info) {
   return number(background);
 }
 
+// 应用的 resourceManager，assets 包用它读 rawfile。宿主在 `start` 之前交来，MoonBit 的 main 里
+// 就能读；页面重建时换成新的。
+static napi_env resources_env;
+static napi_ref resources_ref;
+
+bool moonbow_ohos_resources(napi_env *env, napi_value *manager) {
+  *env = resources_env;
+  return resources_ref && napi_get_reference_value(resources_env, resources_ref, manager) == napi_ok && *manager;
+}
+
+static void release_resources(void *data) {
+  (void)data;
+  napi_delete_reference(resources_env, resources_ref);
+  resources_env = NULL;
+  resources_ref = NULL;
+}
+
+static napi_value resources(napi_env env, napi_callback_info info) {
+  size_t n = 1;
+  napi_value manager;
+  napi_ref ref;
+  if (resources_env && resources_env != env) return fail(env, "GPUI already has a UI thread");
+  if (napi_get_cb_info(env, info, &n, &manager, NULL, NULL) != napi_ok || n != 1 ||
+      napi_create_reference(env, manager, 1, &ref) != napi_ok)
+    return fail(env, "Invalid GPUI resource manager");
+  if (resources_ref) napi_delete_reference(env, resources_ref);
+  else napi_add_env_cleanup_hook(env, release_resources, NULL);
+  resources_env = env;
+  resources_ref = ref;
+  return NULL;
+}
+
 static napi_value attach(napi_env env, napi_callback_info info) {
   napi_value a[5];
   if (!args(env, info, 5, a)) return NULL;
@@ -213,6 +267,12 @@ static napi_value draw(napi_env env, napi_callback_info info) {
   napi_value a[4];
   if (!args(env, info, 4, a)) return NULL;
   if (!window) return fail(env, "Missing GPUI surface");
+  if (!host_current) {
+    host_current = true;
+    OH_LOG_Print(LOG_APP, LOG_WARN, 0, "Moonbow",
+                 "ohos/entry/src/main/ets/gpui 里的宿主文件是旧版本，应用收不到生命周期和链接，也不能恢复状态。"
+                 "请用 mb build hap 重新构建，更新这些文件");
+  }
   gpui_ohos_a11y_drain();
   return number(frame((uintptr_t)window, numeric(a[0]), numeric(a[1]), numeric(a[2]), numeric(a[3])));
 }
@@ -444,8 +504,80 @@ static napi_value system_locale(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+// 应用目录：文件、缓存、临时，由 paths 包读取（paths/native.c）。宿主在 `start` 之前传入，
+// MoonBit 的 main 里就能取到。
+static char *app_directories[3];
+
+const char *moonbow_ohos_directory(int32_t kind) { return app_directories[kind]; }
+
+static napi_value directories(napi_env env, napi_callback_info info) {
+  size_t n = 3;
+  napi_value a[3];
+  if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || n != 3)
+    return fail(env, "Invalid GPUI application directories");
+  for (int i = 0; i < 3; i++) {
+    size_t len = 0;
+    if (napi_get_value_string_utf8(env, a[i], NULL, 0, &len) != napi_ok)
+      return fail(env, "Invalid GPUI application directories");
+    char *path = malloc(len + 1);
+    if (!path) return fail(env, "Out of memory");
+    napi_get_value_string_utf8(env, a[i], path, len + 1, &len);
+    free(app_directories[i]);
+    app_directories[i] = path;
+  }
+  return NULL;
+}
+
+// 系统设置里的字体大小，1 是标准大小。
+static napi_value system_text_scale(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  if (text_scale_hook) {
+    text_scale_hook((float)numeric(a[0]));
+    call(wake, 0, NULL);
+  }
+  return NULL;
+}
+
+// 应用的状态：0 在前台、1 不能操作、2 在后台、3 即将结束。
+static napi_value app_lifecycle(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  lifecycle_hook(numeric(a[0]));
+  call(wake, 0, NULL);
+  return NULL;
+}
+
+static napi_value app_open_link(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  open_link_hook(to_moon(a[0]));
+  call(wake, 0, NULL);
+  return NULL;
+}
+
+// `start` 之后、第一帧之前调用一次。
+static napi_value restore_state(napi_env env, napi_callback_info info) {
+  napi_value a[1];
+  if (!args(env, info, 1, a)) return NULL;
+  host_current = true;
+  restore_hook(to_moon(a[0]));
+  return NULL;
+}
+
+static napi_value saved_state(napi_env env, napi_callback_info info) {
+  size_t n = 0;
+  if (ui != env || napi_get_cb_info(env, info, &n, NULL, NULL, NULL) != napi_ok)
+    return fail(env, "Invalid GPUI host call or thread");
+  moonbit_string_t text = saved_state_hook();
+  napi_value result = string(text);
+  moonbit_decref(text);
+  return result;
+}
+
 static napi_value init(napi_env env, napi_value exports) {
   const napi_property_descriptor methods[] = {
+    {.utf8name = "resources", .method = resources},
     {.utf8name = "start", .method = start}, {.utf8name = "attach", .method = attach},
     {.utf8name = "detach", .method = detach}, {.utf8name = "frame", .method = draw},
     {.utf8name = "event", .method = input}, {.utf8name = "edit", .method = text_edit},
@@ -454,7 +586,10 @@ static napi_value init(napi_env env, napi_value exports) {
     {.utf8name = "hitTest", .method = hit_test}, {.utf8name = "embedEvent", .method = embed_event},
     {.utf8name = "embedReset", .method = embed_reset}, {.utf8name = "accessibility", .method = set_accessibility},
     {.utf8name = "accessibilityGeometry", .method = accessibility_geometry},
-    {.utf8name = "locale", .method = system_locale}
+    {.utf8name = "locale", .method = system_locale}, {.utf8name = "directories", .method = directories},
+    {.utf8name = "textScale", .method = system_text_scale},
+    {.utf8name = "lifecycle", .method = app_lifecycle}, {.utf8name = "openLink", .method = app_open_link},
+    {.utf8name = "restoreState", .method = restore_state}, {.utf8name = "savedState", .method = saved_state}
   };
   napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
   // ArkUI 以 libraryname 加载本模块时，exports 带着这个 XComponent 的原生对象：登记表面的原生

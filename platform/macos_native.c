@@ -7,6 +7,7 @@
 
 #include "moonbit.h"
 #include "macos_host.h"
+#include "../internal/native_gpu/waker.h"
 
 // Cmd-Q 和 Dock 退出交给事件循环统一检查所有窗口，避免嵌套菜单回调。
 static int32_t quit_requested;
@@ -68,10 +69,10 @@ int32_t gpui_mbt_macos_reduce_motion(void) {
              : 0;
 }
 
-// 后台任务完成时由工作线程调用，唤醒主线程的事件循环。不能用窗口库的
+// 后台任务完成、GPU 执行失败时由其他线程调用，唤醒主线程的事件循环。不能用窗口库的
 // `EventLoopProxy::wake_up`：它会执行 MoonBit 代码，只能在主线程调用。
 // 这里只发信号给一个什么也不做的 run loop source，事件循环醒来处理完它，
-// 进入等待前照常调用 `about_to_wait`，在那里取后台任务的结果。
+// 进入等待前照常调用 `about_to_wait`，在那里取后台任务的结果和渲染错误。
 extern void gpui_bg_set_waker(void (*waker)(void));
 
 static CFRunLoopSourceRef gpui_mbt_wake_source = NULL;
@@ -92,6 +93,7 @@ void gpui_mbt_macos_install_background_waker(void) {
   gpui_mbt_wake_source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &context);
   CFRunLoopAddSource(CFRunLoopGetMain(), gpui_mbt_wake_source, kCFRunLoopCommonModes);
   gpui_bg_set_waker(gpui_mbt_wake_main);
+  gpui_native_set_waker(gpui_mbt_wake_main);
 }
 
 // ---- 剪贴板里的图片和文件 ----
@@ -148,31 +150,6 @@ static moonbit_bytes_t file_paths(NSArray<NSURL *> *urls) {
       [out appendBytes:utf8 length:strlen(utf8) + 1];
     }
     return gpui_mbt_bytes_from(out.bytes, out.length);
-}
-
-// 使用应用自己的模态窗口，让菜单和键盘事件由 AppKit 路由到文件面板。
-moonbit_bytes_t gpui_mbt_macos_pick_files(moonbit_bytes_t title, moonbit_bytes_t name,
-                                         int32_t save, int32_t multiple) {
-  @autoreleasepool {
-    NSSavePanel *panel;
-    if (save) {
-      panel = [NSSavePanel savePanel];
-      NSString *path = [NSString stringWithUTF8String:(const char *)name];
-      if (path.length) panel.nameFieldStringValue = path.lastPathComponent;
-      if (path.isAbsolutePath) {
-        panel.directoryURL = [NSURL fileURLWithPath:path.stringByDeletingLastPathComponent isDirectory:YES];
-      }
-    } else {
-      NSOpenPanel *open = [NSOpenPanel openPanel];
-      open.allowsMultipleSelection = multiple != 0;
-      panel = open;
-    }
-    if (title[0]) panel.title = [NSString stringWithUTF8String:(const char *)title];
-    NSModalResponse response = [panel runModal];
-    if (response == NSModalResponseCancel) return moonbit_empty_int8_array;
-    if (response != NSModalResponseOK) return gpui_mbt_bytes_from("", 1);
-    return file_paths(save ? @[panel.URL] : ((NSOpenPanel *)panel).URLs);
-  }
 }
 
 // 剪贴板里的文件路径（访达里复制的文件、文件夹）：UTF-8，每条路径后跟一个

@@ -21,7 +21,7 @@ pub(all) enum ScrollPhysics {
 }
 
 ///|
-#borrow(frame, event, edit, key, deliver, pointer, menu, views, hit, access, locale)
+#borrow(frame, event, edit, key, deliver, pointer, menu, views, hit, access, locale, text_scale)
 extern "C" fn application_main(
   frame : FuncRef[(UInt64, UInt32, UInt32, Float, Int32) -> Double],
   event : FuncRef[(Int32, Float, Float, Float, Float) -> Bool],
@@ -39,6 +39,8 @@ extern "C" fn application_main(
   access : FuncRef[(Int32, Int64, Int32, Double, Double, String) -> Bool],
   // 系统语言偏好，标签之间用换行分隔
   locale : FuncRef[(String) -> Unit],
+  // 系统字体大小（`Configuration.fontScale`）
+  text_scale : FuncRef[(Float) -> Unit],
   cupertino : Bool,
   r : Float,
   g : Float,
@@ -77,10 +79,6 @@ extern "C" fn show_magnifier(
 ) -> Unit = "gpui_mobile_magnifier"
 
 ///|
-#borrow(message)
-extern "C" fn render_error(message : String) -> Unit = "gpui_android_render_error"
-
-///|
 // 窗口底色（应用用 `Window::set_background` 换）：宿主换掉画布外的条带和系统栏图标的明暗。
 extern "C" fn set_background(
   r : Float,
@@ -88,6 +86,10 @@ extern "C" fn set_background(
   b : Float,
   a : Float,
 ) -> Unit = "gpui_mobile_set_background"
+
+///|
+// 应用从来没有画出过画面时显示系统提示，画出来之后关掉，见 `@mobile.set_render_unavailable_sink`。
+extern "C" fn render_unavailable(visible : Bool) -> Unit = "gpui_android_render_unavailable"
 
 ///|
 /// 从 GPUIActivity 的主线程注册单窗口应用。首次获得绘制表面时加载系统字体并
@@ -101,6 +103,9 @@ pub fn run(
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
   scroll_physics~ : ScrollPhysics = Android,
 ) -> Unit {
+  if @worker_host.refuse_ui() {
+    return
+  }
   guard @host.ANDROID else {
     abort("请使用 scripts/android.sh 为 Android 构建应用")
   }
@@ -112,6 +117,7 @@ pub fn run(
   @mobile.set_background_sink(color => {
     set_background(color.r, color.g, color.b, color.a)
   })
+  @mobile.set_render_unavailable_sink(render_unavailable)
   setup_accessibility()
   @mobile.start(
     app,
@@ -120,7 +126,6 @@ pub fn run(
       attach_accessibility(window)
     },
     background,
-    on_render_error=render_error,
   )
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),
@@ -161,6 +166,7 @@ pub fn run(
         },
       )
     },
+    scale => @mobile.set_system_text_scale(scale),
     scroll_physics is Cupertino,
     background.r,
     background.g,

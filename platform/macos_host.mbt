@@ -159,6 +159,9 @@ fn Desktop::poll_host_events(self : Desktop) -> Unit {
     }
     let text = @utf8.decode(raw) catch { _ => "" }
     let (kind, payload) = split_event(text)
+    if self.io.handle(kind, payload) {
+      continue
+    }
     match kind {
       "menu" => {
         let window = self.app.active_window()
@@ -173,6 +176,10 @@ fn Desktop::poll_host_events(self : Desktop) -> Unit {
       "scrollers" =>
         self.app.set_scrollbar_visibility(system_scrollbar_visibility())
       "view_event" => self.deliver_view_event(payload)
+      "displays" => self.sync_displays()
+      // 只为了唤醒事件循环，`sync_windows` 每轮都会重新读位置
+      "geometry" => ()
+      "open_link" => self.app.open_link(payload)
       _ => ()
     }
   }

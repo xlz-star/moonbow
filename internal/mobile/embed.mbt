@@ -14,6 +14,7 @@ priv struct Sinks {
   mut background : ((@scene.Rgba) -> Unit)?
   /// 上次告诉宿主的底色
   mut shown_background : @scene.Rgba?
+  mut render_unavailable : ((Bool) -> Unit)?
   /// 系统编辑菜单正显示着：之后没有菜单了才需要通知宿主关闭
   mut menu_shown : Bool
   /// 放大镜正显示着
@@ -28,6 +29,7 @@ let sinks : Sinks = {
   magnifier: None,
   background: None,
   shown_background: None,
+  render_unavailable: None,
   menu_shown: false,
   magnifier_shown: false,
 }
@@ -70,6 +72,14 @@ pub fn set_magnifier_sink(
 /// （状态栏、导航栏、键盘后面）和系统栏图标的明暗换成这个颜色，并记住它，页面重建时沿用。
 pub fn set_background_sink(sink : (@scene.Rgba) -> Unit) -> Unit {
   sinks.background = Some(sink)
+}
+
+///|
+/// 登记“无法显示应用界面”的出口。这个进程里从来没有画出过画面、立即重建也失败时传真，之后画出来了
+/// 传假；画出过一次之后不再调用。在 `frame` 里调用，宿主要等它返回之后再弹出提示。提示显示期间照常
+/// 调用 `frame`，框架会继续重试；窗口断开时宿主自己关掉提示。
+pub fn set_render_unavailable_sink(sink : (Bool) -> Unit) -> Unit {
+  sinks.render_unavailable = Some(sink)
 }
 
 ///|

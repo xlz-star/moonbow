@@ -6,7 +6,7 @@
 ///|
 /// 宿主信息。`what`：0 画布的 CSS 宽，1 CSS 高，2 设备像素比，3 渲染后端（1
 /// WebGPU、2 Canvas2D），4 偏好位（1 深色、2 减少动态效果、4 苹果平台、8 触屏
-/// 为主），5 页面提供的字体数量。
+/// 为主），5 页面提供的字体数量，6 根元素的字号除以 16（浏览器设置里的字体大小）。
 extern "wasm" fn js_host_info(what : Int32) -> Double = "moonbow" "host_info"
 
 ///|
@@ -40,10 +40,26 @@ extern "wasm" fn js_request_frame() = "moonbow" "request_frame"
 extern "wasm" fn js_request_wake(ms : Double) = "moonbow" "request_wake"
 
 ///|
+/// 页面的状态，和 `@ui.Lifecycle` 的顺序一致。
+extern "wasm" fn js_lifecycle() -> Int32 = "moonbow" "lifecycle"
+
+///|
+/// 地址栏里的完整地址。
+extern "wasm" fn js_location() -> String = "moonbow" "location"
+
+///|
+/// 改写地址栏，`replace` 为 1 时不加历史记录。浏览器不允许时返回 0。
+extern "wasm" fn js_set_location(url : String, replace : Int32) -> Int32 = "moonbow" "set_location"
+
+///|
 extern "wasm" fn js_set_cursor(cursor : Int32) = "moonbow" "set_cursor"
 
 ///|
 extern "wasm" fn js_set_title(title : String) = "moonbow" "set_title"
+
+///|
+/// 重建渲染器。异步进行，结果由 `EV_RENDERER_READY` 或 `EV_RENDERER_LOST` 送回。
+extern "wasm" fn js_rebuild_renderer() = "moonbow" "rebuild_renderer"
 
 ///|
 /// 一帧的开始：`width`、`height` 是设备像素，`r`、`g`、`b`、`a` 是清屏颜色。

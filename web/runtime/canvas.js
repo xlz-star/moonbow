@@ -3,7 +3,7 @@
 //
 // 与着色器的差别（Canvas2D 画不出同样的像素）：
 // - 连续圆角（超椭圆）按普通圆角画；
-// - 渐变按 sRGB 插值，Oklab 渐变也一样，没有抖动；
+// - 渐变没有抖动；两个色标的 Oklab 线性渐变按 sRGB 插值，其余 Oklab 渐变把每段分成小段近似；
 // - 阴影用 `filter: blur()`，边缘与着色器的高斯积分有细微差别；
 // - 背景模糊用 `filter: blur()` 对已经画好的内容取样，颜色矩阵和液态玻璃不支持，
 //   按普通模糊处理。
@@ -21,6 +21,8 @@ const STRIDE = {
   [KIND.POLY_SPRITE]: 36,
   [KIND.IMAGE]: 32,
   [KIND.BACKDROP_SHAPE]: 36,
+  [KIND.GRADIENT_QUAD]: 64,
+  [KIND.GRADIENT_SPRITE]: 64,
 };
 
 const MAX_TINTS = 16;
@@ -44,6 +46,97 @@ function radii(d, o) {
 
 function zero(r) {
   return r[0] === 0 && r[1] === 0 && r[2] === 0 && r[3] === 0;
+}
+
+/** Oklab 换回 sRGB 编码值，同着色器的 `oklab_to_linear_srgb` 和 `linear_to_srgb`。 */
+function oklabToSrgb([l, a, b, alpha]) {
+  const l3 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m3 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s3 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const encode = (v) => {
+    const c = Math.min(1, Math.max(0, v));
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+  };
+  return [
+    encode(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3),
+    encode(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3),
+    encode(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3),
+    alpha,
+  ];
+}
+
+/** Oklab 渐变的每一段分成这么多小段，小段里按 sRGB 插值。 */
+const OKLAB_STEPS = 16;
+
+/**
+ * 用第 `index` 个槽里的渐变填充 `c` 的当前路径；(`dx`, `dy`) 是画布原点在图元局部坐标里的
+ * 位置。椭圆靠缩放圆形渐变画出来，路径已经按原来的变换定好，不受影响。
+ */
+function fillGradient(c, d, index, dx, dy) {
+  const o = index * 64;
+  const [cx, cy, a, b, shape, space, opacity, turn, relative, count] = d.subarray(o + 24, o + 34);
+  const x = cx - dx;
+  const y = cy - dy;
+  const stops = [];
+  for (let k = 0; k < count; k++) {
+    const at = (index + relative + (k >> 3)) * 64 + (k & 7) * 8;
+    stops.push({ color: d.subarray(at, at + 4), at: d[at + 4] });
+  }
+  const mix = (from, to, t) => from.color.map((v, i) => v + (to.color[i] - v) * t);
+  const colorAt = (t) => {
+    const i = stops.findIndex((stop) => t < stop.at);
+    if (i === 0) return stops[0].color;
+    if (i < 0) return stops[count - 1].color;
+    return mix(stops[i - 1], stops[i], (t - stops[i - 1].at) / (stops[i].at - stops[i - 1].at));
+  };
+  const paint = ([r, g, bl, alpha]) => css(r, g, bl, alpha * opacity);
+  const style = (color) => paint(space === 2 ? oklabToSrgb(color) : color);
+  // Canvas 的色标位置只能在 0 到 1 之间：渐变线拉长到盖住所有色标。径向不能小于 0，扫描只有
+  // 一圈，两头用那里的颜色截断
+  const low = shape === 1 ? Math.min(0, stops[0].at) : 0;
+  const high = shape === 3 ? 1 : Math.max(1, stops[count - 1].at);
+  const addStops = (gradient) => {
+    const inside = stops.filter((stop) => stop.at >= low && stop.at <= high);
+    const all = [{ color: colorAt(low), at: low }, ...inside, { color: colorAt(high), at: high }];
+    // 开头几个色标的位置正好是 low 时，`colorAt` 给的是硬边之后的颜色，换成之前的
+    if (inside[0]?.at === low) all[0].color = inside[0].color;
+    const put = (t, color) => gradient.addColorStop(Math.min(1, Math.max(0, (t - low) / (high - low))), style(color));
+    all.forEach((stop, i) => {
+      const previous = all[i - 1];
+      if (space === 2 && previous && stop.at > previous.at) {
+        for (let k = 1; k < OKLAB_STEPS; k++) {
+          const t = k / OKLAB_STEPS;
+          put(previous.at + (stop.at - previous.at) * t, mix(previous, stop, t));
+        }
+      }
+      put(stop.at, stop.color);
+    });
+    return gradient;
+  };
+  c.save();
+  if (shape === 1) {
+    const scale = a * a + b * b;
+    if (scale === 0) {
+      c.fillStyle = style(colorAt(0.5));
+    } else {
+      const px = a / scale;
+      const py = b / scale;
+      c.fillStyle = addStops(
+        c.createLinearGradient(x + (low - 0.5) * px, y + (low - 0.5) * py, x + (high - 0.5) * px, y + (high - 0.5) * py),
+      );
+    }
+  } else if (shape === 3) {
+    c.fillStyle = addStops(c.createConicGradient(turn * 2 * Math.PI - Math.PI / 2, x, y));
+  } else if (a > 1e3 || b > 1e3) {
+    // 半径几乎是 0：中心以外全是最后一个色标的颜色
+    c.fillStyle = style(stops[count - 1].color);
+  } else {
+    c.translate(x, y);
+    c.scale(1 / a, 1 / b);
+    c.fillStyle = addStops(c.createRadialGradient(0, 0, 0, 0, 0, high));
+  }
+  c.fill();
+  c.restore();
 }
 
 /** `copy` 的高斯模糊近似（没有 `filter` 时用）。返回的画布可能比 `copy` 小，按原尺寸画回即可。 */
@@ -313,27 +406,48 @@ class CanvasRenderer {
         c.fillStyle = fill;
         c.fill();
       }
-      if (hasBorder) {
-        const bc = d.subarray(o + 24, o + 28);
-        const [top, right, bottom, left] = widths;
-        const iw = w - left - right;
-        const ih = h - top - bottom;
-        c.beginPath();
-        if (zero(r)) c.rect(x, y, w, h);
-        else c.roundRect(x, y, w, h, r);
-        if (iw > 0 && ih > 0) {
-          const inner = [
-            Math.max(0, r[0] - Math.max(top, left)),
-            Math.max(0, r[1] - Math.max(top, right)),
-            Math.max(0, r[2] - Math.max(bottom, right)),
-            Math.max(0, r[3] - Math.max(bottom, left)),
-          ];
-          if (zero(inner)) c.rect(x + left, y + top, iw, ih);
-          else c.roundRect(x + left, y + top, iw, ih, inner);
-        }
-        c.fillStyle = css(bc[0], bc[1], bc[2], bc[3]);
-        c.fill("evenodd");
-      }
+      if (hasBorder) this.border(c, x, y, w, h, r, widths, d.subarray(o + 24, o + 28));
+      c.restore();
+    }
+  }
+
+  /** 边框：外圆角矩形减去按四边宽度内缩后的内圆角矩形。 */
+  border(c, x, y, w, h, r, [top, right, bottom, left], [red, green, blue, alpha]) {
+    const iw = w - left - right;
+    const ih = h - top - bottom;
+    c.beginPath();
+    if (zero(r)) c.rect(x, y, w, h);
+    else c.roundRect(x, y, w, h, r);
+    if (iw > 0 && ih > 0) {
+      const inner = [
+        Math.max(0, r[0] - Math.max(top, left)),
+        Math.max(0, r[1] - Math.max(top, right)),
+        Math.max(0, r[2] - Math.max(bottom, right)),
+        Math.max(0, r[3] - Math.max(bottom, left)),
+      ];
+      if (zero(inner)) c.rect(x + left, y + top, iw, ih);
+      else c.roundRect(x + left, y + top, iw, ih, inner);
+    }
+    c.fillStyle = css(red, green, blue, alpha);
+    c.fill("evenodd");
+  }
+
+  /** 多色标、径向和扫描渐变的矩形，槽的布局见 `GradientSlot`。 */
+  gradientQuads(start, count) {
+    const d = this.inst[KIND.GRADIENT_QUAD];
+    if (!d) return;
+    const c = this.ctx;
+    for (let i = start; i < start + count; i++) {
+      const o = i * 64;
+      // 色标槽和空槽不是图元
+      if (d[o + 63] !== 1) continue;
+      const [x, y, w, h] = d.subarray(o, o + 4);
+      const r = radii(d, o + 16);
+      const widths = d.subarray(o + 20, o + 24);
+      this.enter(d, o, 0, 4, 36, 44);
+      this.roundRect(c, x, y, w, h, r);
+      fillGradient(c, d, i, 0, 0);
+      if (widths.some((width) => width > 0)) this.border(c, x, y, w, h, r, widths, d.subarray(o + 12, o + 16));
       c.restore();
     }
   }
@@ -428,6 +542,32 @@ class CanvasRenderer {
         sc.fillRect(0, 0, w, h);
         c.drawImage(scratch, bx, by, bw, bh);
       }
+      c.restore();
+    }
+  }
+
+  /** 用多色标、径向和扫描渐变着色的精灵：和 `pathSprites` 一样先画覆盖率，再着色。 */
+  gradientSprites(page, start, count) {
+    const d = this.inst[KIND.GRADIENT_SPRITE];
+    const entry = this.mono[page];
+    if (!d || !entry) return;
+    const c = this.ctx;
+    for (let i = start; i < start + count; i++) {
+      const o = i * 64;
+      if (d[o + 63] !== 1) continue;
+      const [bx, by, bw, bh] = d.subarray(o, o + 4);
+      const { identity } = this.enter(d, o, 0, 4, 36, 44);
+      c.imageSmoothingEnabled = !identity;
+      const w = Math.max(1, Math.ceil(bw));
+      const h = Math.max(1, Math.ceil(bh));
+      const scratch = makeCanvas(w, h);
+      const sc = scratch.getContext("2d");
+      sc.drawImage(entry.surface, d[o + 12], d[o + 13], d[o + 14], d[o + 15], 0, 0, w, h);
+      sc.globalCompositeOperation = "source-in";
+      sc.beginPath();
+      sc.rect(0, 0, w, h);
+      fillGradient(sc, d, i, bx, by);
+      c.drawImage(scratch, bx, by, bw, bh);
       c.restore();
     }
   }
@@ -555,6 +695,10 @@ class CanvasRenderer {
         return this.polySprites(arg, start, count);
       case KIND.IMAGE:
         return this.imageSprites(arg, start, count);
+      case KIND.GRADIENT_QUAD:
+        return this.gradientQuads(start, count);
+      case KIND.GRADIENT_SPRITE:
+        return this.gradientSprites(arg, start, count);
     }
   }
 
@@ -574,5 +718,15 @@ class CanvasRenderer {
 
   endFrame() {
     while (this.layers.length > 0) this.endLayer(1);
+  }
+
+  /** 对应 WebGPU 渲染器的同名方法：Canvas2D 当场画完，没有出错就是成功。 */
+  async finished() {
+    return true;
+  }
+
+  /** 画布留给下一个渲染器：重设宽度会清空内容和出错时留下的绘制状态。 */
+  release() {
+    this.canvas.width = this.canvas.width;
   }
 }

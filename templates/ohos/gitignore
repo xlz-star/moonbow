@@ -2,6 +2,7 @@
 entry/libs/
 entry/src/main/ets/gpui/
 entry/src/main/cpp/types/libgpui/
+entry/src/main/resources/rawfile/moonbow_assets/
 # 构建缓存
 build/
 entry/build/

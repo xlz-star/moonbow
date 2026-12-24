@@ -24,6 +24,17 @@ void gpui_ios_bind(void (^send)(GPUIRequest, int64_t, NSString *, NSString *, NS
                    void (^active)(BOOL));
 void gpui_ios_deliver(GPUIDelivery kind, int64_t token, NSString *name, NSString *message, NSData *payload);
 
+// 应用级事件：链接和状态恢复。Swift 宿主用 `GPUIEngine` 的同名封装（ios/swift/AppEvents.swift），
+// 用法见 docs/links.md 和 docs/lifecycle.md。
+/// 应用收到的链接，MoonBit 还没启动时先存着。
+void gpui_ios_open_link(NSURL *url);
+/// 场景连接时调用，参数是 `session.stateRestorationActivity`。
+void gpui_ios_restore_state(NSUserActivity *_Nullable activity);
+/// `stateRestorationActivityForScene:` 的返回值。
+NSUserActivity *_Nullable gpui_ios_saved_state(void);
+/// 应用有没有接入上面两个场景回调。
+BOOL gpui_ios_scene_connected(void);
+
 // 原生视图嵌入。协议见 docs/touch-and-platform-views.md，iOS 一侧的用法见 docs/host-ios.md。
 // 应用启动时按 kind 登记工厂；MoonBit 里 `@ui.platform_view(kind, id, ...)` 第一次绘制时
 // 宿主调用工厂创建视图，视图作为 Metal 画布之上的子视图，位置、裁剪和被 Moonbow 内容

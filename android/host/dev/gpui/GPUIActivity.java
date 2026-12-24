@@ -23,7 +23,6 @@ import android.text.InputType;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
 import android.text.method.TextKeyListener;
-import android.util.Log;
 import android.util.SparseArray;
 import android.view.Choreographer;
 import android.view.KeyEvent;
@@ -67,13 +66,19 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private static native boolean nativeEvent(int kind, float x, float y, float dx, float dy);
     private static native void nativeEdit(String text, int start, int end, int markStart, int markEnd);
     private static native boolean nativeKey(String name, int flags);
-    // 原始多指触点、系统编辑菜单、原生视图、读屏、系统语言：和 internal/mobile 的入口一一对应。
+    // 原始多指触点、系统编辑菜单、原生视图、读屏、系统语言、系统字体大小：和 internal/mobile 的入口一一对应。
     private static native boolean nativePointer(int phase, int id, float x, float y, double time, boolean more);
     private static native boolean nativeEditMenu(int op, int token, int action);
     private static native void nativePlatformView(int op, String id, String message);
     private static native String nativePlatformViewHitTest(float x, float y);
     private static native boolean nativeAccessibility(int op, long node, int action, double a, double b, String text);
     private static native void nativeLocale(String tags);
+    private static native void nativeTextScale(float scale);
+    // 应用级事件：生命周期、链接、状态恢复，和 internal/mobile/app_events.mbt 对应。
+    private static native void nativeLifecycle(int state);
+    private static native void nativeOpenLink(String url);
+    private static native String nativeSavedState();
+    private static native void nativeRestoreState(String text);
 
     // 与移动端 event 对应。Disconnect (2) 由 nativeDetach 在释放窗口前发出。
     private static final int ACTIVE = 0, INACTIVE = 1, TAP = 3, SCROLL_START = 4,
@@ -83,6 +88,12 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private static final int BACK_START = 14, BACK_MOVE = 15, BACK_CANCEL = 16, BACK_INVOKE = 17,
             PAN_START = 18, PAN_MOVE = 19, PAN_END = 20, PAN_CANCEL = 21, CAN_BACK = 22;
     private static final int TOUCH_DOWN = 24, TOUCH_MOVE = 25, TOUCH_UP = 26, TOUCH_CANCEL = 27;
+    // 应用的状态，和 @ui.Lifecycle 的顺序一致
+    private static final int LIFE_ACTIVE = 0, LIFE_INACTIVE = 1, LIFE_BACKGROUND = 2, LIFE_TERMINATING = 3;
+    private static final String SAVED_STATE = "moonbow.state";
+    // 最近启动的那个界面代表应用，被它换下的旧界面随后的 onStop、onDestroy 不算数
+    private static GPUIActivity owner;
+    private boolean started;
     private Object backCallback;
     private boolean previewing;
     private static GPUIActivity current;
@@ -93,15 +104,16 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private float scale;
     // active：可见并可绘制；focused：窗口拥有焦点，对应框架的前台状态。
     private boolean resumed, active, focused;
-    // internal/mobile.frame 返回 -1 表示正常休眠，只有 -2 需要断开窗口。
-    private static final double RENDER_FAILED = -2.0;
-    private AlertDialog errorDialog;
     private GPUIPlatformViews platformViews;
     private GPUIEditMenu editMenu;
     private GPUIAccessibility accessibility;
     private AccessibilityManager accessibilityManager;
     private boolean accessibilityActive;
     private String sentLocale;
+    private float sentTextScale;
+    // 应用还没有画出过画面，并且立即重建也失败了，见 setRenderUnavailable
+    private boolean renderUnavailable;
+    private AlertDialog errorDialog;
     // 框架已接管当前触摸序列（多指手势、单指平移）：宿主自己的轻点、长按、滚动识别器停用
     private boolean claimed;
     // 正在 nativeFrame 里：这时不能再同步画帧（读屏的查询可能在事件派发中到达）
@@ -116,6 +128,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         int background = nativeStart(GPUIMessenger.shared());
         if (nativeCupertinoScroll()) cupertino = new CupertinoScroll();
         GPUIMessenger.shared().started();
+        nativeRestoreState(state == null ? null : state.getString(SAVED_STATE));
+        // 重建的界面带着当初的 Intent，里面的链接已经交付过
+        if (state == null) openLink(getIntent());
         ime = getSystemService(InputMethodManager.class);
         configureGestures();
         FrameLayout root = new FrameLayout(this);
@@ -192,6 +207,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         accessibilityManager = getSystemService(AccessibilityManager.class);
         accessibilityManager.addAccessibilityStateChangeListener(accessibilityListener);
         syncLocale();
+        syncTextScale();
         setContentView(root);
         view.requestFocus();
         setBackground(background);
@@ -240,6 +256,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         configureGestures();
         if (platformViews != null) platformViews.setScale(scale);
         syncLocale();
+        syncTextScale();
         view.requestApplyInsets();
         wake();
     }
@@ -259,7 +276,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override public void surfaceRedrawNeeded(SurfaceHolder holder) {
         // 首次显示时焦点可能晚于 Surface。系统在此回调返回后就会展示缓冲区。
-        if (errorDialog != null || !resumed || width == 0 || height == 0) return;
+        if (!resumed || width == 0 || height == 0) return;
         attach();
         if (scheduled >= 0) {
             choreographer.removeFrameCallback(this);
@@ -273,24 +290,54 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         disconnect();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        owner = this;
+        started = true;
+        syncLifecycle();
+    }
+
+    @Override protected void onStop() {
+        // 因为配置变化重建时马上会再启动，应用一直看得见
+        started = isChangingConfigurations();
+        syncLifecycle();
+        super.onStop();
+    }
+
+    // 应用级的状态，看窗口而不看画布：画布可能还没建好
+    private void syncLifecycle() {
+        if (owner != this) return;
+        nativeLifecycle(!started ? LIFE_BACKGROUND : resumed && hasWindowFocus() ? LIFE_ACTIVE : LIFE_INACTIVE);
+        wake();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (owner == this) out.putString(SAVED_STATE, nativeSavedState());
+    }
+
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
         syncLocale();
+        syncTextScale();
         GPUIPlugins.resumed(this);
         updateActive();
+        syncLifecycle();
     }
 
     @Override protected void onPause() {
         resumed = false;
         GPUIPlugins.paused(this);
         deactivate();
+        syncLifecycle();
         super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         updateActive();
+        syncLifecycle();
     }
 
     @Override protected void onDestroy() {
@@ -298,15 +345,24 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         platformViews.destroyAll();
         editMenu.release();
         accessibilityManager.removeAccessibilityStateChangeListener(accessibilityListener);
-        if (errorDialog != null) errorDialog.dismiss();
         GPUIPlugins.detach(this, isChangingConfigurations());
+        // 用户退出或应用自己关掉；系统回收时不会走到这里
+        if (owner == this && isFinishing()) nativeLifecycle(LIFE_TERMINATING);
         super.onDestroy();
     }
 
-    /** 子类覆写时保留对 super 的调用，插件才能收到新的 Intent。 */
+    /** 子类覆写时保留对 super 的调用，插件和应用才能收到新的 Intent。 */
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        GPUIPlugins.newIntent(this, intent);
+        if (!GPUIPlugins.newIntent(this, intent)) openLink(intent);
+    }
+
+    // 链接交给 @ui.App::on_open_link。从最近任务再次打开时系统会重发当初的 Intent，不算新的链接。
+    private void openLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getDataString() == null
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        nativeOpenLink(intent.getDataString());
+        wake();
     }
 
     // 插件发起的请求（宿主分配的 requestCode）交给插件，其余交给子类。
@@ -322,7 +378,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (current == this && !active) nativeEvent(MEMORY_WARNING, 0, 0, 0, 0);
+        if (current == this) nativeEvent(MEMORY_WARNING, active ? 1 : 0, 0, 0, 0);
     }
 
     private void attach() {
@@ -336,7 +392,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     // 窗口焦点只决定前台状态。vivo 的安全键盘等系统窗口会暂时拿走焦点，期间仍要绘制，
     // 并把输入法的编辑交给框架，与 Flutter 的 inactive 相同。
     private void updateActive() {
-        if (errorDialog != null || !resumed || width == 0 || height == 0) {
+        if (!resumed || width == 0 || height == 0) {
             deactivate();
             return;
         }
@@ -450,6 +506,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         finishComposition();
         platformViews.suspend();
         editMenu.release();
+        renderUnavailable = false;
+        syncErrorDialog();
         flushEdits();
         if (session != null) closeEditor();
         nativeDetach();
@@ -494,20 +552,28 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         } finally {
             framing = false;
         }
-        if (delay == RENDER_FAILED) {
-            disconnect();
-            showRenderError();
-            return;
-        }
         syncBack();
         if (delay == 0 || (cupertino != null ? cupertino.coasting() : !fling.isFinished())) wake();
         else if (delay > 0) schedule((long)Math.ceil(delay));
     }
 
-    private void showRenderError() {
+    // jni.c 在 nativeFrame 里调用。这时弹窗会重入事件分发，等它返回之后再处理。提示显示期间照常画帧，
+    // 框架按自己的节奏重试，画出来之后用 false 再调用一次。
+    private void setRenderUnavailable(boolean value) {
+        renderUnavailable = value;
+        view.post(this::syncErrorDialog);
+    }
+
+    private void syncErrorDialog() {
+        if (!renderUnavailable) {
+            if (errorDialog != null) errorDialog.dismiss();
+            errorDialog = null;
+            return;
+        }
+        if (errorDialog != null || isFinishing()) return;
         String version = getSystemService(ActivityManager.class).getDeviceConfigurationInfo().getGlEsVersion();
-        Log.e("Moonbow GLES", "Rendering stopped. OpenGL ES 3.0 required, device reports " + version);
         boolean zh = getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
+        // 版本和清单里的 glEsVersion、gles.c 创建的上下文一致
         errorDialog = new AlertDialog.Builder(this)
                 .setTitle(zh ? "无法显示应用界面" : "Graphics unavailable")
                 .setMessage(zh
@@ -1150,12 +1216,17 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private boolean key(KeyEvent event) {
         Session owner = session;
         int code = event.getKeyCode();
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) {
             String name = keyName(event);
             if (name != null) {
+                // 位的含义见 internal/mobile/input.mbt 的 key；第 8 位起是扫描码
+                boolean up = event.getAction() == KeyEvent.ACTION_UP;
                 int flags = (event.isCtrlPressed() ? 1 : 0) | (event.isAltPressed() ? 2 : 0)
-                        | (event.isShiftPressed() ? 4 : 0) | (event.isMetaPressed() ? 8 : 0);
-                if (press(name, flags)) return true;
+                        | (event.isShiftPressed() ? 4 : 0) | (event.isMetaPressed() ? 8 : 0)
+                        | (event.getRepeatCount() > 0 ? 16 : 0) | (up ? 32 : 0) | 64
+                        | (event.getScanCode() & 0xffff) << 8;
+                // 松开不拦：系统的按键监听（组合音标等）要看到成对的按下和松开
+                if (press(name, flags) && !up) return true;
             }
         }
         // 未被框架快捷键消费的文字交给系统处理，包括组合音标和硬件键盘布局。
@@ -1352,6 +1423,15 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (value.equals(sentLocale)) return;
         sentLocale = value;
         nativeLocale(value);
+        wake();
+    }
+
+    // 系统设置里的字体大小。重复传同样的值没有代价。
+    private void syncTextScale() {
+        float value = getResources().getConfiguration().fontScale;
+        if (value == sentTextScale) return;
+        sentTextScale = value;
+        nativeTextScale(value);
         wake();
     }
 }

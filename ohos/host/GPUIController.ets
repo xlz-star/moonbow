@@ -4,6 +4,7 @@ import { accessibility } from '@kit.AccessibilityKit'
 import { KeyCode } from '@kit.InputKit'
 import { i18n } from '@kit.LocalizationKit'
 import native from 'libgpui.so'
+import { GPUIAbility } from './GPUIAbility'
 import { GPUIEditor } from './GPUIEditor'
 import { hasPlainText } from './GPUIPaste'
 import { Cancellation, GPUIMessenger } from './GPUIMessenger'
@@ -102,10 +103,15 @@ export class GPUIController extends XComponentController {
     super()
     this.ui = ui
     this.context = ui.getHostContext() as common.UIAbilityContext
+    // MoonBit 在 start 里启动，main 里就可能读取应用资源（assets 包）
+    native.resources(this.context.resourceManager)
     this.editor = new GPUIEditor(this.context)
+    // MoonBit 在 start 里启动，main 里就可能读取应用目录（paths 包）
+    native.directories(this.context.filesDir, this.context.cacheDir, this.context.tempDir)
     this.appearance = new GPUIAppearance(native.start(wake, receive))
     this.applyWindowColors(this.appearance.background)
     GPUIMessenger.shared().started()
+    GPUIAbility.start(this.context)
     // 原生视图的同步随每帧到达；读屏动作到达前要让随后的聚焦弹出键盘
     native.bind((json: string) => GPUIPlatformViews.shared().sync(json), () => { this.showOnTap = true },
       (kind: number, width: number, height: number) => this.nativeSurface(kind, width, height),
@@ -164,7 +170,7 @@ export class GPUIController extends XComponentController {
 
   static configurationChanged(): void { current?.configure() }
   static memoryWarning(): void {
-    if (current && !current.active) native.event(Input.Memory, 0, 0, 0, 0)
+    if (current) native.event(Input.Memory, current.active ? 1 : 0, 0, 0, 0)
   }
 
   setVisible(value: boolean): void {
@@ -183,6 +189,8 @@ export class GPUIController extends XComponentController {
       languages = [i18n.System.getSystemLanguage()]
     }
     native.locale(languages.join(','))
+    // 系统设置里的字体大小。应用要在 AppScope 的 configuration.json 里声明 followSystem，否则始终是 1
+    native.textScale(this.context.config.fontSizeScale ?? 1)
     this.request()
   }
 
@@ -279,6 +287,8 @@ export class GPUIController extends XComponentController {
     const active = this.visible && foreground && this.width > 0 && this.height > 0
     if (this.active === active) return
     this.active = active
+    // 不在前台时收不到松开，框架自己补发
+    this.held.clear()
     if (!active) {
       this.gestures.cancel()
       this.cancelTimer()
@@ -326,14 +336,23 @@ export class GPUIController extends XComponentController {
     return handled
   }
 
+  // 外接键盘按着的键：按住时系统反复送按下，不带重复标志
+  private held: Set<number> = new Set()
+
   key(event: KeyEvent): boolean {
-    if (!this.active || event.type !== KeyType.Down) return false
+    if (!this.active || (event.type !== KeyType.Down && event.type !== KeyType.Up)) return false
+    const up = event.type === KeyType.Up
+    const repeated = !up && this.held.has(event.keyCode)
+    if (up) this.held.delete(event.keyCode)
+    else this.held.add(event.keyCode)
     let flags = 0
     if (event.getModifierKeyState?.(['ctrl'])) flags |= 1
     if (event.getModifierKeyState?.(['alt'])) flags |= 2
     if (event.getModifierKeyState?.(['shift'])) flags |= 4
     const name = keyName(event.keyCode, (flags & 4) !== 0)
-    if (name === 'v' && flags === 1) return this.editor.paste()
+    if (name === 'v' && flags === 1 && !up) return this.editor.paste()
+    // 位的含义见 internal/mobile/input.mbt 的 key；第 8 位起是键码
+    flags |= 64 | (repeated ? 16 : 0) | (up ? 32 : 0) | (event.keyCode << 8)
     return name.length > 0 && native.key(name, flags)
   }
 

@@ -30,3 +30,15 @@ test "浮点打包：每个数两个码元，低 16 位在前，位模式不变"
   assert_eq(packed.code_unit_at(4).to_int(), 0xD9AB)
   assert_eq(packed.code_unit_at(5).to_int(), 0xDC12)
 }
+
+///|
+test "分块解开：和一次解开的结果相同，奇数长度的末尾不越界" {
+  let data = Bytes::makei(259, i => (i * 11 % 256).to_byte())
+  let packed = @jsbridge.pack_bytes(data[:])
+  let out : FixedArray[Byte] = FixedArray::make(259, 0)
+  for at in [0, 64, 128, 192, 256] {
+    let length = (259 - at).min(64)
+    @jsbridge.unpack_into(packed, out, at, length, start=at / 2)
+  }
+  assert_eq(Bytes::from_array(out), data)
+}

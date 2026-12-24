@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/recovery"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct Backoff {
+  // private fields
+}
+pub fn Backoff::fail(Self, Double) -> Bool
+pub fn Backoff::is_failing(Self) -> Bool
+pub fn Backoff::new() -> Self
+pub fn Backoff::remaining(Self, Double) -> Double
+pub fn Backoff::reset(Self) -> Unit
+
+pub struct Slot[R] {
+  // private fields
+}
+pub fn[R] Slot::acquire(Self[R], () -> R raise) -> Bool
+pub fn[R, T] Slot::attempt(Self[R], (R) -> T raise) -> T?
+pub fn[R] Slot::is_ready(Self[R]) -> Bool
+pub fn[R] Slot::is_waiting(Self[R]) -> Bool
+pub fn[R] Slot::new(current? : R, clock~ : () -> Double, release~ : (R) -> Unit, on_error~ : (String) -> Unit) -> Self[R]
+pub fn[R] Slot::present(Self[R], (R, Bool) -> Unit raise) -> Bool
+pub fn[R] Slot::release(Self[R]) -> Unit
+pub fn[R] Slot::reset(Self[R]) -> Unit
+pub fn[R] Slot::retry_in(Self[R]) -> Double?
+
+// Type aliases
+
+// Traits

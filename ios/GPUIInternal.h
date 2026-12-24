@@ -30,6 +30,9 @@ NSString *gpui_take_moon(moonbit_string_t text);
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// 让正在显示的页面排一帧。
+void gpui_ios_wake(void);
+
 // ── 读屏 ──
 
 /// 读屏用的元素容器：保存最近的语义树，按节点编号复用 UIAccessibilityElement。

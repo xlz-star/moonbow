@@ -1,4 +1,5 @@
 import { common, Want } from '@kit.AbilityKit'
+import { GPUIAbility } from './GPUIAbility'
 import { GPUIPluginRegistry } from './GPUIPlugin'
 import { registerGeneratedPlugins } from './plugins/GeneratedPlugins'
 
@@ -8,6 +9,7 @@ let registry: GPUIPluginRegistry | undefined = undefined
 // attach 在页面加载（MoonBit 启动）之前调用，MoonBit 首帧就能用插件的通道。
 export class GPUIPlugins {
   static attach(context: common.UIAbilityContext): void {
+    GPUIAbility.observe(context)
     if (registry !== undefined) return
     registry = new GPUIPluginRegistry(context)
     registerGeneratedPlugins(registry)

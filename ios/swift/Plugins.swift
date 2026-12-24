@@ -33,7 +33,8 @@ final class GPUIPluginRegistrar {
         return top
     }
 
-    /// 应用收到的链接（需要 SceneDelegate 转发，见 `GPUIPlugins.open`）。返回 true 表示已处理。
+    /// 应用收到的链接，自定义协议和 Universal Links 都有（需要 SceneDelegate 转发，见
+    /// `GPUIEngine.open`）。返回 true 表示已处理，不再交给 MoonBit。
     /// 清单里要声明 `"hooks": ["open_url"]`，mb 才会检查应用是否转发。
     func onOpenURL(_ handler: @escaping (URL) -> Bool) { urlHandlers.append(handler) }
 
@@ -70,8 +71,8 @@ final class GPUIPlugins: NSObject {
         }
     }
 
-    /// 把场景收到的链接交给插件，在 `scene(_:openURLContexts:)` 和冷启动的
-    /// `connectionOptions.urlContexts` 里调用。返回插件处理过的链接，其余由应用自己处理。
+    /// 只把场景收到的链接交给插件，返回插件处理过的，其余由应用自己处理。要连同 MoonBit 一起
+    /// 转发，改用 `GPUIEngine.connect` 和 `GPUIEngine.open`。
     @discardableResult
     func open(_ contexts: Set<UIOpenURLContext>) -> Set<UIOpenURLContext> {
         contexts.filter { open($0.url) }

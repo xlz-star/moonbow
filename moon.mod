@@ -29,7 +29,6 @@ preferred_target = "native"
 
 import {
   "xlz-star/editing@0.1.0",
-  "justjavac/dialog@0.1.4",
   "Milky2018/windowing@0.1.2",
   "Milky2018/wgpu_mbt@0.16.2",
   "Milky2018/moon_swash@0.2.0",

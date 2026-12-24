@@ -28,9 +28,9 @@ extern "C" fn application_main(
 ) -> Unit = "gpui_ohos_run"
 
 ///|
-/// 原生视图、触点、读屏、系统语言的入口。和 `application_main` 分开登记，宿主在页面加载之前
-/// 就能保存这些函数指针。
-#borrow(pointer, hit_test, embed_event, embed_reset, accessibility, access_action, locale)
+/// 原生视图、触点、读屏、系统语言、系统字体大小的入口。和 `application_main` 分开登记，宿主在
+/// 页面加载之前就能保存这些函数指针。
+#borrow(pointer, hit_test, embed_event, embed_reset, accessibility, access_action, locale, text_scale)
 extern "C" fn application_hooks(
   pointer : FuncRef[(Int32, Int32, Float, Float, Double, Bool) -> Bool],
   hit_test : FuncRef[(Float, Float) -> String],
@@ -39,6 +39,7 @@ extern "C" fn application_hooks(
   accessibility : FuncRef[(Bool) -> Unit],
   access_action : FuncRef[(Int64, Int32, String, Int32, Int32) -> Bool],
   locale : FuncRef[(String) -> Unit],
+  text_scale : FuncRef[(Float) -> Unit],
 ) -> Unit = "gpui_ohos_hooks"
 
 ///|
@@ -77,6 +78,9 @@ pub fn run(
   init : (@ui.Window, @ui.App) -> Unit,
   background~ : @scene.Rgba = @scene.rgb(0xFFFFFFU),
 ) -> Unit {
+  if @worker_host.refuse_ui() {
+    return
+  }
   guard @host.OHOS else {
     abort("请使用 scripts/ohos.sh 为 HarmonyOS NEXT 构建应用")
   }
@@ -106,6 +110,7 @@ pub fn run(
       perform(id, action, text, first, second)
     },
     tags => @mobile.set_system_locale_tags(split_locale_tags(tags)),
+    scale => @mobile.set_system_text_scale(scale),
   )
   application_main(
     (view, w, h, scale, traits) => @mobile.frame(view, w, h, scale, traits),

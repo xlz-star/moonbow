@@ -578,6 +578,14 @@ static Class mb_element_class(unsigned mask) {
 // 窗口库的内容视图类里没有无障碍实现。把读屏要问的几个方法加到这个类上（只对挂了状态的
 // 视图生效，没有状态或没有人订阅时走原来的实现），树就挂在内容视图下面。
 
+static const void *mb_ax_owner_key = &mb_ax_owner_key;
+
+// 弹层窗口（macos_windows.c）的内容视图：它的内容在父窗口的语义树里，自己不出现在读屏里，指针
+// 停在上面时交给父窗口去找。返回父窗口的内容视图，不是弹层窗口时返回 nil。
+static NSView *mb_ax_owner(NSView *view) {
+  return [objc_getAssociatedObject(view, mb_ax_owner_key) nonretainedObjectValue];
+}
+
 static IMP mb_orig_children;
 static IMP mb_orig_is_element;
 static IMP mb_orig_role;
@@ -593,6 +601,9 @@ static BOOL mb_view_enabled(id self, SEL _cmd) {
 }
 
 static BOOL mb_view_is_element(id self, SEL _cmd) {
+  if (mb_ax_owner(self) != nil) {
+    return NO;
+  }
   MBAXState *state = mb_ax_state(self, NO);
   if (state != nil) {
     return YES;
@@ -629,6 +640,10 @@ static id mb_view_focused(id self, SEL _cmd) {
 }
 
 static id mb_view_hit(id self, SEL _cmd, NSPoint point) {
+  NSView *owner = mb_ax_owner(self);
+  if (owner != nil) {
+    return [mb_ax_state(owner, NO) elementAtScreenPoint:point];
+  }
   MBAXState *state = mb_ax_state(self, NO);
   if (state != nil) {
     MBAXElement *hit = [state elementAtScreenPoint:point];
@@ -676,6 +691,19 @@ void gpui_mbt_ax_attach(uint64_t ns_view) {
     NSView *view = (NSView *)(uintptr_t)ns_view;
     mb_install_view_methods(view);
     mb_ax_state(view, YES);
+  }
+}
+
+// 弹层窗口的内容视图，`owner` 是父窗口的内容视图。收起后传 0。
+void gpui_mbt_ax_attach_surface(uint64_t ns_view, uint64_t owner) {
+  @autoreleasepool {
+    NSView *view = (NSView *)(uintptr_t)ns_view;
+    mb_install_view_methods(view);
+    NSView *target = (NSView *)(uintptr_t)owner;
+    objc_setAssociatedObject(view, mb_ax_owner_key,
+                             target == nil ? nil : [NSValue valueWithNonretainedObject:target],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    view.window.accessibilityElement = NO;
   }
 }
 

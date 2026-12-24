@@ -16,6 +16,10 @@ extern "C" fn host_app_name() -> Bytes = "gpui_host_app_name"
 extern "C" fn host_scrollbar_always() -> Int32 = "gpui_host_scrollbar_always"
 
 ///|
+/// 系统的文字大小，1 是标准大小。
+extern "C" fn host_text_scale() -> Float = "gpui_host_text_scale"
+
+///|
 /// 新窗口创建后、销毁前调用（窗口已用 `sdl_select` 选中）：原生层在这里给窗口挂接读屏、
 /// 原生视图容器和消息处理。
 extern "C" fn host_window_added() = "gpui_host_window_added"
@@ -578,6 +582,11 @@ fn desktop_ax_update_json(
 priv struct SdlDesktop {
   app : @ui.App
   hosts : Array[SdlHost]
+  mut displays : Array[@ui.DisplayInfo]
+  mut features : Array[@ui.WindowFeature]
+  mut wayland : Bool
+  /// 系统告诉应用窗口在哪，也允许设置；Wayland 上是假
+  mut positioned : Bool
   mut menu_token : @ui.MenuToken?
   mut menu_json : String
   mut tray_json : String
@@ -586,6 +595,11 @@ priv struct SdlDesktop {
   menu_items : Map[String, @ui.ResolvedMenuItem]
   /// 推迟到本轮事件循环结束时执行的窗口操作，见 `SdlDesktop::run_later`
   pending : Array[() -> Unit]
+  /// `sdl_event` 的输出，各窗口的输入共用
+  fields : FixedArray[Int32]
+  coords : FixedArray[Float]
+  /// 剪贴板、文件对话框、拖到别的应用，见 `desktop_io.mbt`；第一个窗口打开后才有
+  mut io : DesktopIo?
 }
 
 ///|
@@ -593,12 +607,19 @@ fn SdlDesktop::new(app : @ui.App) -> SdlDesktop {
   {
     app,
     hosts: [],
+    displays: [],
+    features: [],
+    wayland: false,
+    positioned: false,
     menu_token: None,
     menu_json: "",
     tray_json: "",
     tray_icon: None,
     menu_items: {},
     pending: [],
+    fields: FixedArray::make(4, 0),
+    coords: FixedArray::make(4, 0.0F),
+    io: None,
   }
 }
 
@@ -657,6 +678,9 @@ fn SdlDesktop::poll_host_events(self : SdlDesktop) -> Unit {
     }
     let text = @utf8.decode(raw) catch { _ => "" }
     let (kind, payload) = split_event(text)
+    if self.io is Some(io) && io.handle(kind, payload) {
+      continue
+    }
     match kind {
       "menu" => self.activate_menu(payload)
       "tray_menu" => self.app.activate_tray_item(payload) |> ignore
@@ -666,10 +690,20 @@ fn SdlDesktop::poll_host_events(self : SdlDesktop) -> Unit {
       "notification" => self.app.notification_clicked(payload) |> ignore
       "locale" => self.app.set_system_locale_tags(preferred_languages())
       "reduce_motion" => self.app.set_system_reduce_motion(sdl_reduce_motion())
+      "text_scale" => self.app.set_system_text_scale(host_text_scale())
       "scrollers" =>
         self.app.set_scrollbar_visibility(sdl_scrollbar_visibility())
+      "displays" => self.sync_displays()
+      // Wayland 的标题栏双击，见 `sdl_windows.h.inc`
+      "title_double_click" =>
+        for host in self.hosts {
+          if host.id.to_string() == payload {
+            (@ui.WindowChrome::global().double_click)(host.window, self.app)
+          }
+        }
       "ax_action" => self.deliver_ax_action(payload)
       "view_event" => self.deliver_view_event(payload)
+      "open_link" => self.open_link(payload)
       // 辅助技术开始或停止使用：各窗口 `sync_accessibility` 按 `host_ax_wanted` 订阅
       "ax_wanted" => ()
       _ => ()
@@ -700,10 +734,7 @@ fn SdlDesktop::native_standard(
   let chrome = @ui.WindowChrome::global()
   match standard {
     Quit => self.app.request_quit() |> ignore
-    CloseWindow =>
-      if window is Some(window) {
-        window.request_close() |> ignore
-      }
+    CloseWindow => if window is Some(window) { window.close_from_system() }
     Minimize =>
       if window is Some(window) {
         (chrome.minimize)(window, self.app)

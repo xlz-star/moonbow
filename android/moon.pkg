@@ -5,6 +5,7 @@ import {
   "xlz-star/moonbow/internal/a11y",
   "xlz-star/moonbow/internal/jni",
   "xlz-star/moonbow/internal/mobile",
+  "xlz-star/moonbow/internal/worker" @worker_host,
   "xlz-star/moonbow/ios/buffer",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",

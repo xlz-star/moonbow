@@ -354,3 +354,25 @@ test "Linux 语言偏好按 gettext 的优先级读环境变量" {
   ])
   assert_eq(languages({ "LANG": "C.UTF-8", "LANGUAGE": "en" }), [])
 }
+
+///|
+test "等待时间：脏了立刻画；等着重建渲染器时只为重建和应用的定时器醒来" {
+  let app = @ui.App::new()
+  let now = Ref(1000.0)
+  app.set_clock(() => now.val)
+  let window = @ui.Window::new(app)
+  window.draw(@ui.div().into_any(), 100.0, 100.0, 1.0)
+  assert_eq(wait_ms(app, window, true, None), -1)
+  window.request_frame_at(1016.0)
+  assert_eq(wait_ms(app, window, true, None), 16)
+  assert_eq(wait_ms(app, window, true, Some(249.5)), 250)
+  window.refresh()
+  assert_eq(wait_ms(app, window, true, None), 0)
+  assert_eq(wait_ms(app, window, true, Some(4000.0)), 4000)
+  assert_eq(wait_ms(app, window, true, Some(0.0)), 0)
+  // 最小化时画了也看不见，恢复显示时再重建
+  assert_eq(wait_ms(app, window, false, Some(250.0)), -1)
+  app.after(100.0, _ => ()) |> ignore
+  assert_eq(wait_ms(app, window, true, Some(4000.0)), 100)
+  assert_eq(wait_ms(app, window, false, None), 100)
+}

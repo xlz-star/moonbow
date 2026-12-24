@@ -4,7 +4,8 @@ extern "C" fn sdl_open(
   title : Bytes,
   width : Float,
   height : Float,
-  custom : Bool,
+  options : Int32,
+  parent : Int32,
 ) -> Bytes = "gpui_sdl_open"
 
 ///|
@@ -18,9 +19,6 @@ extern "C" fn sdl_select(id : Int32) = "gpui_sdl_select"
 
 ///|
 extern "C" fn sdl_raise() = "gpui_sdl_raise"
-
-///|
-extern "C" fn sdl_minimum(width : Float, height : Float) = "gpui_sdl_minimum"
 
 ///|
 #borrow(title)
@@ -65,6 +63,10 @@ extern "C" fn sdl_event(
 
 ///|
 extern "C" fn sdl_text() -> Bytes = "gpui_sdl_text"
+
+///|
+/// 按键事件里这个键打出的字符，只在按着 Ctrl 或 Super 时有。
+extern "C" fn sdl_key_char() -> Bytes = "gpui_sdl_key_char"
 
 ///|
 extern "C" fn sdl_clipboard() -> Bytes = "gpui_sdl_clipboard"
@@ -215,6 +217,7 @@ fn DesktopInput::dispatch(
     4 | 5 => {
       if kind == 4 {
         window.app().set_system_reduce_motion(sdl_reduce_motion())
+        window.app().set_system_text_scale(host_text_scale())
         window.app().set_system_locale_tags(preferred_languages())
         window.app().set_scrollbar_visibility(sdl_scrollbar_visibility())
       }
@@ -224,7 +227,6 @@ fn DesktopInput::dispatch(
       window.set_active(kind == 4)
     }
     6 => window.set_appearance(if sdl_dark() { Dark } else { Light })
-    7 => window.mouse_exited()
     8 => window.dispatch_mouse_event(Move({ position, modifiers, }))
     9 | 10 => {
       let button : @ui.MouseButton = match i[1] {
@@ -252,7 +254,7 @@ fn DesktopInput::dispatch(
           touch_phase: Moved,
         }),
       )
-    12 | 13 => {
+    12 | 13 | 25 => {
       let mods : @ui.Modifiers = {
         control: (i[0] & 1) != 0,
         alt: (i[0] & 2) != 0,
@@ -260,14 +262,25 @@ fn DesktopInput::dispatch(
         platform: (i[0] & 8) != 0,
       }
       window.set_modifiers(mods)
-      // 组字键由输入法处理。普通按键只分发动作，实际字符只从 TEXT_INPUT 提交一次。
-      if kind == 12 && !self.composing {
-        let key = @utf8.decode_lossy(sdl_text()).to_lower()
-        window.dispatch_key_down({
-          keystroke: { modifiers: mods, key, key_char: None, },
-          is_held: i[1] != 0,
-        })
-        |> ignore
+      guard kind != 13 else { return }
+      let char = @utf8.decode_lossy(sdl_key_char())
+      let keystroke : @ui.Keystroke = {
+        modifiers: mods,
+        key: @utf8.decode_lossy(sdl_text()).to_lower(),
+        key_char: if char.is_empty() {
+          None
+        } else {
+          Some(char)
+        },
+        // SDL 的扫描码就是 USB HID 的用法编号
+        code: @ui.physical_key_name(i[2]),
+      }
+      // 组字键由输入法处理。普通按键只分发动作，实际字符只从 TEXT_INPUT 提交一次。松开总是
+      // 送去，没有送到过按下的由窗口忽略
+      if kind == 25 {
+        window.dispatch_key_up({ keystroke, }) |> ignore
+      } else if !self.composing {
+        window.dispatch_key_down({ keystroke, is_held: i[1] != 0, }) |> ignore
       }
     }
     14 => {
@@ -285,11 +298,21 @@ fn DesktopInput::dispatch(
     }
     17 => window.dispatch_file_drop(Pending(position~))
     18 => self.files.push(@utf8.decode_lossy(sdl_text()))
+    // `fields[1]` 不为 0：放在窗口里的是自己拖出去的东西，不一定有文件
     19 =>
-      if self.files.is_empty() {
+      if self.files.is_empty() && i[1] == 0 {
         window.dispatch_file_drop(Exited)
       } else {
-        window.dispatch_file_drop(Submit(paths=self.files, position~))
+        window.dispatch_file_drop(
+          Submit(
+            paths=self.files,
+            position=if i[1] == 0 {
+              position
+            } else {
+              window.mouse_position().unwrap_or(position)
+            },
+          ),
+        )
       }
     // 触控板捏合：`coords[2]` 是自上次事件以来的缩放比（大于 1 放大）
     22 | 23 | 24 =>
@@ -315,11 +338,22 @@ fn DesktopInput::dispatch(
 }
 
 ///|
-fn wait_ms(app : @ui.App, window : @ui.Window, visible : Bool) -> Int32 {
-  if visible && window.is_dirty() {
+/// 离下一次要处理的时间还有多少毫秒：0 是马上画下一帧，-1 是一直等事件。`retry` 是离重建渲染器
+/// 还有多久，这期间没有画面可以更新，不为重绘和动画醒来。
+fn wait_ms(
+  app : @ui.App,
+  window : @ui.Window,
+  visible : Bool,
+  retry : Double?,
+) -> Int32 {
+  if visible && retry is None && window.is_dirty() {
     return 0
   }
-  let frame = if visible { window.next_frame_at() } else { None }
+  let frame = match retry {
+    _ if !visible => None
+    Some(ms) => Some(app.now() + ms)
+    None => window.next_frame_at()
+  }
   let at = match (frame, app.next_timer_at()) {
     (Some(a), Some(b)) => Some(a.min(b))
     (Some(a), None) => Some(a)
@@ -327,18 +361,23 @@ fn wait_ms(app : @ui.App, window : @ui.Window, visible : Bool) -> Int32 {
   }
   match at {
     None => -1
-    Some(at) => (at - sdl_now()).ceil().max(0.0).min(2147483647.0).to_int()
+    Some(at) => (at - app.now()).ceil().max(0.0).min(2147483647.0).to_int()
   }
 }
 
 ///|
 priv struct SdlHost {
   id : Int32
+  desktop : SdlDesktop
+  on_error : (String) -> Unit
   window : @ui.Window
   input : DesktopInput
-  renderer : @gpu.Renderer
+  renderer : @recovery.Slot[@gpu.Renderer]
   background : @scene.Rgba
-  on_error : (String) -> Unit
+  /// 透出窗口后面的内容，见 `@ui.WindowBackdrop`
+  transparent : Bool
+  /// 已经呈现的帧，见 `Window::frame_count`；-1 表示要重新提交
+  mut presented_frame : Int32
   size : FixedArray[Int32]
   mut scale : Float
   mut expose : Bool
@@ -352,20 +391,42 @@ priv struct SdlHost {
   mut ax_sub : @ui.Subscription?
   /// 订阅时的窗口语言，读屏状态词按它翻译
   mut ax_locale : String
+  /// 内容区的尺寸限制，逻辑像素。换到缩放不同的显示器后要重新设
+  mut minimum : (Float, Float)?
+  mut maximum : (Float, Float)?
+  /// 一个逻辑像素占多少桌面坐标，见 `@ui.WindowGeometry`
+  mut unit : Float
+  /// 从什么时候起处在最大化、还原的中间状态，见 `looks_transitional`
+  mut transition_since : Double?
+  /// 弹层窗口（`WindowKind::Popup`）现在相对父窗口的位置
+  mut popup_at : (Float, Float)?
+  /// 超出窗口的弹层各自的小窗口，和它们上次同步时的帧号
+  surfaces : Array[SdlSurface]
+  mut surface_frame : Int32
 }
 
 ///|
 fn SdlHost::open(
-  app : @ui.App,
+  desktop : SdlDesktop,
   options : @ui.WindowRequest,
   fields : FixedArray[Int32],
   coords : FixedArray[Float],
 ) -> SdlHost raise {
+  let app = desktop.app
+  let parent = match (options.kind, options.parent) {
+    (Modal | Popup(_), Some(parent)) =>
+      match desktop.host_of(parent) {
+        Some(host) => host.id
+        None => 0
+      }
+    _ => 0
+  }
   let error = sdl_open(
     c_string(options.title),
     options.width,
     options.height,
-    options.titlebar is Custom,
+    sdl_open_options(options),
+    parent,
   )
   if error.length() != 0 {
     fail(@utf8.decode_lossy(error))
@@ -375,19 +436,8 @@ fn SdlHost::open(
   // 原生层给窗口挂接读屏、原生视图容器和系统消息处理
   host_window_added()
   errdefer host_window_removed()
-
-  if options.minimum is Some((width, height)) {
-    sdl_minimum(width, height)
-  }
-  let size = FixedArray::make(2, 0)
-  let scale = sdl_size(size)
-  let renderer = @gpu.Renderer::new(
-    desktop_surface(),
-    physical_u32(size[0]),
-    physical_u32(size[1]),
-  )
-  let window = @ui.Window::new(app)
-  window.set_active(sdl_focused())
+  let window = options.create_window(app)
+  errdefer window.dispose()
   window.set_appearance(if sdl_dark() { Dark } else { Light })
   let input : DesktopInput = {
     fields,
@@ -398,16 +448,22 @@ fn SdlHost::open(
     files: [],
     gestures: @ui.TrackpadGestures::new(),
   }
-  app.update(() => (options.init)(window, app))
-  {
+  let host : SdlHost = {
     id,
+    desktop,
+    on_error: options.on_error,
     window,
     input,
-    renderer,
+    transparent: options.backdrop != Opaque,
+    renderer: @recovery.Slot::new(
+      clock=sdl_now,
+      release=renderer => renderer.release(),
+      on_error=options.on_error,
+    ),
     background: options.background,
-    on_error: options.on_error,
-    size,
-    scale,
+    presented_frame: -1,
+    size: FixedArray::make(2, 0),
+    scale: 1.0,
     expose: true,
     width: options.width,
     height: options.height,
@@ -415,12 +471,42 @@ fn SdlHost::open(
     title: options.title,
     ax_sub: None,
     ax_locale: "",
+    minimum: options.minimum,
+    maximum: options.maximum,
+    unit: 1.0,
+    transition_since: None,
+    popup_at: None,
+    surfaces: [],
+    surface_frame: -1,
   }
+  host.place(options)
+  host.scale = sdl_size(host.size)
+  // 第一个渲染器建不出来就不开这个窗口，报给应用
+  let renderer = create_sdl_renderer(host.size, transparent=host.transparent)
+  host.renderer.acquire(() => renderer) |> ignore
+  window.set_active(sdl_focused())
+  host
+}
+
+///|
+/// 创建呈现到选中窗口的渲染器，`size` 是物理像素。
+fn create_sdl_renderer(
+  size : FixedArray[Int32],
+  transparent~ : Bool,
+) -> @gpu.Renderer raise {
+  @gpu.Renderer::new(
+    desktop_surface(),
+    physical_u32(size[0]),
+    physical_u32(size[1]),
+    transparent~,
+  )
 }
 
 ///|
 fn SdlHost::close(self : SdlHost) -> Unit {
+  self.close_surfaces()
   sdl_select(self.id)
+  io_drag_cancel(self.id.to_uint64())
   if self.ax_sub is Some(subscription) {
     subscription.unsubscribe()
     self.ax_sub = None
@@ -432,20 +518,26 @@ fn SdlHost::close(self : SdlHost) -> Unit {
 }
 
 ///|
-fn SdlHost::draw(self : SdlHost) -> Int32 raise {
+/// 同步窗口状态，有变化时画一帧，返回多久之后再调用，见 `wait_ms`。
+fn SdlHost::draw(self : SdlHost) -> Int32 {
   let window = self.window
   let size = self.size
   let input = self.input
   let renderer = self.renderer
-  let expose = self.expose
-  let trace = self.trace
   sdl_select(self.id)
   if window.take_activation_request() {
     sdl_raise()
   }
-  if expose {
+  // 窗口静止时设备也可能被移除：渲染器会唤醒事件循环，在这里取走错误
+  renderer.attempt(renderer => renderer.check_frames(wait=false)) |> ignore
+  if self.expose {
+    self.expose = false
     self.scale = sdl_size(size)
-    renderer.resize(physical_u32(size[0]), physical_u32(size[1]))
+    renderer.attempt(renderer => {
+      renderer.resize(physical_u32(size[0]), physical_u32(size[1]))
+    })
+    |> ignore
+    self.presented_frame = -1
     input.area = None
   }
   let scale = self.scale
@@ -453,23 +545,21 @@ fn SdlHost::draw(self : SdlHost) -> Int32 raise {
   if visible {
     self.width = Float::from_int(size[0]) / scale
     self.height = Float::from_int(size[1]) / scale
-    window.advance_time() |> ignore
-    if expose || window.is_dirty() {
+    let ready = renderer.acquire(() => {
+      let renderer = create_sdl_renderer(size, transparent=self.transparent)
+      // 新交换链上还没有画面，窗口内容没变也要提交一次
+      self.presented_frame = -1
+      renderer
+    })
+    if ready {
+      window.advance_time() |> ignore
+    }
+    if window.is_dirty() || self.presented_frame != window.frame_count() {
       window.render_root(self.width, self.height, scale) |> ignore
       // 原生视图和新一帧画面在同一轮里生效
       self.sync_platform_views()
-      let rendered = sdl_now()
-      renderer.draw(
-        window.scene(),
-        window.atlas(),
-        window.background().unwrap_or(self.background),
-      )
-      if trace is Some(t) && t.pending is Some(start) {
-        t.pending = None
-        t.samples.push((rendered - start, sdl_now() - start))
-        if t.samples.length() % latency_report_every == 0 {
-          t.report()
-        }
+      if ready {
+        self.present()
       }
     }
   } else if self.ax_sub is Some(_) && window.is_dirty() {
@@ -481,39 +571,91 @@ fn SdlHost::draw(self : SdlHost) -> Int32 raise {
     self.title = title
     sdl_title(c_string(if edited { "*" + title } else { title }))
   }
-  self.expose = false
-  wait_ms(window.app(), window, visible)
+  wait_ms(window.app(), window, visible, renderer.retry_in())
+}
+
+///|
+/// 提交最近生成的一帧。失败时渲染器已经释放，下一次 `draw` 按重试节奏重建。
+fn SdlHost::present(self : SdlHost) -> Unit {
+  let window = self.window
+  let rendered = sdl_now()
+  let presented = self.renderer.present((renderer, recovering) => {
+    renderer.draw(
+      window.scene(),
+      window.atlas(),
+      window.background().unwrap_or(self.background),
+    )
+    if recovering {
+      renderer.check_frames(wait=true)
+    }
+  })
+  if !presented {
+    return
+  }
+  self.presented_frame = window.frame_count()
+  if self.trace is Some(t) && t.pending is Some(start) {
+    t.pending = None
+    t.samples.push((rendered - start, sdl_now() - start))
+    if t.samples.length() % latency_report_every == 0 {
+      t.report()
+    }
+  }
 }
 
 ///|
 fn run_sdl(app : @ui.App) -> Unit {
+  guard begin_links(app) else { return }
+  defer host_links_release()
+  // 第一个窗口的 `init` 里就可能登记定时器，要在它之前换成 SDL 的时钟
+  app.set_clock(sdl_now)
   let desktop = SdlDesktop::new(app)
+  let started = sdl_start()
+  if started {
+    desktop.features = sdl_window_features(sdl_features())
+    desktop.wayland = sdl_wayland()
+    desktop.positioned = desktop.features.contains(Position)
+    app.set_window_features(desktop.features.copy())
+    desktop.sync_displays()
+    desktop.install_drag_area()
+  }
+  desktop.run()
+  if started {
+    sdl_stop()
+  }
+}
+
+///|
+/// 事件循环。`nested` 为真时在系统的模态循环里跑一轮就返回（Windows 的拖放）：只处理 SDL 已经
+/// 收到的事件，窗口也留到外面再关。
+fn SdlDesktop::run(desktop : SdlDesktop, nested~ : Bool = false) -> Unit {
+  let app = desktop.app
   let hosts = desktop.hosts
-  let fields = FixedArray::make(4, 0)
-  let coords = FixedArray::make(4, 0.0F)
-  let mut timeout = 0
-  let mut initialized = false
+  let fields = desktop.fields
+  let coords = desktop.coords
+  let poll = if nested { -2 } else { 0 }
+  let mut timeout = poll
   while true {
     while app.next_window_request() is Some(options) {
-      let host = SdlHost::open(app, options, fields, coords) catch {
+      let host = SdlHost::open(desktop, options, fields, coords) catch {
         err => {
           (options.on_error)(err.to_string())
           continue
         }
       }
       hosts.push(host)
-      if !initialized {
-        initialized = true
+      if desktop.io is None {
         setup_sdl(desktop)
       }
-      timeout = 0
+      sdl_select(host.id)
+      app.update(() => (options.init)(host.window, app))
+      timeout = poll
     }
     if hosts.is_empty() {
       break
     }
     for _ in 0..<128 {
       let kind = sdl_event(timeout, fields, coords)
-      timeout = 0
+      timeout = poll
       if kind == 0 {
         break
       }
@@ -529,18 +671,36 @@ fn run_sdl(app : @ui.App) -> Unit {
         app.set_system_locale_tags(preferred_languages())
         continue
       }
+      // 键盘布局变了
+      if kind == 26 {
+        if desktop.io is Some(io) {
+          io.refresh_layout()
+        }
+        continue
+      }
+      // 显示器增减、改分辨率、改缩放、任务栏挪动
+      if kind == 27 {
+        desktop.sync_displays()
+        continue
+      }
       let mut focus_changed = false
       for host in hosts {
+        let w = host.window
         if kind != 6 && host.id != fields[3] {
+          let focus = w.focused_id()
+          if host.dispatch_surface_event(kind, fields[3]) {
+            focus_changed = w.focused_id() != focus
+            break
+          }
           continue
         }
-        let w = host.window
         if w.is_closing() {
           continue
         }
         match kind {
-          2 => w.request_close() |> ignore
+          2 => w.close_from_system()
           3 => host.expose = true
+          7 => host.mouse_left()
           _ => {
             let dirty = w.is_dirty()
             let focus = w.focused_id()
@@ -564,25 +724,38 @@ fn run_sdl(app : @ui.App) -> Unit {
     // 原生层攒下的菜单、托盘、通知、读屏动作、系统设置变化
     desktop.poll_host_events()
     desktop.run_deferred()
+    desktop.sync_lifecycle()
     desktop.sync_menus()
+    if !nested {
+      desktop.close_windows()
+    }
     timeout = -1
+    let wake = (ms : Int32) => {
+      if ms >= 0 && (timeout < 0 || ms < timeout) {
+        timeout = ms
+      }
+    }
+    // 先更新所有窗口的位置：弹层窗口跟着父窗口走
+    for host in hosts {
+      host.run_commands()
+      if host.sync_geometry() is Some(ms) {
+        wake(ms.ceil().to_int())
+      }
+    }
     for i = hosts.length() - 1; i >= 0; i = i - 1 {
       let host = hosts[i]
       if host.window.is_closing() {
-        hosts.remove(i).close()
+        // 嵌套时留到外面关；上面的回调里刚要求关闭的，下一轮就关
+        wake(0)
         continue
       }
+      host.follow_parent()
       host.sync_accessibility()
-      let wait = host.draw() catch {
-        err => {
-          (host.on_error)(err.to_string())
-          hosts.remove(i).close()
-          continue
-        }
-      }
-      if wait >= 0 && (timeout < 0 || wait < timeout) {
-        timeout = wait
-      }
+      wake(host.draw())
+      wake(host.sync_surfaces())
+    }
+    if nested {
+      return
     }
   }
 }
@@ -590,7 +763,6 @@ fn run_sdl(app : @ui.App) -> Unit {
 ///|
 fn setup_sdl(desktop : SdlDesktop) -> Unit {
   let app = desktop.app
-  app.set_clock(sdl_now)
   app.set_clipboard(
     () => {
       let bytes = sdl_clipboard()
@@ -603,6 +775,17 @@ fn setup_sdl(desktop : SdlDesktop) -> Unit {
     text => sdl_copy(c_string(text)),
   )
   app.set_clipboard_media(image=clipboard_image, files=clipboard_files)
+  desktop.io = Some(
+    DesktopIo::install(
+      app,
+      window_of=window => {
+        desktop.host_of(window).map(host => host.id.to_uint64())
+      },
+      // Windows 的拖放会阻塞到松手，不能在鼠标事件的更新里开始
+      start_drag=start => desktop.run_later(start),
+    ),
+  )
+  io_install_turn(callback => callback(), () => desktop.run(nested=true))
   app.set_desktop(notify~, badge=set_dock_badge, attention=critical => {
     request_user_attention(critical~)
   })
@@ -618,6 +801,8 @@ fn setup_sdl(desktop : SdlDesktop) -> Unit {
   }
   // 系统的“减少动态效果”：启动时读一次，窗口回到前台、系统设置变化时再读
   app.set_system_reduce_motion(sdl_reduce_motion())
+  // 系统的文字大小：读取时机同上
+  app.set_system_text_scale(host_text_scale())
   // 系统的语言偏好：启动时读一次，窗口回到前台、系统通知语言变化时再读；界面语言和布局方向由它定
   app.set_system_locale_tags(preferred_languages())
   // 系统“显示滚动条”：总是显示还是滚动时显示

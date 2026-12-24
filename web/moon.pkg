@@ -3,6 +3,8 @@ import {
   "xlz-star/moonbow/image",
   "xlz-star/moonbow/internal/gpu_encode" @encode,
   "xlz-star/moonbow/internal/jsbridge",
+  "xlz-star/moonbow/internal/recovery",
+  "xlz-star/moonbow/internal/worker" @worker_host,
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/text",
   "xlz-star/moonbow/ui",

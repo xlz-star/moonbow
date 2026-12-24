@@ -14,6 +14,8 @@ const KINDS = {
   [KIND.IMAGE]: { name: "image", binding: 5, stride: 128 },
   [KIND.PATH_SPRITE]: { name: "path_sprite", binding: 6, stride: 192 },
   [KIND.BACKDROP]: { name: "backdrop", binding: 7, stride: 256 },
+  [KIND.GRADIENT_QUAD]: { name: "gradient_quad", binding: 8, stride: 256 },
+  [KIND.GRADIENT_SPRITE]: { name: "gradient_sprite", binding: 9, stride: 256 },
 };
 
 const INITIAL_CAPACITY = 16;
@@ -33,34 +35,45 @@ export async function createGpuRenderer(canvas, shaderSource) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error("没有可用的 WebGPU 适配器");
   const device = await adapter.requestDevice();
-  const module = device.createShaderModule({ code: shaderSource });
-  const info = await module.getCompilationInfo();
-  const problems = info.messages.filter((m) => m.type === "error");
-  if (problems.length > 0) {
-    throw new Error(
-      "着色器编译失败：" + problems.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join("；"),
-    );
+  try {
+    const module = device.createShaderModule({ code: shaderSource });
+    const info = await module.getCompilationInfo();
+    const problems = info.messages.filter((m) => m.type === "error");
+    if (problems.length > 0) {
+      throw new Error(
+        "着色器编译失败：" + problems.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join("；"),
+      );
+    }
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const renderer = new GpuRenderer(canvas, device, module, format);
+    // 把全部管线建一遍：校验错误在这里暴露，而不是在第一次绘制时
+    device.pushErrorScope("validation");
+    for (const kind of Object.keys(KINDS)) renderer.pipelineFor(Number(kind));
+    const error = await device.popErrorScope();
+    if (error) throw new Error(`管线创建失败：${error.message}`);
+    const context = canvas.getContext("webgpu");
+    if (!context) throw new Error("画布不能取得 webgpu 上下文");
+    context.configure({ device, format, alphaMode: "opaque" });
+    renderer.context = context;
+    device.addEventListener?.("uncapturederror", (e) => console.error("Moonbow：WebGPU 错误", e.error.message));
+    return renderer;
+  } catch (error) {
+    device.destroy();
+    throw error;
   }
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  const renderer = new GpuRenderer(canvas, device, module, format);
-  // 把全部管线建一遍：校验错误在这里暴露，而不是在第一次绘制时
-  device.pushErrorScope("validation");
-  for (const kind of Object.keys(KINDS)) renderer.pipelineFor(Number(kind));
-  const error = await device.popErrorScope();
-  if (error) throw new Error(`管线创建失败：${error.message}`);
-  const context = canvas.getContext("webgpu");
-  if (!context) throw new Error("画布不能取得 webgpu 上下文");
-  context.configure({ device, format, alphaMode: "opaque" });
-  renderer.context = context;
-  device.lost.then((info) => console.error("Moonbow：WebGPU 设备丢失", info.message));
-  device.addEventListener?.("uncapturederror", (e) => console.error("Moonbow：WebGPU 错误", e.error.message));
-  return renderer;
 }
 
 class GpuRenderer {
   constructor(canvas, device, module, format) {
     this.canvas = canvas;
     this.device = device;
+    // 设备已经丢失，不管什么原因
+    this.gone = false;
+    // 设备意外丢失时兑现，值是原因。主动销毁（`release`，或页面自己调 `device.destroy()`）不算
+    this.lost = device.lost.then((info) => {
+      this.gone = true;
+      return info.reason === "destroyed" ? new Promise(() => {}) : `WebGPU 设备丢失：${info.message}`;
+    });
     this.module = module;
     this.format = format;
     this.queue = device.queue;
@@ -347,7 +360,7 @@ class GpuRenderer {
     if (!buf) return;
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, buf.bindGroup);
-    if (kind === KIND.SPRITE || kind === KIND.PATH_SPRITE) {
+    if (kind === KIND.SPRITE || kind === KIND.PATH_SPRITE || kind === KIND.GRADIENT_SPRITE) {
       const entry = this.mono[arg];
       if (!entry) return;
       pass.setBindGroup(1, this.atlasGroup(entry, kind));
@@ -382,5 +395,16 @@ class GpuRenderer {
     this.queue.submit([this.encoder.finish()]);
     this.encoder = null;
     this.pass = null;
+  }
+
+  /** GPU 执行完已经提交的命令时兑现，值是设备还在不在。 */
+  async finished() {
+    await this.queue.onSubmittedWorkDone();
+    return !this.gone;
+  }
+
+  /** 释放全部 GPU 资源，画布留给下一个渲染器。 */
+  release() {
+    this.device.destroy();
   }
 }

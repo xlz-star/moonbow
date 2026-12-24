@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match (binding.group, binding.binding) {
             // 每条管线只有视口和自己的实例数组，两者共享一套槽位约定。
             (0, 0) => target.buffer = Some(0),
-            (0, 1..=7) => target.buffer = Some(1),
+            (0, 1..=9) => target.buffer = Some(1),
             (1, 0) => target.texture = Some(0),
             (1, 1) => target.sampler = Some(BindSamplerTarget::Resource(0)),
             _ => return Err(format!("未映射的资源 {binding:?}").into()),
@@ -124,8 +124,11 @@ fn gles(wgsl: &str) -> Result<String, Box<dyn std::error::Error>> {
                 "enum {{ gpui_block_{} = {bytes} }};",
                 binding.binding
             )?;
-            *size = naga::ArraySize::Constant(INSTANCES.try_into()?);
-            module.types.replace(global.ty, ty);
+            // 两类渐变图元用同一个数组类型，只换一次
+            if matches!(size, naga::ArraySize::Dynamic) {
+                *size = naga::ArraySize::Constant(INSTANCES.try_into()?);
+                module.types.replace(global.ty, ty);
+            }
             global.space = naga::AddressSpace::Uniform;
         }
     }
@@ -174,7 +177,7 @@ fn d3d11(
     for (_, global) in module.global_variables.iter() {
         if let Some(binding) = global.binding {
             let register = match (binding.group, binding.binding) {
-                (0, n @ 0..=7) => n, // b0 为视口，t1..t7 为图元实例
+                (0, n @ 0..=9) => n, // b0 为视口，t1..t9 为图元实例
                 (1, 0 | 1) => 0,     // t0 和 s0 为纹理和采样器
                 _ => return Err(format!("未映射的资源 {binding:?}").into()),
             };

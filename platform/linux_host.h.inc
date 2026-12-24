@@ -23,11 +23,8 @@ typedef union { int type; XClientMessage client; long pad[24]; } XAnyEvent;
 
 static void os_start_move(SDL_Window *target) {
   const char *driver = SDL_GetCurrentVideoDriver();
-  if (!driver || strcmp(driver, "x11")) {
-    // Wayland：移动要用 `xdg_toplevel.move`，它需要输入事件的 seat 和 serial，SDL 没有公开。
-    // 标题栏拖动在 Wayland 上不可用（设置 SDL_VIDEO_DRIVER=x11 用 XWayland，或用系统标题栏）。
-    return;
-  }
+  // Wayland 的拖动在按下时由 SDL 的命中测试发起，见 sdl_windows.h.inc 的 `drag_area_hit`
+  if (!driver || strcmp(driver, "x11")) return;
   SDL_PropertiesID props = SDL_GetWindowProperties(target);
   void *display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
   unsigned long xwindow = (unsigned long)SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
@@ -70,6 +67,50 @@ static void os_start_move(SDL_Window *target) {
   flush(display);
 }
 
+// ---- 显示器和透明窗口 ----
+
+// SDL 从 EDID、合成器取的显示器名字就是稳定标识。
+static void os_display_id(const SDL_Rect *bounds, char *out, size_t size) {
+  (void)bounds;
+  (void)size;
+  out[0] = 0;
+}
+
+// Wayland 的合成器总能混合透明窗口；X11 要有合成器在运行，它占着 `_NET_WM_CM_S<屏幕号>` 选区。
+static int os_transparent(void) {
+  const char *driver = SDL_GetCurrentVideoDriver();
+  if (!driver || strcmp(driver, "x11")) return driver && !strcmp(driver, "wayland");
+  void *xlib = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+  if (!xlib) return 0;
+  void *(*open_display)(const char *) = dlsym(xlib, "XOpenDisplay");
+  int (*close_display)(void *) = dlsym(xlib, "XCloseDisplay");
+  int (*default_screen)(void *) = dlsym(xlib, "XDefaultScreen");
+  XAtom (*intern)(void *, const char *, int) = dlsym(xlib, "XInternAtom");
+  unsigned long (*selection_owner)(void *, XAtom) = dlsym(xlib, "XGetSelectionOwner");
+  void *display = open_display && close_display && default_screen && intern && selection_owner ? open_display(NULL) : NULL;
+  if (!display) return 0;
+  char name[32];
+  SDL_snprintf(name, sizeof(name), "_NET_WM_CM_S%d", default_screen(display));
+  int composited = selection_owner(display, intern(display, name, 0)) != 0;
+  close_display(display);
+  return composited;
+}
+
+// 桌面环境没有通用的窗口模糊接口。
+static int os_backdrop(SDL_Window *target, int kind) {
+  (void)target;
+  (void)kind;
+  return 0;
+}
+
+// AT-SPI 只看得到窗口的语义树，弹层窗口不在里面，不用转发。
+static void os_surface_added(SDL_Window *surface, int owner_id) {
+  (void)surface;
+  (void)owner_id;
+}
+
+static void os_surface_removed(SDL_Window *surface) { (void)surface; }
+
 // ---- 窗口 ----
 
 static void os_client_origin(SDL_Window *target, int *x, int *y) { SDL_GetWindowPosition(target, x, y); }
@@ -77,6 +118,10 @@ static void os_client_origin(SDL_Window *target, int *x, int *y) { SDL_GetWindow
 static void os_window_focus(int id, int gained) {
   if (lx_atspi) lx_window_focus(id, gained);
 }
+
+// 剪贴板、拖放在这个会话里要的东西（linux_io.h.inc）
+static void io_session_start(void);
+static void io_session_stop(void);
 
 // 新窗口（`window` 已选中）：建读屏节点表，第一个窗口时启动 D-Bus 线程
 void gpui_host_window_added(void) {
@@ -91,6 +136,7 @@ void gpui_host_window_added(void) {
   }
   SDL_UnlockMutex(ax_lock);
   ax_cache_geometry(window);
+  if (live_windows == 1) io_session_start();
   if (!lx_thread) {
     // 应用名：可执行文件名（通知、托盘的标题）
     char path[512];
@@ -127,7 +173,10 @@ void gpui_host_window_removed(void) {
     SDL_UnlockMutex(ax_lock);
   }
   // 最后一个窗口：停 D-Bus 线程（退出前释放托盘的总线名）
-  if (live_windows == 1) lx_dbus_stop();
+  if (live_windows == 1) {
+    io_session_stop();
+    lx_dbus_stop();
+  }
 }
 
 moonbit_bytes_t gpui_host_app_name(void) { return copy_text(lx_app_name); }
