@@ -194,7 +194,7 @@
 
 - [x] `vector` 包：`Path` 构建器（`move_to` / `line_to` / `quad_to` / `cubic_to` / `arc_to` / `circle`，或 `Path::from_svg`），`PathStyle` 填充或描边（端点、拐角）
 - [x] 光栅化走 CPU：路径用 moon_zeno、SVG 用 Milky2018/svg，结果放进单色字形图集，按单色精灵着色绘制，和文字共用 GPU 管线，不新增着色器
-  - `VectorCache` 按路径内容 + 样式 + 缩放 + 1/4 像素位置分档缓存，每帧重新构建相同的路径也只光栅化一次；和字形一样不回收，每帧形状都变的路径会持续占用图集
+  - `VectorCache` 按路径内容 + 样式 + 缩放 + 1/4 像素位置分档缓存，每帧重新构建相同的路径也只光栅化一次。图块放在可回收的页里，不再显示后整页重用；128 像素以内的 SVG 和字形放在一起，不回收（0.11.2）
   - SVG 按 alpha 着色（与 GPUI 一致），镂空只能靠不画，不能靠白色填充遮住
 - [x] 元素：`svg(source)`（颜色默认继承文字颜色）、`canvas(paint)`（绘制回调里直接输出图元）；`Window::paint_path` / `paint_svg` / `paint_underline`（可画波浪线）
 - [x] 文字装饰：`TextStyle` 加 `underline` / `strikethrough`，`Div::underline()` / `line_through()` 由子孙继承；位置和粗细取自字体，回退字体拆开的相邻区段合成一条线
@@ -605,6 +605,7 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 ### HTTP 客户端
 
 - [x] `http` 核心包加各平台实现（NSURLSession、OkHttp、rcp、WinHTTP、libcurl），0.6.4 发布，见 [README](../README.md#http-请求)。
+- [x] 浏览器实现 `http/browser`（`fetch`），0.11.2 发布。
 - [ ] 鸿蒙的 `http/rcp` 在模拟器上测过 GET 和图片下载，上传、取消、重定向和证书错误还没有在设备上测过（用 `examples/ohos_http_check`）。
 
 ### 国际化（i18n）和本地化生成器（l10n）

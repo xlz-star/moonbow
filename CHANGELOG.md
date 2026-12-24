@@ -2,16 +2,21 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.11.2、CLI 0.12.1（2026-12-25）
 
 **新增**
 
+- `http` 支持浏览器：`http/system` 在网页上用 `fetch` 收发，接口和原生平台相同，`Client::fetch`、`Client::serve_images` 也能用。不跟随重定向时读不到 3xx 响应，其他差别见 [HTTP 请求](README.md#http-请求)。`http/browser` 的 `client` 可以用 `credentials` 带上浏览器保存的 Cookie。
+- 插件清单新增 `static_libs`：把自己编译的 C、Go、Rust 静态库链接进应用，各平台和 ABI 分开写，库更新后自动重新链接，见[接入 C 库](docs/native-libs.md)。应用自己的包里的清单可以不写 `moonbow` 版本范围。
 - `App::reduce_transparency`：跟随系统的“降低透明度”设置，改变时重绘，`set_reduce_transparency` 由应用接管。半透明和玻璃效果要应用自己换成不透明的底色。自己复制了宿主文件的 Android 工程要更新 `GPUIActivity.java`。
 - `android`、`ios`、`ohos` 的 `run` 新增 `edge_to_edge` 参数，默认关闭。打开后画面铺到状态栏、手势条和软键盘后面，应用用 `Window::insets` 读取被盖住的尺寸并留出位置，`Window::set_system_bars` 指定系统栏图标的深浅，见[铺满屏幕](docs/safe-area.md)。`kit` 的对话框、菜单、提示、通知和 `Sheet` 自动避开它们。自己复制了宿主文件的 Android 工程要更新 `GPUIActivity.java`，鸿蒙工程要更新 `GPUIController.ets` 和 `types/Index.d.ts`。
 - `testing` 的 `Tester::set_insets` 模拟安全区和软键盘。
 
 **修复**
 
+- 宽或高超过 1023 个设备像素的路径和 SVG 现在画得出来。以前整条消失也不报错，高分屏上的 `Chart::area`、`Chart::line` 宽过约 511 就会遇到。
+- 每帧形状都变的路径（实时图表、动画曲线）不再让内存一直增加。
+- `mb create` 新建的项目使用本机注册表索引里同一个 minor 的最新框架版本，以前固定是发布 CLI 时的版本。
 - 鸿蒙打包不再删除应用放在 `ohos/entry/libs/<ABI>/` 里的 `.so`，只替换框架自己的 `libgpui.so`。打包后核对这些库都在 HAP 或 `.app` 里，缺少时构建失败。以前建的工程如果要提交自带的 `.so`，把 `ohos/.gitignore` 里的 `entry/libs/` 改成 `entry/libs/*/libgpui.so`。
 
 ## 框架 0.11.1（2026-12-24）

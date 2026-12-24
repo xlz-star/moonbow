@@ -15,6 +15,8 @@ moonbow run --watch
 
 从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。
 
+要链接自己编译的 C、Go、Rust 静态库，在插件清单里写 `static_libs`，各平台、各 ABI 一份，见[接入 C 库](docs/native-libs.md)。
+
 安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.11.x 用它的 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
@@ -535,7 +537,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.11.1",
+  "xlz-star/moonbow@0.11.2",
 }
 ```
 
@@ -2771,8 +2773,18 @@ client.close() // 进行中的请求得到 Canceled
 | 鸿蒙 | `http/rcp` | HMS Remote Communication Kit 的 C 接口（API 13 起） | C 接口取不到版本号，默认 User-Agent 里的版本是 `0`。在模拟器上测过 GET 和图片下载，上传、取消和证书错误还没有在设备上测过 |
 | Windows | `http/winhttp` | WinHTTP | 使用系统的证书和代理设置 |
 | Linux | `http/curl` | 运行时加载的 libcurl（`libcurl.so.4`） | 不在链接时依赖 libcurl，没有安装时请求都得到 `Unavailable` |
+| 浏览器 | `http/browser` | `fetch` | 见下文 |
 
 `@http_system.client(app)` 按平台选一个实现。桌面的命令行程序没有应用信息，默认 User-Agent 用可执行文件名，版本是 `0`。
+
+**浏览器的差别**
+
+- 受跨域规则限制：访问别的源时，对方要用 `Access-Control-Allow-*` 响应头允许。
+- 不跟随重定向时读不到 3xx 响应，结果是 `Unavailable`，控制台里有说明。接口会重定向时设 `follow_redirects=true`。
+- 连不上、证书错误和跨域被拒绝都是 `Unavailable`，浏览器不告诉网页原因，要看开发者工具。
+- 不补默认 User-Agent。`Cookie`、`Origin`、`Referer` 等由浏览器管理的请求头设了也不会发送，响应里看不到 `Set-Cookie`。
+- 压缩由浏览器协商和解开，`max_bytes` 按解开后的字节计数。
+- 默认不带浏览器保存的 Cookie，和其他平台一致。登录状态放在 Cookie 里的网站用 `@browser.client(app, credentials=SameOrigin)`，跨域也要带时用 `Include`。
 
 **网络权限和原生依赖**
 
@@ -2785,16 +2797,17 @@ client.close() // 进行中的请求得到 Canceled
 **测试**
 - `@http.Client::mock(app, handler)` 不联网，由 `handler` 根据校验过的请求给出结果，校验、正文上限和时限与真实客户端相同。
 - 也可以实现 `@http.Transport` 换成别的网络栈。
-- [examples/http_check](examples/http_check) 逐项检查各端行为是否一致，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
+- [examples/http_check](examples/http_check) 逐项检查各端行为是否一致，浏览器做不到的几项不检查，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
 
 ```bash
 deno run --allow-net tools/http_check/server.ts 8787 &
 moon run examples/http_check/cli --target native
 adb reverse tcp:8787 tcp:8787 && scripts/android.sh run examples/android_http_check   # 清单要允许 INTERNET 和明文 http
 scripts/ios.sh run examples/ios_http_check
+scripts/web.sh serve examples/web_http_check
 ```
 
-**已验证的范围**（0.6.4）：上面的 22 项检查在 macOS、iOS 模拟器、Android 模拟器（独立 APK，以及 Gradle 集成的 debug 包和开启 R8 的 release 包）、Windows 11（MSVC、WinHTTP）、Linux（WSL2 上的 Arch，系统 libcurl）全部通过。鸿蒙只做了交叉编译和链接检查，没有在设备上运行。
+**已验证的范围**（0.6.4）：上面的 22 项检查在 macOS、iOS 模拟器、Android 模拟器（独立 APK，以及 Gradle 集成的 debug 包和开启 R8 的 release 包）、Windows 11（MSVC、WinHTTP）、Linux（WSL2 上的 Arch，系统 libcurl）全部通过。鸿蒙只做了交叉编译和链接检查，没有在设备上运行。浏览器的 19 项在 Chrome 159 和 WebKit 27.2 上全部通过（0.11.2）。
 
 ## Android 原生互操作
 
@@ -3094,6 +3107,8 @@ fn machine_prefix() -> Bytes? {
 
 ### 图元合批与纹理上传
 
+路径光栅化之后放在单独的图集页里，不再显示就整页清空重用，持续变化的图表不会让图集一直变大。放不进一页的路径切成小块，全透明的块不占空间。
+
 场景先剔除不透明度为零或完全落在裁剪区域外的图元，再按绘制顺序合并相邻、可以一起绘制的图元。圆角矩形和阴影由着色器计算覆盖率。Metal 和 D3D11 后端复用实例数据缓冲区，按页跟踪字形图集的版本，只上传新增或变化的页。Windows 在构建时预编译着色器，macOS 通过 Metal 图层直接显示窗口内容。
 
 ### 在应用中测量
@@ -3127,7 +3142,7 @@ fn machine_prefix() -> Bytes? {
 | `host` | 编译时就能判断的平台常量（`IOS`、`ANDROID`、`OHOS`、`MACOS`、`WEB` 等） |
 | `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
-| `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
+| `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl`、`http/browser` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
 | `websocket` | WebSocket 客户端：子协议、请求头、心跳、消息上限、待发字节数、测试用的 `Client::mock`，见 [WebSocket](docs/websocket.md) |
 | `websocket/system`、`websocket/cupertino`、`websocket/okhttp`、`websocket/netstack`、`websocket/winhttp`、`websocket/curl`、`websocket/browser` | 各平台的 WebSocket 实现，`websocket/system` 按平台选择 |
 | `paths` | 应用数据、缓存、文档和临时目录，支持桌面和移动端，见[本地存储](docs/storage.md) |
@@ -3199,7 +3214,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 
 框架和 CLI 分别编号，1.0 之前有破坏性变更就升 minor 版本。版本号、CHANGELOG 和 README 在同一个提交里更新。
 
-1. **版本号**：框架改 `moon.mod`，CLI 改 `cli/moon.mod` 和 `cli/cli.mbt` 的 `VERSION`。`cli/create.mbt` 的 `FRAMEWORK_VERSION` 是新建项目依赖的框架版本，发布 CLI 时改成最新的框架版本。改完在仓库根目录运行 `mb plugins`，更新 `moonbow.plugins.lock`。
+1. **版本号**：框架改 `moon.mod`，CLI 改 `cli/moon.mod` 和 `cli/cli.mbt` 的 `VERSION`。`cli/create.mbt` 的 `FRAMEWORK_VERSION` 是起始代码对应的框架版本，新建项目用本机注册表索引里同一个 minor 的最新补丁版，所以只发框架补丁时不用重发 CLI；框架升 minor 时要改它并发布 CLI。改完在仓库根目录运行 `mb plugins`，更新 `moonbow.plugins.lock`。
 2. **CHANGELOG.md**：把“未发布”改成“框架 x.y.z、CLI x.y.z（日期）”。用 `git diff <上次发版的提交> -- '*.mbti'` 查看公开接口的变化，破坏性变更都要写进“升级前先看”。
 3. **README.md**：核对依赖示例里的版本号、支持的平台、特性、包一览、示例和限制。`docs/` 里“适用于框架”的版本和插件的版本范围示例一起改，CLI 命令有变化时更新 `cli/README.md`。
 4. **查漏**：用 `rg -F '旧版本号'` 搜一遍。
