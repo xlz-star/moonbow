@@ -316,3 +316,148 @@ test "渐变路径：渐变包围盒是几何的精确包围盒，按浮点原�
   assert_true(sprite.bounds.y + sprite.bounds.height >= 40.75)
   assert_true(sprite.bounds != sprite.gradient_bounds)
 }
+
+///|
+/// 把精灵拼回一整张遮罩，返回 (`x`, `y`) 处的覆盖率；没有精灵盖到时是 0，盖到两次时失败。
+fn covered(
+  atlas : @scene.Atlas,
+  tiles : Array[(@scene.Bounds, @scene.AtlasTile)],
+  x : Int32,
+  y : Int32,
+) -> Int32 raise {
+  let mut value : Int32? = None
+  for entry in tiles {
+    let (b, tile) = entry
+    let dx = x - b.x.to_int()
+    let dy = y - b.y.to_int()
+    if dx >= 0 && dy >= 0 && dx < tile.width && dy < tile.height {
+      assert_true(value is None)
+      value = Some(coverage(atlas, tile, dx, dy))
+    }
+  }
+  value.unwrap_or(0)
+}
+
+///|
+test "放不进一页的路径切成小块画出来，拼起来和整张遮罩一致" {
+  let path = @vector.Path::new()
+    .move_to(0.0, 0.0)
+    .line_to(150.0, 0.0)
+    .line_to(0.0, 90.0)
+    .close()
+  let paint = (page_size : Int32, background : @scene.Background) => {
+    let scene = @scene.Scene::new()
+    let atlas = @scene.Atlas::new(page_size~)
+    @vector.VectorCache::new().paint_path(
+      path,
+      @vector.PathStyle::fill(),
+      scene,
+      atlas,
+      3.0,
+      5.0,
+      1.0,
+      background,
+    )
+    (scene, atlas)
+  }
+  let (whole_scene, whole_atlas) = paint(256, Solid(@scene.rgb(0)))
+  let whole = whole_scene
+    .sprites()
+    .iter()
+    .map(s => (s.bounds, s.tile))
+    .to_array()
+  assert_eq(whole.length(), 1)
+  let (scene, atlas) = paint(64, Solid(@scene.rgb(0)))
+  let tiles = scene.sprites().iter().map(s => (s.bounds, s.tile)).to_array()
+  // 右下一半是空的，不占图集
+  assert_true(tiles.length() > 1 && tiles.length() < 12 * 7)
+  for y in 0..<100 {
+    for x in 0..<160 {
+      assert_eq(covered(atlas, tiles, x, y), covered(whole_atlas, whole, x, y))
+    }
+  }
+  // 渐变相对整条路径计算，不是相对每一块
+  let (scene, _) = paint(64, red_blue())
+  assert_eq(scene.path_sprites().length(), tiles.length())
+  for sprite in scene.path_sprites() {
+    assert_eq(sprite.gradient_bounds, @scene.Bounds::new(3.0, 5.0, 150.0, 90.0))
+  }
+}
+
+///|
+test "切开的块四周带着相邻的内容，缩放时取到的不是空隙" {
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new(page_size=64)
+  @vector.VectorCache::new().paint_path(
+    @vector.Path::from_svg("M0 0H100V20H0Z"),
+    @vector.PathStyle::fill(),
+    scene,
+    atlas,
+    0.0,
+    0.0,
+    1.0,
+    Solid(@scene.rgb(0)),
+  )
+  let first = scene.sprites()[0].tile
+  let second = scene.sprites()[1].tile
+  assert_eq(coverage(atlas, first, first.width, 0), 255)
+  assert_eq(coverage(atlas, second, -1, 0), 255)
+  // 图形自己的边缘外面仍是 0
+  assert_eq(coverage(atlas, first, 0, -1), 0)
+  assert_eq(coverage(atlas, first, -1, 0), 0)
+}
+
+///|
+test "放不进一页的 SVG 同样切块" {
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new(page_size=64)
+  let half =
+    #|<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    #|<rect x="0" y="0" width="12" height="24" fill="#3366ff"/></svg>
+  @vector.VectorCache::new().paint_svg(
+    half,
+    scene,
+    atlas,
+    @scene.Bounds::new(4.0, 6.0, 100.0, 100.0),
+    @scene.rgb(0),
+  )
+  let tiles = scene.sprites().iter().map(s => (s.bounds, s.tile)).to_array()
+  assert_eq(covered(atlas, tiles, 4 + 25, 6 + 50), 255)
+  assert_eq(covered(atlas, tiles, 4 + 75, 6 + 50), 0)
+}
+
+///|
+test "每帧都变的路径不会让图集一直变大，停下来以后照常命中缓存" {
+  let cache = @vector.VectorCache::new()
+  let atlas = @scene.Atlas::new(page_size=64)
+  let scene = @scene.Scene::new()
+  let paint = (width : Int32) => {
+    scene.clear()
+    cache.paint_path(
+      @vector.Path::from_svg("M0 0H\{width}V30H0Z"),
+      @vector.PathStyle::fill(),
+      scene,
+      atlas,
+      0.0,
+      0.0,
+      1.0,
+      red_blue(),
+    )
+    atlas.use_scene(scene)
+    atlas.finish_frame()
+  }
+  for i in 0..<600 {
+    paint(20 + i % 30)
+    let tile = scene.path_sprites()[0].tile
+    assert_eq(tile.width, 20 + i % 30)
+    assert_eq(coverage(atlas, tile, tile.width - 1, 29), 255)
+  }
+  assert_true(atlas.page_count() <= 5)
+  paint(40)
+  let page = scene.path_sprites()[0].tile.page
+  let version = atlas.page_version(page)
+  for _ in 0..<5 {
+    paint(40)
+  }
+  assert_eq(atlas.page_version(page), version)
+}

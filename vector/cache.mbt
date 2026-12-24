@@ -1,13 +1,32 @@
 // 矢量图形的光栅化：路径用 moon_zeno 画成覆盖率遮罩，SVG 用 Milky2018/svg
-// 渲染后取 alpha 通道。遮罩放进单色字形图集，按单色精灵绘制（颜色在绘制时
-// 着色），和文字共用一条 GPU 管线。
+// 渲染后取 alpha 通道。遮罩放进图集的单通道页，按单色精灵绘制（颜色在绘制时
+// 着色），和文字共用一条 GPU 管线。放不进一页的遮罩切成小块，各画一个精灵。
 
 ///|
-/// 光栅化结果：图集位置，以及遮罩左上角相对绘制原点的偏移（设备像素）。
+/// 光栅化结果。没有可见像素时 `tiles` 为空。
 priv struct Raster {
+  tiles : Array[RasterTile]
+  /// 整个遮罩相对绘制原点的位置（设备像素）
+  bounds : @scene.Bounds
+  /// 路径几何的精确包围盒（逻辑像素），第一次画渐变时才算
+  mut geometry : @scene.Bounds?
+}
+
+///|
+/// 遮罩的一块：图集位置，以及左上角相对绘制原点的偏移（设备像素）。
+priv struct RasterTile {
   tile : @scene.AtlasTile
+  /// 放进图集时那一页的编号，见 `@scene.Atlas::use_tile`
+  page_id : Int32
   left : Int32
   top : Int32
+}
+
+///|
+let empty_raster : Raster = {
+  tiles: [],
+  bounds: @scene.Bounds::new(0.0, 0.0, 0.0, 0.0),
+  geometry: None,
 }
 
 ///|
@@ -30,32 +49,61 @@ priv struct SvgKey {
 }
 
 ///|
-/// 路径几何包围盒缓存的键：只和路径内容、画法有关，与位置、缩放无关。
-#derive(Eq, Hash)
-priv struct GeometryKey {
-  data : String
-  style : PathStyle
+/// 矢量图形的光栅化缓存。缓存的图块属于某一个图集，一个图集配一个缓存。
+///
+/// 路径放在图集可回收的页里，不再显示之后腾出来，每帧形状都不同的路径（动画中的
+/// 图表等）不会让图集一直变大。图标大小的 SVG 和字形放在一起，能和文字合成一批，
+/// 但不回收，见 `ICON_SIZE`。
+struct VectorCache {
+  paths : @hashmap.HashMap[PathKey, Raster]
+  svgs : @hashmap.HashMap[SvgKey, Raster]
+  /// 登记到这么多时清掉图块已经不在的
+  mut prune_paths_at : Int32
+  mut prune_svgs_at : Int32
 }
 
 ///|
-/// 矢量图形的光栅化缓存。缓存的图块属于某一个图集，一个图集配一个缓存。
-///
-/// 和字形一样，图块放进图集后不回收：适合图标、装饰线这类反复出现的图形，
-/// 每帧形状都不同的路径（动画中的图表等）会持续占用图集空间。
-struct VectorCache {
-  paths : @hashmap.HashMap[PathKey, Raster?]
-  svgs : @hashmap.HashMap[SvgKey, Raster?]
-  /// 渐变填充要用的几何包围盒，见 `Path::geometry_bounds`
-  geometry : @hashmap.HashMap[GeometryKey, @scene.Bounds?]
-}
+/// 宽高都不超过它（设备像素）的 SVG 算图标。
+const ICON_SIZE : Int32 = 128
+
+///|
+const PRUNE_FLOOR : Int32 = 256
+
+///|
+/// 遮罩的像素数上限（8192 x 8192）。
+const MAX_MASK_PIXELS : Int64 = 67108864L
 
 ///|
 pub fn VectorCache::new() -> VectorCache {
   {
     paths: @hashmap.HashMap([]),
     svgs: @hashmap.HashMap([]),
-    geometry: @hashmap.HashMap([]),
+    prune_paths_at: PRUNE_FLOOR,
+    prune_svgs_at: PRUNE_FLOOR,
   }
+}
+
+///|
+/// 图块都还在图集里，并记为这一帧用到。
+fn Raster::reuse(self : Raster, atlas : @scene.Atlas) -> Bool {
+  let mut live = true
+  for t in self.tiles {
+    live = atlas.use_tile(t.tile, t.page_id) && live
+  }
+  live
+}
+
+///|
+/// 清掉图块已经不在图集里的登记，返回下一次清理的数量。
+fn[K] prune(
+  rasters : @hashmap.HashMap[K, Raster],
+  atlas : @scene.Atlas,
+) -> Int32 {
+  rasters.retain((_, raster) => {
+    !raster.tiles.is_empty() &&
+    raster.tiles.iter().all(t => atlas.page_id(t.tile.page) == t.page_id)
+  })
+  PRUNE_FLOOR.max(rasters.length() * 2)
 }
 
 ///|
@@ -102,20 +150,25 @@ pub fn VectorCache::paint_path(
     y_bin,
   }
   let raster = match self.paths.get(key) {
-    Some(cached) => cached
-    None => {
+    Some(cached) if cached.reuse(atlas) => cached
+    _ => {
       let raster = rasterize_path(atlas, key.data, style, scale, x_bin, y_bin)
       self.paths.set(key, raster)
+      if self.paths.length() > self.prune_paths_at {
+        self.prune_paths_at = prune(self.paths, atlas)
+      }
       raster
     }
   }
-  guard raster is Some(r) else { return }
+  guard !raster.tiles.is_empty() else { return }
   match background {
-    Solid(color) => insert_raster(scene, r, ix, iy, color, content_mask)
+    Solid(color) => insert_raster(scene, raster, ix, iy, color, content_mask)
     LinearGradient(..) | Gradient(_) => {
-      let tile_bounds = raster_bounds(r, ix, iy)
+      if raster.geometry is None {
+        raster.geometry = path.geometry_bounds(style)
+      }
       // 几何包围盒按精确的浮点原点换算：光栅化把原点取整到 1/4 像素，渐变不跟着取整
-      let gradient_bounds = match self.geometry_bounds(path, style) {
+      let gradient_bounds = match raster.geometry {
         Some(g) =>
           @scene.Bounds::new(
             x + g.x * scale,
@@ -123,34 +176,24 @@ pub fn VectorCache::paint_path(
             g.width * scale,
             g.height * scale,
           )
-        None => tile_bounds
+        None =>
+          {
+            ..raster.bounds,
+            x: raster.bounds.x + Float::from_int(ix),
+            y: raster.bounds.y + Float::from_int(iy),
+          }
       }
-      scene.insert_path_sprite(
-        @scene.PathSprite::new(
-          tile_bounds,
-          gradient_bounds,
-          background,
-          r.tile,
-          content_mask~,
-        ),
-      )
-    }
-  }
-}
-
-///|
-fn VectorCache::geometry_bounds(
-  self : VectorCache,
-  path : Path,
-  style : PathStyle,
-) -> @scene.Bounds? {
-  let key = { data: path.to_svg(), style, }
-  match self.geometry.get(key) {
-    Some(cached) => cached
-    None => {
-      let bounds = path.geometry_bounds(style)
-      self.geometry.set(key, bounds)
-      bounds
+      for t in raster.tiles {
+        scene.insert_path_sprite(
+          @scene.PathSprite::new(
+            t.bounds(ix, iy),
+            gradient_bounds,
+            background,
+            t.tile,
+            content_mask~,
+          ),
+        )
+      }
     }
   }
 }
@@ -172,32 +215,33 @@ pub fn VectorCache::paint_svg(
   guard width > 0 && height > 0 else { return }
   let key = { source, width, height, }
   let raster = match self.svgs.get(key) {
-    Some(cached) => cached
-    None => {
+    Some(cached) if cached.reuse(atlas) => cached
+    _ => {
       let raster = rasterize_svg(atlas, source, width, height)
       self.svgs.set(key, raster)
+      if self.svgs.length() > self.prune_svgs_at {
+        self.prune_svgs_at = prune(self.svgs, atlas)
+      }
       raster
     }
   }
-  if raster is Some(r) {
-    insert_raster(
-      scene,
-      r,
-      bounds.x.round().to_int(),
-      bounds.y.round().to_int(),
-      color,
-      content_mask,
-    )
-  }
+  insert_raster(
+    scene,
+    raster,
+    bounds.x.round().to_int(),
+    bounds.y.round().to_int(),
+    color,
+    content_mask,
+  )
 }
 
 ///|
-fn raster_bounds(raster : Raster, x : Int32, y : Int32) -> @scene.Bounds {
+fn RasterTile::bounds(self : RasterTile, x : Int32, y : Int32) -> @scene.Bounds {
   @scene.Bounds::new(
-    Float::from_int(x + raster.left),
-    Float::from_int(y + raster.top),
-    Float::from_int(raster.tile.width),
-    Float::from_int(raster.tile.height),
+    Float::from_int(x + self.left),
+    Float::from_int(y + self.top),
+    Float::from_int(self.tile.width),
+    Float::from_int(self.tile.height),
   )
 }
 
@@ -210,14 +254,105 @@ fn insert_raster(
   color : @scene.Rgba,
   content_mask : @scene.ContentMask,
 ) -> Unit {
-  scene.insert_sprite(
-    @scene.MonochromeSprite::new(
-      raster_bounds(raster, x, y),
-      color,
-      raster.tile,
-      content_mask~,
+  for t in raster.tiles {
+    scene.insert_sprite(
+      @scene.MonochromeSprite::new(t.bounds(x, y), color, t.tile, content_mask~),
+    )
+  }
+}
+
+///|
+/// 把遮罩放进图集。`icon` 为真时和字形放在一起，不回收。
+///
+/// 放不进一页时切成小块，全透明的块不放。每块四周多带 1 像素相邻的内容（没有时是 0）：
+/// 图形被缩放、旋转时按双线性取值，块与块之间才不会出现细缝。
+fn insert_mask(
+  atlas : @scene.Atlas,
+  mask : BytesView,
+  width : Int32,
+  height : Int32,
+  left : Int32,
+  top : Int32,
+  icon~ : Bool = false,
+) -> Raster {
+  let tiles = []
+  let add = (tile : @scene.AtlasTile, left : Int32, top : Int32) => {
+    tiles.push({ tile, page_id: atlas.page_id(tile.page), left, top, })
+  }
+  let page = atlas.page_size()
+  if width < page && height < page {
+    let tile = if icon {
+      atlas.insert(width, height, mask)
+    } else {
+      atlas.insert_transient(width, height, mask)
+    }
+    if tile is Some(tile) {
+      add(tile, left, top)
+    }
+  } else {
+    // 连同多带的一圈和图块间隙，一行正好放四块
+    let step = (page / 4 - 3).max(1)
+    for y = 0; y < height; y = y + step {
+      for x = 0; x < width; x = x + step {
+        let w = step.min(width - x)
+        let h = step.min(height - y)
+        if mask_block(mask, width, height, x - 1, y - 1, w + 2, h + 2)
+          is Some(block) &&
+          atlas.insert_transient(w + 2, h + 2, block) is Some(t) {
+          add(
+            { ..t, x: t.x + 1, y: t.y + 1, width: w, height: h, },
+            left + x,
+            top + y,
+          )
+        }
+      }
+    }
+  }
+  {
+    tiles,
+    bounds: @scene.Bounds::new(
+      Float::from_int(left),
+      Float::from_int(top),
+      Float::from_int(width),
+      Float::from_int(height),
     ),
-  )
+    geometry: None,
+  }
+}
+
+///|
+/// 取出遮罩里从 (`x`, `y`) 开始的 `w` x `h`，超出遮罩的部分是 0；全是 0 时返回 `None`。
+fn mask_block(
+  mask : BytesView,
+  width : Int32,
+  height : Int32,
+  x : Int32,
+  y : Int32,
+  w : Int32,
+  h : Int32,
+) -> Bytes? {
+  let x0 = x.max(0)
+  let x1 = (x + w).min(width)
+  let y0 = y.max(0)
+  let y1 = (y + h).min(height)
+  let mut empty = true
+  for row = y0; row < y1 && empty; row = row + 1 {
+    for i in (row * width + x0)..<(row * width + x1) {
+      if mask[i] != 0 {
+        empty = false
+        break
+      }
+    }
+  }
+  guard !empty else { return None }
+  let out : FixedArray[Byte] = FixedArray::make(w * h, 0)
+  for row in y0..<y1 {
+    out.blit_from_bytesview(
+      (row - y) * w + x0 - x,
+      mask[row * width + x0:row * width + x1],
+    )
+  }
+  Some(Bytes::from_array(out[:]))
 }
 
 ///|
@@ -247,7 +382,7 @@ fn zeno_style(style : PathStyle) -> @zeno.Style {
 }
 
 ///|
-/// 按设备像素光栅化路径；描边宽度随缩放一起放大。没有可见像素时返回 `None`。
+/// 按设备像素光栅化路径；描边宽度随缩放一起放大。
 fn rasterize_path(
   atlas : @scene.Atlas,
   data : String,
@@ -255,39 +390,62 @@ fn rasterize_path(
   scale : Float,
   x_bin : Int32,
   y_bin : Int32,
-) -> Raster? {
+) -> Raster {
   let s = scale.to_double()
   let bins = SUBPIXEL_BINS.to_double()
   let transform = @zeno.Transform::scale(s, s).then_translate(
     x_bin.to_double() / bins,
     y_bin.to_double() / bins,
   )
-  let (mask, placement) = @zeno.Mask(data)
+  let mut width = 0
+  let mut height = 0
+  let mask = @zeno.Mask(data)
     .style(zeno_style(style))
     .transform(Some(transform))
-    .render()
-  let width = placement.width.reinterpret_as_int()
-  let height = placement.height.reinterpret_as_int()
-  guard width > 0 && height > 0 else { return None }
-  atlas
-  .insert(width, height, Bytes::from_array(mask[:])[:])
-  .map(tile => { tile, left: placement.left, top: placement.top, })
+    .inspect((_, w, h) => {
+      width = w.reinterpret_as_int()
+      height = h.reinterpret_as_int()
+    })
+  guard width > 0 && height > 0 else { return empty_raster }
+  if width.to_int64() * height.to_int64() > MAX_MASK_PIXELS {
+    println(
+      "Moonbow: 路径有 \{width} x \{height} 像素，太大，没有画出来",
+    )
+    return empty_raster
+  }
+  let (mask, placement) = mask.render()
+  insert_mask(
+    atlas,
+    Bytes::from_array(mask[:]),
+    width,
+    height,
+    placement.left,
+    placement.top,
+  )
 }
 
 ///|
-/// 渲染 SVG 并取 alpha 通道作为遮罩。解析失败或完全透明时返回 `None`。
+/// 渲染 SVG 并取 alpha 通道作为遮罩。解析失败或完全透明时没有图块。
 fn rasterize_svg(
   atlas : @scene.Atlas,
   source : String,
   width : Int32,
   height : Int32,
-) -> Raster? {
+) -> Raster {
   guard @svg.render_svg_to_image(source, width, height) is Some(image) else {
-    return None
+    return empty_raster
   }
   let mask = Bytes::makei(width * height, i => {
     image.get_pixel(i % width, i / width).a.to_byte()
   })
-  guard mask.iter().any(a => a != 0) else { return None }
-  atlas.insert(width, height, mask[:]).map(tile => { tile, left: 0, top: 0, })
+  guard mask.iter().any(a => a != 0) else { return empty_raster }
+  insert_mask(
+    atlas,
+    mask,
+    width,
+    height,
+    0,
+    0,
+    icon=width <= ICON_SIZE && height <= ICON_SIZE,
+  )
 }

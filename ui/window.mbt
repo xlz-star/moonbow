@@ -741,6 +741,11 @@ fn Window::draw_frame(
     }
   }
   self.app.text_system.finish_frame()
+  self.atlas.use_scene(self.scene)
+  for surface in self.popups.list {
+    self.atlas.use_scene(surface.scene)
+  }
+  self.atlas.finish_frame()
   self.end_image_frame()
   self.a11y_end_frame()
 }
@@ -932,7 +937,8 @@ fn Window::device_corners(self : Window, c : @scene.Corners) -> @scene.Corners {
 
 ///|
 /// 按 `style` 画路径 `path`，路径原点位于 (`x`, `y`)（逻辑像素），受当前裁剪
-/// 区域限制。路径按设备像素光栅化并缓存，内容相同的路径只光栅化一次。
+/// 区域限制。路径按设备像素光栅化并缓存，一直在画的相同路径只光栅化一次，不再画之后
+/// 腾出空间。超过 8192 x 8192 像素（设备像素，按面积算）的不画，只打印一条日志。
 ///
 /// `background` 是填充，纯色或渐变都行（与 GPUI 的 `paint_path` 相同）；渐变相对
 /// 路径的包围盒（光栅化出来的范围，含描边的宽度）计算，和矩形上的渐变一样

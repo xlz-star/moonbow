@@ -39,19 +39,26 @@ pub fn Atlas::cache(Self, @ref.Ref[Unit], () -> AtlasCache) -> AtlasCache
 pub fn Atlas::color_page_count(Self) -> Int32
 pub fn Atlas::color_page_pixels(Self, Int32) -> Bytes
 pub fn Atlas::color_page_version(Self, Int32) -> Int32
+pub fn Atlas::finish_frame(Self) -> Unit
 pub fn Atlas::image(Self, Int32) -> ImageData?
 pub fn Atlas::image_ids(Self) -> Array[Int32]
 pub fn Atlas::insert(Self, Int32, Int32, BytesView) -> AtlasTile?
 pub fn Atlas::insert_color(Self, Int32, Int32, BytesView) -> AtlasTile?
 pub fn Atlas::insert_image(Self, ImageData) -> Int32
+pub fn Atlas::insert_transient(Self, Int32, Int32, BytesView) -> AtlasTile?
 pub fn Atlas::new(page_size? : Int32) -> Self
 pub fn Atlas::page_count(Self) -> Int32
+pub fn Atlas::page_id(Self, Int32) -> Int32
 pub fn Atlas::page_pixels(Self, Int32) -> Bytes
 pub fn Atlas::page_size(Self) -> Int32
 pub fn Atlas::page_version(Self, Int32) -> Int32
+pub fn Atlas::recorded_pages(Self, SceneRecording) -> RecordedPages
 pub fn Atlas::remove_image(Self, Int32) -> Unit
 pub fn Atlas::restore_image(Self, Int32, ImageData) -> Unit
+pub fn Atlas::restore_pages(Self, RecordedPages, SceneRecording) -> Unit
 pub fn Atlas::upload_pixels(Self, Int32, color~ : Bool) -> (Bytes, Int32)
+pub fn Atlas::use_scene(Self, Scene) -> Unit
+pub fn Atlas::use_tile(Self, AtlasTile, Int32) -> Bool
 
 pub extenum AtlasCache {
 }
@@ -286,6 +293,9 @@ pub(all) struct Quad {
   clip : ContentMask
 }
 pub fn Quad::new(Bounds, background? : Background, border_color? : Rgba, corner_radii? : Corners, corner_shape? : CornerShape, border_widths? : Edges, content_mask? : ContentMask) -> Self
+
+type RecordedPages
+pub fn RecordedPages::is_empty(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Rgba {

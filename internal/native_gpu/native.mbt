@@ -158,6 +158,8 @@ pub suberror NativeError {
 priv struct NativePage {
   texture : Texture
   version : Int32
+  /// 见 `@scene.Atlas::page_id`，彩色页不回收，恒为 0
+  id : Int32
 }
 
 ///|
@@ -308,6 +310,7 @@ fn Renderer::sync_pages(
     if page < pages.length() && pages[page].version == version {
       continue
     }
+    let id = if color { 0 } else { atlas.page_id(page) }
     let (data, rows) = atlas.upload_pixels(page, color~)
     let texture = native_texture(
       self.ctx,
@@ -325,12 +328,16 @@ fn Renderer::sync_pages(
       fail("上传 GPU 图集页失败")
     }
     if page == pages.length() {
-      pages.push({ texture, version, })
+      pages.push({ texture, version, id, })
     } else {
-      // 同一 Atlas 只追加图块，旧坐标、像素和透明间隔都不变。新增字形
-      // 由图元比较覆盖；换 Atlas 时 clear_textures 仍会丢弃整个缓存。
+      // 同一页只追加图块，旧坐标、像素和透明间隔都不变。新增字形由图元比较覆盖；
+      // 换 Atlas 时 clear_textures 仍会丢弃整个缓存。整页清空重用后，相同的图元
+      // 可能对应别的像素，不能再沿用根纹理。
+      if pages[page].id != id {
+        self.backdrop = None
+      }
       native_drop_texture(pages[page].texture)
-      pages[page] = { texture, version, }
+      pages[page] = { texture, version, id, }
     }
   }
 }

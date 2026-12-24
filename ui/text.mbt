@@ -397,7 +397,11 @@ pub impl Element for Text with fn paint(self, bounds, window) {
     fill?,
   )
   if mark is Some(mark) && self.paint_cache is Some(cache) {
-    cache.recording = Some(scene.record_since(mark))
+    let recording = scene.record_since(mark)
+    // 波浪线是路径，所在的图集页隔几帧不画就可能换成别的内容，每次重画
+    if window.atlas.recorded_pages(recording).is_empty() {
+      cache.recording = Some(recording)
+    }
   }
 }
 

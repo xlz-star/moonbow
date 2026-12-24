@@ -26,6 +26,12 @@ priv struct AtlasPage {
   mut next_y : Int32
   /// 每次写入像素后加一，渲染器据此判断是否需要重新上传。
   mut version : Int32
+  /// 图集内不重复的编号，见 `Atlas::page_id`
+  id : Int32
+  /// 可回收的页，见 `Atlas::insert_transient`
+  transient : Bool
+  /// 最近一次用到它的帧，只对可回收的页有意义
+  mut used : Int32
 }
 
 ///|
@@ -40,6 +46,9 @@ pub extenum AtlasCache
 /// 图块之间留 1 纹素空隙，防止采样时串色。图集只在 CPU 侧保存像素，
 /// GPU 纹理由渲染器按页版本号同步。
 ///
+/// 单通道页分两种，共用一套页号：字形放的页一直保留；`insert_transient` 放的页不再
+/// 显示之后整页清空重用，内容每帧都变的图形不会让图集一直变大。
+///
 /// 图片不放进图集页（尺寸任意、要按缩放采样），而是登记在这里，渲染器给每张
 /// 图片建一张带 mipmap 的独立纹理，图片移除后释放，见 `image.mbt`。
 struct Atlas {
@@ -49,11 +58,19 @@ struct Atlas {
   caches : Array[(Ref[Unit], AtlasCache)]
   images : @hashmap.HashMap[Int32, ImageData]
   mut next_image : Int32
+  mut next_page : Int32
+  /// 正在画第几帧，见 `Atlas::finish_frame`
+  mut frame : Int32
 }
 
 ///|
 /// 图块之间的空隙（纹素）。
 const TILE_GAP : Int32 = 1
+
+///|
+/// 可回收的页不到这么多时先开新页，不清空旧页：在几个界面之间切换时，不必每次都
+/// 重新光栅化。
+const MIN_TRANSIENT_PAGES : Int32 = 4
 
 ///|
 pub fn Atlas::new(page_size~ : Int32 = 1024) -> Atlas {
@@ -64,6 +81,8 @@ pub fn Atlas::new(page_size~ : Int32 = 1024) -> Atlas {
     caches: [],
     images: @hashmap.HashMap([]),
     next_image: 0,
+    next_page: 0,
+    frame: 0,
   }
 }
 
@@ -99,6 +118,13 @@ pub fn Atlas::page_count(self : Atlas) -> Int32 {
 /// 第 `page` 页的版本号；内容每变化一次就加一。
 pub fn Atlas::page_version(self : Atlas, page : Int32) -> Int32 {
   self.pages[page].version
+}
+
+///|
+/// 第 `page` 页内容的编号。往页里追加图块时不变；整页清空重用后换成新的，之前记下的
+/// 图块位置从此无效。
+pub fn Atlas::page_id(self : Atlas, page : Int32) -> Int32 {
+  self.pages[page].id
 }
 
 ///|
@@ -149,19 +175,25 @@ pub fn Atlas::upload_pixels(
 }
 
 ///|
-fn AtlasPage::new(
-  size : Int32,
+fn Atlas::new_page(
+  self : Atlas,
   bytes_per_pixel : Int32,
   height : Int32,
+  transient : Bool,
 ) -> AtlasPage {
+  let id = self.next_page
+  self.next_page += 1
   {
     pixels: FixedArray::make(
-      size * (height + TILE_GAP) * bytes_per_pixel,
+      self.page_size * (height + TILE_GAP) * bytes_per_pixel,
       b'\x00',
     ),
     shelves: [],
     next_y: 0,
     version: 0,
+    id,
+    transient,
+    used: self.frame,
   }
 }
 
@@ -202,7 +234,19 @@ pub fn Atlas::insert(
   height : Int32,
   data : BytesView,
 ) -> AtlasTile? {
-  insert_into(self.pages, self.page_size, 1, width, height, data)
+  self.insert_into(self.pages, 1, width, height, data)
+}
+
+///|
+/// 同 `insert`，但放进可回收的页：一整页连续两帧没有显示之后，内容可能被清空，换成
+/// 别的图块。使用方要记下 `page_id`，每次画之前用 `use_tile` 确认图块还在。
+pub fn Atlas::insert_transient(
+  self : Atlas,
+  width : Int32,
+  height : Int32,
+  data : BytesView,
+) -> AtlasTile? {
+  self.insert_into(self.pages, 1, width, height, data, transient=true)
 }
 
 ///|
@@ -214,18 +258,20 @@ pub fn Atlas::insert_color(
   height : Int32,
   data : BytesView,
 ) -> AtlasTile? {
-  insert_into(self.color_pages, self.page_size, 4, width, height, data)
+  self.insert_into(self.color_pages, 4, width, height, data)
 }
 
 ///|
-fn insert_into(
+fn Atlas::insert_into(
+  self : Atlas,
   pages : Array[AtlasPage],
-  page_size : Int32,
   bytes_per_pixel : Int32,
   width : Int32,
   height : Int32,
   data : BytesView,
+  transient~ : Bool = false,
 ) -> AtlasTile? {
+  let page_size = self.page_size
   if width <= 0 ||
     height <= 0 ||
     width + TILE_GAP > page_size ||
@@ -234,7 +280,8 @@ fn insert_into(
   }
   let mut found : (Int32, Int32, Int32)? = None
   for i, page in pages {
-    if page.allocate(page_size, width, height) is Some((x, y)) {
+    if page.transient == transient &&
+      page.allocate(page_size, width, height) is Some((x, y)) {
       found = Some((i, x, y))
       break
     }
@@ -242,16 +289,22 @@ fn insert_into(
   let (index, x, y) = match found {
     Some(slot) => slot
     None => {
-      let page = AtlasPage::new(page_size, bytes_per_pixel, height)
-      pages.push(page)
+      let page = self.new_page(bytes_per_pixel, height, transient)
+      let index = if transient {
+        self.place_page(page)
+      } else {
+        pages.push(page)
+        pages.length() - 1
+      }
       // 新页一定放得下：尺寸已在开头检查过
       guard page.allocate(page_size, width, height) is Some((x, y)) else {
         return None
       }
-      (pages.length() - 1, x, y)
+      (index, x, y)
     }
   }
   let page = pages[index]
+  page.used = self.frame
   // 货架在纵向按需扩容，原有图块的坐标和页号不动。
   let stride = page_size * bytes_per_pixel
   let required = page.next_y * stride

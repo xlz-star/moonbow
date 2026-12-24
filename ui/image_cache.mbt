@@ -661,11 +661,8 @@ fn Window::load_image(self : Window, entry : ImageEntry) -> Unit {
 }
 
 ///|
-let no_image_fetcher : String = if @host.WEB {
-  "没有图片下载器，浏览器直接取图时不能带请求头：用 App::set_image_fetcher 设置一个"
-} else {
-  "没有图片下载器：启动时调用 http 包的 Client::serve_images（例如 @http_system.client(app).serve_images()），或者用 App::set_image_fetcher 设置自己的"
-}
+/// 浏览器里只有带请求头的图片会遇到：不带的由浏览器直接取。
+let no_image_fetcher : String = "没有图片下载器：启动时调用 http 包的 Client::serve_images（例如 @http_system.client(app).serve_images()），或者用 App::set_image_fetcher 设置自己的"
 
 ///|
 fn Window::download_image(
@@ -980,16 +977,17 @@ fn Window::retry_downloads(self : Window) -> Unit {
 }
 
 ///|
-/// 一段绘制结果，连同里面用到的图片，见 `Window::record_paint`。
+/// 一段绘制结果，连同里面用到的图片和矢量图形，见 `Window::record_paint`。
 struct PaintRecording {
   scene : @scene.SceneRecording
   images : Array[ImageTexture]
+  pages : @scene.RecordedPages
 }
 
 ///|
 /// 录下 `mark`（`Window::scene` 的 `Scene::mark`）之后画的图元，可以隔任意多帧再用
-/// `Window::replay_recording` 重放。录制持有其中图片的像素：即使期间图片被淘汰，重放
-/// 时也不会变成空白。只在同一个窗口里有效。
+/// `Window::replay_recording` 重放。录制持有其中图片和矢量图形的像素：即使期间它们被
+/// 淘汰，重放时也不会变成空白。只在同一个窗口里有效。
 pub fn Window::record_paint(
   self : Window,
   mark : @scene.SceneMark,
@@ -1001,7 +999,7 @@ pub fn Window::record_paint(
       images.push(texture)
     }
   }
-  { scene, images, }
+  { scene, images, pages: self.atlas.recorded_pages(scene), }
 }
 
 ///|
@@ -1030,5 +1028,6 @@ pub fn Window::replay_recording(
       images.retired.push(texture)
     }
   }
+  self.atlas.restore_pages(recording.pages, recording.scene)
   self.scene.replay(recording.scene)
 }

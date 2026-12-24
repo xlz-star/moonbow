@@ -99,3 +99,111 @@ test "图集高度扩容后保留已有纹素、透明间隔和整页导出尺�
   assert_eq(rgba[148 * 150 * 4 + 3], b'\x7f')
   assert_eq(rgba[149 * 150 * 4], b'\x00')
 }
+
+///|
+/// 画一帧：只有 `page` 上的一个精灵。
+fn frame_with(atlas : @scene.Atlas, page : Int32) -> Unit {
+  let scene = @scene.Scene::new()
+  scene.insert_sprite(
+    @scene.MonochromeSprite::new(
+      @scene.Bounds::new(0.0, 0.0, 4.0, 4.0),
+      @scene.rgb(0),
+      { page, x: 0, y: 0, width: 4, height: 4, },
+    ),
+  )
+  atlas.use_scene(scene)
+  atlas.finish_frame()
+}
+
+///|
+test "可回收的页：不再显示后整页重用，正在显示的和字形的页不动" {
+  let atlas = @scene.Atlas::new(page_size=16)
+  let full = (value : Byte) => {
+    atlas.insert_transient(15, 15, solid(15, 15, value)).unwrap()
+  }
+  let glyph = atlas.insert(15, 15, solid(15, 15, b'\x09')).unwrap()
+  // 一直显示的一块，之后每帧换一块占满整页的内容
+  let kept = full(b'\x08')
+  let kept_id = atlas.page_id(kept.page)
+  let mut last = full(b'\x01')
+  let versions : Map[Int32, Int32] = Map([])
+  for i in 0..<40 {
+    assert_true(atlas.use_tile(kept, kept_id))
+    frame_with(atlas, last.page)
+    let previous = last
+    last = full((i % 7 + 1).to_byte())
+    // 上一帧画出来的那一页还没有被顶替
+    assert_true(last.page != previous.page)
+    // 渲染器只看版本号：同一个位置换了内容，版本号要变大
+    let version = atlas.page_version(last.page)
+    if versions.get(last.page) is Some(old) {
+      assert_true(version > old)
+    }
+    versions.set(last.page, version)
+  }
+  assert_true(atlas.page_count() <= 5)
+  assert_eq(atlas.page_id(kept.page), kept_id)
+  assert_eq(atlas.page_pixels(kept.page)[0], b'\x08')
+  assert_eq(atlas.page_pixels(glyph.page)[0], b'\x09')
+  // 从不调用 `finish_frame` 的使用方，图块一直有效
+  let still = @scene.Atlas::new(page_size=16)
+  let first = still.insert_transient(15, 15, solid(15, 15, b'\x01')).unwrap()
+  let id = still.page_id(first.page)
+  for _ in 0..<10 {
+    still.insert_transient(15, 15, solid(15, 15, b'\x02')) |> ignore
+  }
+  assert_true(still.use_tile(first, id))
+}
+
+///|
+test "录制用到的页被重用之后还能找回，图元改指新的页" {
+  let atlas = @scene.Atlas::new(page_size=16)
+  let scene = @scene.Scene::new()
+  let tiles = [b'\x11', b'\x22'].map(value => {
+    atlas.insert_transient(15, 15, solid(15, 15, value)).unwrap()
+  })
+  for tile in tiles {
+    scene.insert_sprite(
+      @scene.MonochromeSprite::new(
+        @scene.Bounds::new(0.0, 0.0, 15.0, 15.0),
+        @scene.rgb(0),
+        tile,
+      ),
+    )
+  }
+  scene.insert_path_sprite(
+    @scene.PathSprite::new(
+      @scene.Bounds::new(0.0, 0.0, 15.0, 15.0),
+      @scene.Bounds::new(0.0, 0.0, 15.0, 15.0),
+      Solid(@scene.rgb(0)),
+      tiles[0],
+    ),
+  )
+  let recording = scene.record_since(@scene.Scene::new().mark())
+  let pages = atlas.recorded_pages(recording)
+  assert_false(pages.is_empty())
+  for i in 0..<12 {
+    let tile = atlas.insert_transient(15, 15, solid(15, 15, b'\x33')).unwrap()
+    frame_with(atlas, tile.page)
+    ignore(i)
+  }
+  // 重放两次：第二次页已经在图集里，不再搬动
+  for _ in 0..<2 {
+    atlas.restore_pages(pages, recording)
+    let replayed = @scene.Scene::new()
+    replayed.replay(recording)
+    let sprites = replayed.sprites()
+    assert_eq(atlas.page_pixels(sprites[0].tile.page)[0], b'\x11')
+    assert_eq(atlas.page_pixels(sprites[1].tile.page)[0], b'\x22')
+    let path = replayed.path_sprites()[0].tile.page
+    assert_eq(path, sprites[0].tile.page)
+    assert_eq(replayed.batches().iter().map(b => b.kind).collect(), [
+      @scene.PrimitiveKind::MonochromeSprite(sprites[0].tile.page),
+      @scene.PrimitiveKind::MonochromeSprite(sprites[1].tile.page),
+      @scene.PrimitiveKind::PathSprite(path),
+    ])
+    atlas.use_scene(replayed)
+    atlas.finish_frame()
+  }
+  assert_true(atlas.page_count() <= 6)
+}
