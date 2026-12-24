@@ -2,7 +2,7 @@
   "version": 1,
   "plugins": {
     "xlz-star/moonbow/examples/android_embed": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:abe5427255ff5c12869707938eae3972c880d0752c02eae4e0c2cc28c5469744",
       "sources": {
         "android": "sha256:67d49a603a13d865a25ee82fd23ba8037075fcedb26cd2abda2a944bfff3105a"
@@ -17,7 +17,7 @@
       }
     },
     "xlz-star/moonbow/http/cupertino": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:6fd4e7c8f4703704eb782801c776ed2061e1668722f5ea4d96748413fc2d47dc",
       "sources": {},
       "requires": {
@@ -34,7 +34,7 @@
       }
     },
     "xlz-star/moonbow/http/curl": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:5c339f38f069650418324af591511bc4627902523327ae6615c246d608559dcf",
       "sources": {},
       "requires": {
@@ -47,7 +47,7 @@
       }
     },
     "xlz-star/moonbow/http/okhttp": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:dfbd572f8535bd1c3ac4e22c65139af8a8ab2799b72cd731f9eebaac9143ec46",
       "sources": {
         "android": "sha256:44a304caaded5a5a42de44d719da6e55b8f63dc6066990fd1bf828b9745fe444"
@@ -83,7 +83,7 @@
       }
     },
     "xlz-star/moonbow/http/rcp": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:ad566a30ec91dc8edb5151dae9230451ce3583111d85a423e944d59fc275645e",
       "sources": {},
       "requires": {
@@ -100,7 +100,7 @@
       }
     },
     "xlz-star/moonbow/http/winhttp": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:d581e6e673202e8f54b99844bf623327b46cb5b7a4c91aeaa39aecbdcace73b9",
       "sources": {},
       "requires": {
@@ -108,7 +108,7 @@
       }
     },
     "xlz-star/moonbow/websocket/cupertino": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:5f609281eaa20a5af7e4d3c8ec3c28b232dae8992274eafcf4f78694a876a846",
       "sources": {},
       "requires": {
@@ -125,7 +125,7 @@
       }
     },
     "xlz-star/moonbow/websocket/curl": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:de8f6c236a61300da84a05a4ddbc319d0cd1010f0725f6085d3f9d088eb33ee3",
       "sources": {},
       "requires": {
@@ -138,7 +138,7 @@
       }
     },
     "xlz-star/moonbow/websocket/netstack": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:c3000755d69370b179408465427d9cbb4208219c4cb29354d0ef1a848acf49c9",
       "sources": {
         "ohos": "sha256:82009684f57633cae44ceaa66ce830acb2f65cf2449a84bcd02acf2889eb8234"
@@ -153,7 +153,7 @@
       }
     },
     "xlz-star/moonbow/websocket/okhttp": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:58a84d30ff1b6289e4c4915c2cd3fccd52c48c7206dc9b9f38e3d49e00a72182",
       "sources": {
         "android": "sha256:e9c3607abf8d03bc8b78239762533a52f78999ee5580d3932e5a3987b185b7e3"
@@ -189,7 +189,7 @@
       }
     },
     "xlz-star/moonbow/websocket/winhttp": {
-      "module_version": "0.11.0",
+      "module_version": "0.11.1",
       "manifest": "sha256:35a1f86c5fa4881a726370775d11ca805da5bed5b3ab5452807342386ba11337",
       "sources": {},
       "requires": {
