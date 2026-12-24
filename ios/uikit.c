@@ -434,7 +434,11 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   [center addObserver:self selector:@selector(sceneChanged:) name:UISceneDidActivateNotification object:scene];
   [center addObserver:self selector:@selector(sceneChanged:) name:UISceneWillDeactivateNotification object:scene];
   [center addObserver:self selector:@selector(sceneChanged:) name:UISceneDidDisconnectNotification object:scene];
-  [center addObserver:self selector:@selector(motionChanged:) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+  for (NSNotificationName name in @[UIAccessibilityReduceMotionStatusDidChangeNotification,
+                                    UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+                                    UIAccessibilityDarkerSystemColorsStatusDidChangeNotification]) {
+    [center addObserver:self selector:@selector(traitsChanged:) name:name object:nil];
+  }
   [center addObserver:self selector:@selector(accessibilityChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
   [center addObserver:self selector:@selector(accessibilityChanged:) name:UIAccessibilitySwitchControlStatusDidChangeNotification object:nil];
   [center addObserver:self selector:@selector(localeChanged:) name:NSCurrentLocaleDidChangeNotification object:nil];
@@ -477,7 +481,7 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
 }
 #endif
 
-- (void)motionChanged:(NSNotification *)notification { [self wake]; }
+- (void)traitsChanged:(NSNotification *)notification { [self wake]; }
 
 - (void)accessibilityChanged:(NSNotification *)notification { [self updateAccessibility]; }
 
@@ -696,7 +700,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   if (!width || !height) return;
   [self pushTextScale];
   int traits = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0)
-    | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0);
+    | (UIAccessibilityIsReduceMotionEnabled() ? 2 : 0)
+    // “增强对比度”打开时系统自己的半透明材质也变得不透明，一起算
+    | (UIAccessibilityIsReduceTransparencyEnabled() || UIAccessibilityDarkerSystemColorsEnabled() ? 4 : 0);
   double delay = frame((uintptr_t)(__bridge void *)_surface, width, height, scale, traits);
   if (_lastTick || delay == 0 || following) {
     link.paused = NO;

@@ -41,6 +41,9 @@ static int gio_boolean(const char *key, int fallback) {
 
 int32_t gpui_sdl_reduce_motion(void) { return !gio_boolean("enable-animations", 1); }
 
+// GNOME 和 KDE 都没有“降低透明度”的设置。
+int32_t gpui_sdl_reduce_transparency(void) { return 0; }
+
 // “显示滚动条”：GNOME 的 overlay-scrolling 关闭时滚动条一直显示。读不到时按覆盖式（滚动时显示）。
 int32_t gpui_host_scrollbar_always(void) { return !gio_boolean("overlay-scrolling", 1); }
 

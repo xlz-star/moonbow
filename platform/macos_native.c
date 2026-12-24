@@ -69,6 +69,13 @@ int32_t gpui_mbt_macos_reduce_motion(void) {
              : 0;
 }
 
+// 系统设置里的“降低透明度”（辅助功能 > 显示）。打开“增强对比度”时系统会一并打开它。
+int32_t gpui_mbt_macos_reduce_transparency(void) {
+  return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceTransparency]
+             ? 1
+             : 0;
+}
+
 // 后台任务完成、GPU 执行失败时由其他线程调用，唤醒主线程的事件循环。不能用窗口库的
 // `EventLoopProxy::wake_up`：它会执行 MoonBit 代码，只能在主线程调用。
 // 这里只发信号给一个什么也不做的 run loop source，事件循环醒来处理完它，

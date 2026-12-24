@@ -51,6 +51,13 @@ static int win_registry_dword(const WCHAR *key, const WCHAR *name, DWORD *value)
   return RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, &type, value, &size) == ERROR_SUCCESS;
 }
 
+// “透明效果”：设置 > 辅助功能 > 视觉效果（或 个性化 > 颜色），关掉就是降低透明度。
+int32_t gpui_sdl_reduce_transparency(void) {
+  DWORD enabled = 1;
+  return win_registry_dword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+             L"EnableTransparency", &enabled) && enabled == 0;
+}
+
 // “显示滚动条”：设置 > 辅助功能 > 视觉效果 > 始终显示滚动条，存在 Accessibility\DynamicScrollbars
 // （0 = 始终显示，默认 1 = 自动隐藏）
 int32_t gpui_host_scrollbar_always(void) {
@@ -945,8 +952,10 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       break;
     case WM_SETTINGCHANGE:
-      // 系统设置变了：语言（"intl"）、减少动态效果、滚动条样式，值都在 MoonBit 一侧重新读
+      // 系统设置变了：语言（"intl"）、透明效果（和主题颜色一起通知）、减少动态效果、滚动条样式，
+      // 值都在 MoonBit 一侧重新读
       if (lp && !wcscmp((const WCHAR *)lp, L"intl")) host_post("locale", "");
+      else if (lp && !wcscmp((const WCHAR *)lp, L"ImmersiveColorSet")) host_post("reduce_transparency", "");
       else if (wp == SPI_SETCLIENTAREAANIMATION) host_post("reduce_motion", "");
       else if (wp == SPI_SETWORKAREA) host_post("displays", "");
       else if (!lp || (lp && !wcscmp((const WCHAR *)lp, L"Accessibility"))) host_post("scrollers", "");

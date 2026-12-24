@@ -190,6 +190,8 @@ GPUIPlatformViews.shared().register('webview', wrapBuilder(webViewBuilder))
 
 对应系统设置“辅助功能 > 过渡动画”，关掉时 `App::reduce_motion()` 为真。SDK 没有给三方应用查询这个开关的接口，`settings.display` 里的动画缩放常量已经废弃，也不随它变。`GPUIController.checkMotion()` 放一个很长的 `Animator`，看第一帧就取消：开关关掉时 ArkUI 的动画第一帧就到终点。时机和系统语言相同，结果晚一帧左右，经 `traits` 的第 2 位交给 MoonBit。
 
+`App::reduce_transparency()` 在鸿蒙上总是假：“高对比度文字”等无障碍设置只对系统应用开放。
+
 ## 渲染出错后恢复
 
 EGL 上下文丢失、呈现失败、创建渲染器失败都不断开窗口：释放渲染器，立即重建，再失败依次等 250 毫秒、1 秒，之后每 4 秒一次，成功一帧后重新计数。等待期间输入照常工作。立即重建也失败时用 hilog 写一条 `Moonbow: 移动端呈现失败：…`。

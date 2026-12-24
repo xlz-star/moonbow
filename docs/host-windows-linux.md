@@ -254,6 +254,7 @@ Windows 上没有客户端监听事件、又一分钟没有任何查询时树会
 |---|---|---|
 | 语言偏好 | `SDL_GetPreferredLocales`（用户首选界面语言）。启动时读一次，窗口回到前台时再读；`WM_SETTINGCHANGE("intl")` 和 `SDL_EVENT_LOCALE_CHANGED` 时立即重读 | 按 gettext 的规则读进程环境变量：消息区域设置是 `LC_ALL`、`LC_MESSAGES`、`LANG` 里第一个非空的，它不是 `C`/`POSIX` 时 `LANGUAGE`（冒号分隔）排在它前面（SDL 自己只读 `LANG`、`LANGUAGE` 且 `LANG` 在前，所以不用它）。**没有进程内可观察的“系统语言变化”**：环境变量改了要重启应用（或应用自己 `setenv` 后切回前台）；`SDL_EVENT_LOCALE_CHANGED` 到了立即重读 |
 | 减少动态效果 | `SPI_GETCLIENTAREAANIMATION`；`WM_SETTINGCHANGE(SPI_SETCLIENTAREAANIMATION)` 时立即重读 | GNOME 的 `org.gnome.desktop.interface enable-animations`（GSettings，运行时加载 `libgio`）；portal 的 `SettingChanged(enable-animations)` 信号立即重读；没有 GNOME 的桌面读不到，当作没开 |
+| 降低透明度 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\EnableTransparency`（设置 > 辅助功能 > 视觉效果 > 透明效果，关掉为真）；`WM_SETTINGCHANGE("ImmersiveColorSet")` 时立即重读 | 没有这个设置，总是假 |
 | 显示滚动条 | `HKCU\Control Panel\Accessibility\DynamicScrollbars`（设置 > 辅助功能 > 视觉效果 > 始终显示滚动条；0 = 始终显示）。设置变化的 `WM_SETTINGCHANGE` 到了重读；注意这个设置对传统桌面程序没有统一的约束，这里只是把它交给 `App::set_scrollbar_visibility` | GNOME 的 `overlay-scrolling`（关闭时总是显示）；portal 信号立即重读；读不到按“滚动时显示” |
 | 文字大小 | `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`（设置 > 辅助功能 > 文本大小，100 到 225）。启动时、窗口回到前台时读，运行中监视注册表，改了立即重读 | GNOME 的 `text-scaling-factor`；portal 信号立即重读；读不到按 1。X11（包括 XWayland）上固定报 1：桌面已经把它乘进 `Xft.dpi`，SDL 的显示缩放跟着变，再报一次会放大两遍 |
 

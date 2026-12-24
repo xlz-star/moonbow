@@ -1618,6 +1618,7 @@ impl @ui.Render for Switch with fn render(self, window, cx) {
 - 能做动画的值要实现 `Animatable`（拆成若干 `Double` 分量）。`Float`、`Double`、`Point`、`Bounds`、`Rgba`、`MotionTransform` 已经实现。
 - 状态按 id 跨帧记住，路径里带着父元素的 `id` 和视图的实体编号，同一种视图的几个实例互不干扰。元素还在时每帧都要调用（看不见时也要），某一帧没调用，状态就丢了。要在元素卸载后保留状态（例如虚拟列表里滚出去的行），用调用方自己持有的 `TransitionState`。
 - `app.reduce_motion()` 跟随系统的“减少动态效果”设置，启动时和窗口回到前台时读取。打开时位移类动画直接到终点；`with_animation` 只播一次的停在终点，循环的停在起点；用 `Transition::with_reduced_motion(Continue)` 的淡入淡出照常播放。应用自己调用过 `set_reduce_motion` 后，就不再跟随系统。
+- `app.reduce_transparency()` 跟随系统的“降低透明度”设置，改变时重绘，用 `set_reduce_transparency` 自己接管。为真时把 `backdrop_blur`、`liquid_glass` 换成不透明的底色，框架不会自动换。对应的系统设置：macOS 和 iOS“降低透明度”（iOS 打开“增强对比度”也算）、Android“高对比度文字”、Windows 关掉“透明效果”、浏览器 `prefers-reduced-transparency`；Linux 和鸿蒙没有应用能读到的设置，总是 `false`。
 
 **变换**：`translate`、`scale`、`rotate`、`transform` 以元素中心为原点做平移、缩放、旋转，只影响绘制和鼠标命中，不影响布局。旋转后的命中区域按实际形状判断，鼠标事件的位置会换回元素自己的坐标。`motion_transform(MotionTransform)` 一次套上平移、旋转、缩放和不透明度，配合 `transition` 或 `spring` 做组合动画。完整的演示见 `examples/motion`。
 

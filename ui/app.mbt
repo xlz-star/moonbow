@@ -94,6 +94,10 @@ struct App {
   mut reduce_motion : Bool
   /// 应用自己设置过 `reduce_motion`，之后不再跟随系统设置
   mut reduce_motion_owned : Bool
+  /// 降低透明度，见 `App::reduce_transparency`
+  mut reduce_transparency : Bool
+  /// 应用自己设置过 `reduce_transparency`，之后不再跟随系统设置
+  mut reduce_transparency_owned : Bool
   /// 文字缩放倍数，见 `App::text_scale`
   mut text_scale : Float
   /// 应用自己设置过 `text_scale`，之后不再跟随系统设置
@@ -165,6 +169,8 @@ pub fn App::new() -> App {
     tasks: Tasks::new(),
     reduce_motion: false,
     reduce_motion_owned: false,
+    reduce_transparency: false,
+    reduce_transparency_owned: false,
     text_scale: 1.0,
     text_scale_owned: false,
     layout_direction: Ltr,
@@ -291,6 +297,41 @@ pub fn App::set_system_reduce_motion(self : App, reduce : Bool) -> Unit {
 fn App::apply_reduce_motion(self : App, reduce : Bool) -> Unit {
   if self.reduce_motion != reduce {
     self.reduce_motion = reduce
+    for window in self.windows {
+      window.refresh()
+    }
+  }
+}
+
+///|
+/// 是否降低透明度。为真时应用应当把半透明、模糊和玻璃效果换成不透明的底色。
+/// 框架不会自动替换 `Div::backdrop_blur` 和 `Div::liquid_glass`：换成什么颜色
+/// 文字才看得清，只有应用知道。跟随系统设置，运行中改变时重绘；Linux 和鸿蒙没有
+/// 应用能读到的设置，总是假。
+pub fn App::reduce_transparency(self : App) -> Bool {
+  self.reduce_transparency
+}
+
+///|
+/// 设置是否降低透明度，所有窗口全部重绘。调用之后应用自己负责这个设置，
+/// 不再跟随系统。
+pub fn App::set_reduce_transparency(self : App, reduce : Bool) -> Unit {
+  self.reduce_transparency_owned = true
+  self.apply_reduce_transparency(reduce)
+}
+
+///|
+/// 平台层读到系统的“降低透明度”设置时调用；应用自己设置过时不覆盖。
+pub fn App::set_system_reduce_transparency(self : App, reduce : Bool) -> Unit {
+  if !self.reduce_transparency_owned {
+    self.apply_reduce_transparency(reduce)
+  }
+}
+
+///|
+fn App::apply_reduce_transparency(self : App, reduce : Bool) -> Unit {
+  if self.reduce_transparency != reduce {
+    self.reduce_transparency = reduce
     for window in self.windows {
       window.refresh()
     }

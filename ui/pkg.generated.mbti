@@ -330,6 +330,7 @@ pub fn App::read_clipboard_html(Self) -> String?
 pub fn App::read_clipboard_image(Self) -> Bytes?
 pub fn App::read_clipboard_metadata(Self, String) -> Bytes?
 pub fn App::reduce_motion(Self) -> Bool
+pub fn App::reduce_transparency(Self) -> Bool
 pub fn App::refresh_menus(Self) -> Unit
 pub fn App::refresh_windows(Self) -> Unit
 pub fn[T] App::release(Self, Entity[T]) -> Unit
@@ -373,12 +374,14 @@ pub fn App::set_pending_input_timeout(Self, Double) -> Unit
 pub fn App::set_pending_input_timeout_policy(Self, PendingInputTimeout) -> Unit
 pub fn App::set_popup_windows(Self, Bool) -> Unit
 pub fn App::set_reduce_motion(Self, Bool) -> Unit
+pub fn App::set_reduce_transparency(Self, Bool) -> Unit
 pub fn App::set_scrollbar_visibility(Self, ScrollbarVisibility) -> Unit
 pub fn App::set_supported_locales(Self, Array[@i18n.Locale]) -> Unit
 pub fn App::set_system_layout_direction(Self, LayoutDirection) -> Unit
 pub fn App::set_system_locale_tags(Self, Array[String]) -> Unit
 pub fn App::set_system_locales(Self, Array[@i18n.Locale]) -> Unit
 pub fn App::set_system_reduce_motion(Self, Bool) -> Unit
+pub fn App::set_system_reduce_transparency(Self, Bool) -> Unit
 pub fn App::set_system_text_scale(Self, Float) -> Unit
 pub fn App::set_task_error_handler(Self, (Error, SourceLoc) -> Unit) -> Unit
 pub fn App::set_text_scale(Self, Float) -> Unit

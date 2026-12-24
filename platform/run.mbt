@@ -197,8 +197,9 @@ pub fn run(
   }
   // 与 `ControlFlow::WaitUntil` 同一时间基，定时重绘直接用请求的时间
   app.set_clock(macos_now_ms)
-  // 系统的“减少动态效果”：启动时读一次，窗口回到前台时再读（用户可能刚改过）
+  // 系统的“减少动态效果”和“降低透明度”：启动时读一次，窗口回到前台时再读（用户可能刚改过）
   app.set_system_reduce_motion(macos_reduce_motion() != 0)
+  app.set_system_reduce_transparency(macos_reduce_transparency() != 0)
   // 系统的语言偏好：启动时读一次，窗口回到前台时再读。界面语言、布局方向（阿拉伯语、
   // 希伯来语等从右往左）都由它定；应用自己选过语言、设置过布局方向的不覆盖
   app.set_system_locale_tags(preferred_languages())
@@ -564,6 +565,9 @@ fn Host::dispatch(
     Focused(focused) => {
       if focused {
         self.app.set_system_reduce_motion(macos_reduce_motion() != 0)
+        self.app.set_system_reduce_transparency(
+          macos_reduce_transparency() != 0,
+        )
         self.app.set_system_locale_tags(preferred_languages())
       }
       window.set_active(focused)
@@ -781,6 +785,9 @@ extern "C" fn macos_now_ms() -> Double = "gpui_mbt_macos_now_ms"
 
 ///|
 extern "C" fn macos_reduce_motion() -> Int32 = "gpui_mbt_macos_reduce_motion"
+
+///|
+extern "C" fn macos_reduce_transparency() -> Int32 = "gpui_mbt_macos_reduce_transparency"
 
 ///|
 extern "C" fn macos_install_background_waker() = "gpui_mbt_macos_install_background_waker"

@@ -45,6 +45,9 @@ extern "C" fn sdl_focused() -> Bool = "gpui_sdl_focused"
 extern "C" fn sdl_reduce_motion() -> Bool = "gpui_sdl_reduce_motion"
 
 ///|
+extern "C" fn sdl_reduce_transparency() -> Bool = "gpui_sdl_reduce_transparency"
+
+///|
 extern "C" fn sdl_cursor(icon : Int32) = "gpui_sdl_cursor"
 
 ///|
@@ -217,6 +220,7 @@ fn DesktopInput::dispatch(
     4 | 5 => {
       if kind == 4 {
         window.app().set_system_reduce_motion(sdl_reduce_motion())
+        window.app().set_system_reduce_transparency(sdl_reduce_transparency())
         window.app().set_system_text_scale(host_text_scale())
         window.app().set_system_locale_tags(preferred_languages())
         window.app().set_scrollbar_visibility(sdl_scrollbar_visibility())
@@ -799,8 +803,9 @@ fn setup_sdl(desktop : SdlDesktop) -> Unit {
       post_desktop_notification(@ui.Notification::new(title, body))
     })
   }
-  // 系统的“减少动态效果”：启动时读一次，窗口回到前台、系统设置变化时再读
+  // 系统的“减少动态效果”和“降低透明度”：启动时读一次，窗口回到前台、系统设置变化时再读
   app.set_system_reduce_motion(sdl_reduce_motion())
+  app.set_system_reduce_transparency(sdl_reduce_transparency())
   // 系统的文字大小：读取时机同上
   app.set_system_text_scale(host_text_scale())
   // 系统的语言偏好：启动时读一次，窗口回到前台、系统通知语言变化时再读；界面语言和布局方向由它定

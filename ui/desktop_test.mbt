@@ -50,3 +50,27 @@ test "窗口底色：没设过是空的；在 render 里设，当帧就能读到
   window.set_background(@scene.rgb(0xF1F5F9U))
   assert_true(window.is_dirty())
 }
+
+///|
+test "降低透明度：跟随系统并重绘；应用自己设过以后系统再变也不跟" {
+  let app = @ui.App::new()
+  let window = @ui.Window::new(app)
+  window.set_root(
+    app.new_entity(_ => Backdrop::{ color: Ref(@scene.rgb(0xFFFFFFU)), }),
+  )
+  let draw = () => window.render_root(400.0, 300.0, 1.0) |> ignore
+  draw()
+  // 第一帧在 render 里设了底色，会再请求一帧
+  draw()
+  assert_false(app.reduce_transparency())
+  assert_false(window.is_dirty())
+  app.set_system_reduce_transparency(true)
+  assert_true(app.reduce_transparency())
+  assert_true(window.is_dirty())
+  draw()
+  app.set_system_reduce_transparency(true)
+  assert_false(window.is_dirty())
+  app.set_reduce_transparency(false)
+  app.set_system_reduce_transparency(true)
+  assert_false(app.reduce_transparency())
+}

@@ -4,6 +4,10 @@
 
 ## 未发布
 
+**新增**
+
+- `App::reduce_transparency`：跟随系统的“降低透明度”设置，改变时重绘，`set_reduce_transparency` 由应用接管。半透明和玻璃效果要应用自己换成不透明的底色。自己复制了宿主文件的 Android 工程要更新 `GPUIActivity.java`。
+
 **修复**
 
 - 鸿蒙打包不再删除应用放在 `ohos/entry/libs/<ABI>/` 里的 `.so`，只替换框架自己的 `libgpui.so`。打包后核对这些库都在 HAP 或 `.app` 里，缺少时构建失败。以前建的工程如果要提交自带的 `.so`，把 `ohos/.gitignore` 里的 `entry/libs/` 改成 `entry/libs/*/libgpui.so`。

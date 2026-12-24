@@ -9,6 +9,7 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Matrix;
@@ -17,7 +18,10 @@ import android.view.HapticFeedbackConstants;
 import android.os.Build;
 import android.os.LocaleList;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -121,6 +125,13 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
     private final AccessibilityManager.AccessibilityStateChangeListener accessibilityListener =
             enabled -> syncAccessibility(false);
 
+    // 系统没有“降低透明度”，用“高对比度文字”代替：打开它的人需要文字压在实色上。
+    private static final String HIGH_CONTRAST_TEXT = "high_text_contrast_enabled";
+    private boolean highContrastText;
+    private final ContentObserver contrastObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) { syncContrast(); }
+    };
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         // 插件先注册通道，MoonBit 首帧就能调用它们。
@@ -206,6 +217,9 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         accessibilityManager = getSystemService(AccessibilityManager.class);
         accessibilityManager.addAccessibilityStateChangeListener(accessibilityListener);
+        getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(HIGH_CONTRAST_TEXT), false, contrastObserver);
+        syncContrast();
         syncLocale();
         syncTextScale();
         setContentView(root);
@@ -345,6 +359,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         platformViews.destroyAll();
         editMenu.release();
         accessibilityManager.removeAccessibilityStateChangeListener(accessibilityListener);
+        getContentResolver().unregisterContentObserver(contrastObserver);
         GPUIPlugins.detach(this, isChangingConfigurations());
         // 用户退出或应用自己关掉；系统回收时不会走到这里
         if (owner == this && isFinishing()) nativeLifecycle(LIFE_TERMINATING);
@@ -544,6 +559,7 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         Configuration config = getResources().getConfiguration();
         int traits = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? 1 : 0;
         if (!ValueAnimator.areAnimatorsEnabled()) traits |= 2;
+        if (highContrastText) traits |= 4;
         if (synchronous) traits |= 8;
         framing = true;
         double delay;
@@ -1423,6 +1439,11 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         if (value.equals(sentLocale)) return;
         sentLocale = value;
         nativeLocale(value);
+        wake();
+    }
+
+    private void syncContrast() {
+        highContrastText = Settings.Secure.getInt(getContentResolver(), HIGH_CONTRAST_TEXT, 0) == 1;
         wake();
     }
 

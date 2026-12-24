@@ -125,6 +125,7 @@ pub fn frame(
   let app = window.app()
   window.set_appearance(if (traits & 1) != 0 { Dark } else { Light })
   app.set_system_reduce_motion((traits & 2) != 0)
+  app.set_system_reduce_transparency((traits & 4) != 0)
   if host.init is Some(init) {
     host.init = None
     if app.text_system().load_system_fonts() == 0 {

@@ -690,6 +690,8 @@ fn SdlDesktop::poll_host_events(self : SdlDesktop) -> Unit {
       "notification" => self.app.notification_clicked(payload) |> ignore
       "locale" => self.app.set_system_locale_tags(preferred_languages())
       "reduce_motion" => self.app.set_system_reduce_motion(sdl_reduce_motion())
+      "reduce_transparency" =>
+        self.app.set_system_reduce_transparency(sdl_reduce_transparency())
       "text_scale" => self.app.set_system_text_scale(host_text_scale())
       "scrollers" =>
         self.app.set_scrollbar_visibility(sdl_scrollbar_visibility())

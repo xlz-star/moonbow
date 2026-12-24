@@ -65,6 +65,7 @@ const EV = {
   RENDERER_READY: 26,
   RENDERER_CONFIRMED: 27,
   CLIPBOARD_DONE: 28,
+  TRANSPARENCY: 29,
   LIFECYCLE: 40,
   LINK: 41,
 };
@@ -552,7 +553,8 @@ export class Host {
                 (matchMedia("(prefers-color-scheme: dark)").matches ? 1 : 0) |
                 (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) |
                 (host.apple ? 4 : 0) |
-                (host.touchPrimary ? 8 : 0)
+                (host.touchPrimary ? 8 : 0) |
+                (matchMedia("(prefers-reduced-transparency: reduce)").matches ? 16 : 0)
               );
             case 5:
               return host.fonts.length;
@@ -1247,6 +1249,7 @@ export class Host {
     const watch = (query, callback) => matchMedia(query).addEventListener("change", callback);
     watch("(prefers-color-scheme: dark)", (e) => this.send(EV.SCHEME, e.matches ? 1 : 0));
     watch("(prefers-reduced-motion: reduce)", (e) => this.send(EV.MOTION, e.matches ? 1 : 0));
+    watch("(prefers-reduced-transparency: reduce)", (e) => this.send(EV.TRANSPARENCY, e.matches ? 1 : 0));
     window.addEventListener("languagechange", () =>
       this.send(EV.LANGUAGES, 0, 0, 0, 0, 0, (navigator.languages ?? [navigator.language]).join(",")),
     );

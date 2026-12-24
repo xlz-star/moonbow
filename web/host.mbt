@@ -97,6 +97,9 @@ const EV_RENDERER_CONFIRMED : Int32 = 27
 const EV_CLIPBOARD_DONE : Int32 = 28
 
 ///|
+const EV_TRANSPARENCY : Int32 = 29
+
+///|
 /// 页面可见性或焦点变了，`a` 见 `js_lifecycle`。
 const EV_LIFECYCLE : Int32 = 40
 
@@ -216,6 +219,7 @@ pub fn run(
   install_clipboard(app)
   let prefs = js_host_info(4).to_int()
   app.set_system_reduce_motion((prefs & 2) != 0)
+  app.set_system_reduce_transparency((prefs & 16) != 0)
   app.set_system_text_scale(Float::from_double(js_host_info(6)))
   app.set_system_locale_tags(language_tags(js_languages()))
   // 只有一个画面，位置、大小由页面决定
@@ -455,6 +459,10 @@ fn Host::handle(
     }
     EV_MOTION => {
       self.app.set_system_reduce_motion(a != 0.0)
+      0
+    }
+    EV_TRANSPARENCY => {
+      self.app.set_system_reduce_transparency(a != 0.0)
       0
     }
     EV_TEXT_SCALE => {
