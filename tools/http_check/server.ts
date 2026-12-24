@@ -122,4 +122,19 @@ async function handle(request: Request, info: Deno.ServeHandlerInfo): Promise<Re
   }
 }
 
-Deno.serve({ port, hostname: "0.0.0.0" }, handle);
+/** 网页和这个服务不同源：允许跨域，让页面能读全部响应头。 */
+async function serve(request: Request, info: Deno.ServeHandlerInfo): Promise<Response> {
+  const cross = request.headers.has("origin");
+  const response = cross && request.method === "OPTIONS"
+    ? new Response(null, { status: 204 })
+    : await handle(request, info);
+  if (cross) {
+    response.headers.set("access-control-allow-origin", "*");
+    response.headers.set("access-control-expose-headers", "*");
+    response.headers.set("access-control-allow-methods", "GET, HEAD, POST, PUT, PATCH, DELETE");
+    response.headers.set("access-control-allow-headers", "content-type, x-check, x-other");
+  }
+  return response;
+}
+
+Deno.serve({ port, hostname: "0.0.0.0" }, serve);

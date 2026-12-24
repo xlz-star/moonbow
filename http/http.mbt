@@ -4,7 +4,8 @@
 // - `http/system`：按平台选一个系统实现，大多数应用用它
 // - `http/cupertino`（macOS、iOS 的 NSURLSession）、`http/okhttp`（Android 的
 //   OkHttp）、`http/rcp`（鸿蒙的 Remote Communication Kit）、`http/winhttp`
-//   （Windows）、`http/curl`（Linux 运行时加载的 libcurl）
+//   （Windows）、`http/curl`（Linux 运行时加载的 libcurl）、`http/browser`（浏览器的
+//   fetch）
 // - `Client::mock`：测试用，不联网
 //
 // 框架不缓存、不保存 Cookie 和凭据，也不记录 URL、请求头或正文。

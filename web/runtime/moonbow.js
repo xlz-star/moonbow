@@ -11,6 +11,7 @@
 // 每个 UTF-16 码元 16 位打成字符串（见 internal/jsbridge）。
 
 import { SystemGlyphs } from "./glyphs.js";
+import { httpImports } from "./http.js";
 import { websocketImports } from "./websocket.js";
 import { Workers } from "./workers.js";
 
@@ -704,6 +705,7 @@ export class Host {
         image_decode_url: (job, url) =>
           host.decodeImage(job, fetch(new URL(url, host.baseUrl)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${url}：${r.status}`))))),
 
+        ...httpImports(host),
         ...websocketImports(host),
         ...host.workers.imports(),
       },

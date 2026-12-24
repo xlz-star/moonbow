@@ -3,7 +3,8 @@
 
 ///|
 /// 本平台的系统 HTTP 客户端：macOS、iOS 用 NSURLSession，Android 用 OkHttp，
-/// 鸿蒙用 Remote Communication Kit，Windows 用 WinHTTP，Linux 用 libcurl。
+/// 鸿蒙用 Remote Communication Kit，Windows 用 WinHTTP，Linux 用 libcurl。浏览器见
+/// `system_web.mbt`。
 /// 默认 User-Agent 是 `<应用名>/<版本> (<系统> <版本>)`。
 pub fn client(app : @ui.App) -> @http.Client {
   if @host.MACOS || @host.IOS {

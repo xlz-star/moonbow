@@ -1,6 +1,7 @@
 // `@http` 的逐项自检：对 tools/http_check/server.ts 起的本地服务（以及公网
 // HTTPS 地址）发请求，核对各端行为一致。桌面用 `examples/http_check/cli`，
-// 移动端用 `android_http_check`、`ios_http_check`、`ohos_http_check`。
+// 移动端用 `android_http_check`、`ios_http_check`、`ohos_http_check`，浏览器用
+// `web_http_check`。浏览器做不到的几项换成它应有的结果，或者不检查。
 // 结束后把结果发到服务的 `/report`。
 
 ///|
@@ -158,8 +159,9 @@ fn error_check(
 }
 
 ///|
-fn checks() -> Array[Check] {
-  let all_bytes = Bytes::makei(256, i => i.to_byte())
+/// 只有原生平台能做的检查：网页不能设置、也看不到这些请求头和响应头，读公网地址要对方
+/// 允许跨域。
+fn native_checks() -> Array[Check] {
   [
     echo_check("默认 User-Agent 和不压缩的正文编码", "GET", b"", extra=echo => {
       let ua = echo.header("user-agent").unwrap_or("")
@@ -184,6 +186,59 @@ fn checks() -> Array[Check] {
         (ua == "Custom/9.9", "UA \{ua}")
       },
     ),
+    {
+      name: "多条 Set-Cookie 逐条保留",
+      run: (r, done) => {
+        r.client.send(@http.Request::new(r.url("/cookies")), result => {
+          guard result is Ok(response) else {
+            return done(false, describe(result))
+          }
+          let cookies = response.header_values("set-cookie")
+          let multi = response.header_values("x-multi")
+          done(
+            cookies ==
+            [
+              "a=1; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; HttpOnly", "b=2; Path=/",
+            ],
+            "Set-Cookie \{@debug.to_string(cookies)}；X-Multi \{@debug.to_string(multi)}",
+          )
+        })
+        |> ignore
+      },
+    },
+    {
+      name: "公网 HTTPS",
+      run: (r, done) => {
+        r.client.send(@http.Request::new(tls_ok_url), result => {
+          done(
+            result is Ok(response) && response.status < 500,
+            describe(result),
+          )
+        })
+        |> ignore
+      },
+    },
+  ]
+}
+
+///|
+fn checks() -> Array[Check] {
+  let all_bytes = Bytes::makei(256, i => i.to_byte())
+  let list = if @host.WEB { [] } else { native_checks() }
+  list.append([
+    echo_check(
+      "自定义请求头",
+      "GET",
+      b"",
+      headers=[("X-Check", "a, b"), ("X-Other", "2")],
+      extra=echo => {
+        let value = echo.header("x-check")
+        (
+          value == Some("a, b") && echo.header("x-other") == Some("2"),
+          "X-Check \{@debug.to_string(value)}",
+        )
+      },
+    ),
     echo_check("PATCH 带正文", "PATCH", b"{\"patch\":1}"),
     echo_check("DELETE 带正文", "DELETE", b"{\"ids\":[1,2]}"),
     echo_check("二进制正文原样往返", "PUT", all_bytes),
@@ -206,34 +261,22 @@ fn checks() -> Array[Check] {
       },
     },
     {
-      name: "多条 Set-Cookie 逐条保留",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(r.url("/cookies")), result => {
-          guard result is Ok(response) else {
-            return done(false, describe(result))
-          }
-          let cookies = response.header_values("set-cookie")
-          let multi = response.header_values("x-multi")
-          done(
-            cookies ==
-            [
-              "a=1; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; HttpOnly", "b=2; Path=/",
-            ],
-            "Set-Cookie \{@debug.to_string(cookies)}；X-Multi \{@debug.to_string(multi)}",
-          )
-        })
-        |> ignore
+      name: if @host.WEB {
+        "默认不跟随重定向，网页读不到 3xx，得到 Unavailable"
+      } else {
+        "默认不跟随重定向，返回 3xx 本身"
       },
-    },
-    {
-      name: "默认不跟随重定向，返回 3xx 本身",
       run: (r, done) => {
         r.client.send(@http.Request::new(r.url("/redirect")), result => {
           done(
-            result is Ok(response) &&
-            response.status == 302 &&
-            response.header("location") == Some("/echo") &&
-            text(response) == "moved",
+            if @host.WEB {
+              result == Err(Unavailable)
+            } else {
+              result is Ok(response) &&
+              response.status == 302 &&
+              response.header("location") == Some("/echo") &&
+              text(response) == "moved"
+            },
             describe(result),
           )
         })
@@ -345,23 +388,19 @@ fn checks() -> Array[Check] {
       r => @http.Request::new(r.url("/echo"), headers=[("Host", "evil")]),
       InvalidRequest,
     ),
-    {
-      name: "公网 HTTPS",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(tls_ok_url), result => {
-          done(
-            result is Ok(response) && response.status < 500,
-            describe(result),
-          )
-        })
-        |> ignore
-      },
-    },
     error_check(
-      "证书过期时报 TLS",
+      if @host.WEB {
+        "证书过期时失败，网页不区分原因"
+      } else {
+        "证书过期时报 TLS"
+      },
       // 模拟器访问这个站点很慢，放宽时限，只看错误种类
       _ => @http.Request::new(tls_bad_url, timeout_ms=30000),
-      Tls,
+      if @host.WEB {
+        Unavailable
+      } else {
+        Tls
+      },
     ),
     {
       name: "同一个客户端复用连接",
@@ -415,7 +454,8 @@ fn checks() -> Array[Check] {
         |> ignore
       },
     },
-  ]
+  ])
+  list
 }
 
 ///|

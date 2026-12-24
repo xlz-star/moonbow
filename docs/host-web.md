@@ -73,13 +73,14 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 | `text` | 系统字体发现、`map_file.c`、CoreText、鸿蒙字体都留在 `fonts_native.mbt` 等原生文件里；Web 没有可枚举的系统字体，`load_system_fonts` 返回 0，字体由宿主用 `TextSystem::load_font_family` 提供，缺的字素簇经 `set_glyph_provider` 交给浏览器画（见“字体”）。浏览器里关闭自动字形微调（见“性能”） |
 | `vendor/moon_cosmic` | 补丁 `external_glyphs.mbt`：已加载字体都画不出的字素簇换成宿主字形，折行、双向重排、光标和选区仍走原流程。没有登记提供者时（原生端）不起作用 |
 | `worker` | 工作端在浏览器里是 Web Worker，见[后台执行 MoonBit 代码](worker.md) |
+| `http`、`websocket` | 核心包两端都能用，浏览器的收发在 `http/browser`（`fetch`，JS 在 `runtime/http.js`）和 `websocket/browser`（`runtime/websocket.js`）。`http/system`、`websocket/system` 按平台选择，差别见 [README](../README.md#http-请求) 和 [WebSocket](websocket.md) |
 | `process` | 子进程仅原生；两端都有 `open(target)`：原生用系统打开命令，Web 用 `window.open`。`kit` 的链接打开改走 `@process.open` |
 | `channel` | `send_native` 和 `@mobile.defer_reply` 在 `channel_native.mbt`；Web 没有原生宿主，请求不会发出 |
 | `internal/gpu_encode`、`ui`、`kit`、`icons`、`highlight`、`markdown`、`testing`、`scene`、`i18n`、`vector` | 本身是纯 MoonBit，只需去掉 `supported_targets = "native"`（`testing` 里依赖展示应用的测试限定为原生） |
 | `internal/jsbridge` | 新增：字节和浮点数打成字符串的纯 MoonBit 实现，所有后端可编译 |
 | `web` | 新增：宿主 |
 
-仍然只有原生的包：`gpu`、`platform`、`internal/native_gpu`、`internal/mobile`、`android`、`ios`、`ohos`、`http/*`、`testing/golden`、`vendor/window`。
+仍然只有原生的包：`gpu`、`platform`、`internal/native_gpu`、`internal/mobile`、`android`、`ios`、`ohos`、各平台的 HTTP 和 WebSocket 实现（`http/curl` 等）、`testing/golden`、`vendor/window`。
 
 ## 公共 API
 
