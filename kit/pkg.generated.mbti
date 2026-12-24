@@ -2325,6 +2325,7 @@ pub fn PullRefresh::indicator(Self, (PullRefreshStatus) -> @ui.AnyElement) -> Se
 pub fn PullRefresh::into_any(Self) -> @ui.AnyElement
 pub fn[T : @ui.ScrollTarget] PullRefresh::new(PullRefreshState, T, @ui.AnyElement) -> Self
 pub fn PullRefresh::on_refresh(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub fn PullRefresh::top_inset(Self, Float) -> Self
 pub impl @ui.Element for PullRefresh
 pub impl @ui.IntoElement for PullRefresh
 

@@ -2,6 +2,16 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 未发布
+
+**新增**
+
+- `PullRefresh::top_inset`：内容从浮动标题栏下面滚过时，让指示器从标题栏下沿露出，见[滚动](docs/scrolling.md#下拉刷新)。
+
+**修复**
+
+- 鸿蒙上关掉“过渡动画”后，`App::reduce_motion()` 仍然是 `false`，动画照常播放。自己复制了鸿蒙宿主文件的工程要更新 `GPUIController.ets`。
+
 ## 框架 0.11.0、CLI 0.12.0（2026-12-24）
 
 **升级前先看**

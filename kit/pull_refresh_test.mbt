@@ -391,6 +391,68 @@ test "下拉刷新：减少动态效果时照样拖得动，松手和完成直�
 }
 
 ///|
+test "下拉刷新：top_inset 只把指示器和它的裁剪挪到标题栏下面，内容位移和阈值不变" {
+  refresh_run(t => {
+    let refresh = @kit.PullRefreshState::new()
+    let scroll = @ui.ScrollHandle::new()
+    let calls = Ref(0)
+    // 指示器绘制时的位置和裁剪范围
+    let drawn : Ref[(@scene.Bounds, @scene.Bounds)?] = Ref(None)
+    t.mount_element(() => {
+      drawn.val = None
+      let page = @ui.div()
+        .flex_1()
+        .min_h(0.0)
+        .w_full()
+        .overflow_y_scroll(scroll)
+      page.child(@ui.div().flex_none().h(44.0)) |> ignore
+      for i in 0..<50 {
+        page.child(plain_row(i, 40.0)) |> ignore
+      }
+      let list = @kit.PullRefresh::new(refresh, scroll, page.into_any())
+        .top_inset(44.0)
+        .indicator(_ => {
+          @ui.canvas((bounds, window) => {
+            drawn.val = Some((bounds, window.content_mask().bounds))
+          })
+          .h(56.0)
+          .into_any()
+        })
+        .on_refresh((_, _) => calls.val += 1)
+      @ui.div().size_full().flex_col().child(list).into_any()
+    })
+    // 露出一半：贴着内容，超出的部分裁在标题栏下沿
+    let finger = finger_down(t, 150.0, 200.0)
+    finger.drag(0.0, 60.0)
+    let shown = refresh.extent()
+    assert_true(shown > 20.0 && shown < 40.0)
+    assert_eq(box_of(t, "row-0").y, 44.0 + shown)
+    guard drawn.val is Some((bounds, mask)) else { fail("没有画指示器") }
+    assert_true((bounds.y - (44.0 + shown - 56.0)).abs() < 0.01)
+    assert_eq(mask.y, 44.0)
+    assert_true((mask.height - shown).abs() < 0.01)
+    finger.up()
+    t.pump_and_settle()
+    assert_eq((calls.val, box_of(t, "row-0").y), (0, 44.0))
+    assert_true(drawn.val is None)
+    // 过了默认阈值 64 照常触发，停在标题栏下面
+    let finger = finger_down(t, 150.0, 200.0)
+    finger.drag(0.0, 200.0)
+    assert_true(refresh.extent() > 64.0)
+    finger.up()
+    for _ in 0..<60 {
+      t.pump(ms=16.0)
+    }
+    assert_eq((calls.val, box_of(t, "row-0").y), (1, 100.0))
+    guard drawn.val is Some((bounds, mask)) else { fail("没有画指示器") }
+    assert_eq((bounds.y, mask.y, mask.height), (44.0, 44.0, 56.0))
+    refresh.finish(t.app())
+    t.pump_and_settle()
+    assert_eq(box_of(t, "row-0").y, 44.0)
+  })
+}
+
+///|
 test "下拉刷新：读屏的自定义动作触发刷新并报告开始和完成" {
   refresh_run(t => {
     let rig = refresh_rig(50)

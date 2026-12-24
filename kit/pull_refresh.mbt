@@ -186,6 +186,7 @@ pub struct PullRefresh {
   priv mut indicator : ((PullRefreshStatus) -> @ui.AnyElement)?
   priv mut height : Float
   priv mut threshold : Float
+  priv mut top_inset : Float
   priv mut label : String?
   /// 本帧的命中区域、画指示器的元素
   priv mut hitbox : @ui.HitboxId?
@@ -208,6 +209,7 @@ pub fn[T : @ui.ScrollTarget] PullRefresh::new(
     indicator: None,
     height: pull_refresh_height,
     threshold: pull_refresh_threshold,
+    top_inset: 0.0,
     label: None,
     hitbox: None,
     shown: None,
@@ -249,6 +251,18 @@ pub fn PullRefresh::extents(
   }
   self.height = height
   self.threshold = threshold
+  self
+}
+
+///|
+/// 指示器从区域顶边往下多远开始露出（默认 0）。内容从浮动的标题栏下面滚过、自己在最上面
+/// 留了空时，传标题栏的高度，指示器就不会和标题栏叠在一起。只挪指示器：内容推下去的
+/// 距离和阈值不变。
+pub fn PullRefresh::top_inset(self : PullRefresh, inset : Float) -> PullRefresh {
+  if !(inset >= 0.0) {
+    abort("下拉刷新指示器的顶部留空不能小于 0")
+  }
+  self.top_inset = inset
   self
 }
 
@@ -394,18 +408,12 @@ pub impl @ui.Element for PullRefresh with fn prepaint(self, bounds, window) {
       window,
     )
     state.resize(height)
-    let shown = state.extent()
     // 没全露出来时贴着内容，拉过头时停在空白中间
-    let gap = shown - height
+    let gap = state.extent() - height
     let y = if gap < 0.0 { gap } else { gap / 2.0 }
-    let area = @scene.Bounds::new(
-      bounds.x,
-      bounds.y,
-      bounds.width,
-      shown.min(bounds.height),
-    )
+    let area = self.indicator_area(bounds)
     window.with_content_mask(area, () => {
-      element.prepaint_at(bounds.x, bounds.y + y, window)
+      element.prepaint_at(bounds.x, area.y + y, window)
     })
     self.shown = Some(element)
   }
@@ -419,6 +427,16 @@ pub impl @ui.Element for PullRefresh with fn prepaint(self, bounds, window) {
       self.child.prepaint_offset(bounds, 0.0, shown, window)
     }
   })
+}
+
+///|
+/// 指示器露出的那一条。
+fn PullRefresh::indicator_area(
+  self : PullRefresh,
+  bounds : @scene.Bounds,
+) -> @scene.Bounds {
+  let height = self.state.extent().min(bounds.height - self.top_inset).max(0.0)
+  @scene.Bounds::new(bounds.x, bounds.y + self.top_inset, bounds.width, height)
 }
 
 ///|
@@ -515,14 +533,17 @@ pub impl @ui.Element for PullRefresh with fn paint(self, bounds, window) {
     self.register(hitbox, bounds.height, window)
   }
   window.with_content_mask(bounds, () => {
-    if self.shown is Some(indicator) {
-      indicator.paint(window)
-    }
     match self.group {
       Some(group) => group.paint(window)
       None => self.child.paint(window)
     }
   })
+  // 画在内容上面：有 `top_inset` 时，内容自己的底色会铺到指示器那一条
+  if self.shown is Some(indicator) {
+    window.with_content_mask(self.indicator_area(bounds), () => {
+      indicator.paint(window)
+    })
+  }
 }
 
 ///|
