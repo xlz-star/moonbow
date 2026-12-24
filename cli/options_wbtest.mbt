@@ -189,6 +189,42 @@ test "平台选项只在用得上的动作里接受" {
 }
 
 ///|
+test "体积分析：只接受 release 和单个 ABI，报错说明怎么改" {
+  let arm64 = pack_options(abis=["arm64-v8a"])
+  for
+    (platform, action, options, kind) in [
+      ("android", "apk", arm64, "apk"),
+      ("android", "appbundle", arm64, "aab"),
+      ("ohos", "hap", arm64, "hap"),
+      ("ios", "build", pack_options(), "ios"),
+      ("ios", "ipa", pack_options(), "ios"),
+      ("linux", "build", pack_options(), "linux"),
+    ] {
+    assert_eq(analyze_size_kind(platform, action, "release", options), kind)
+  }
+  let both = pack_options(abis=["arm64-v8a", "x86_64"])
+  for
+    (platform, action, mode, options, message) in [
+      ("android", "apk", "debug", arm64, "release"),
+      ("macos", "build", "profile", pack_options(), "release"),
+      (
+        "android", "apk", "release", both, "--target-platform 指定 android-arm64",
+      ),
+      ("ohos", "hap", "release", both, "--target-platform 指定 ohos-arm64"),
+      ("ohos", "app", "release", arm64, "build hap"),
+      ("ios", "build", "release", pack_options(simulator=true), "--simulator"),
+      ("web", "build", "release", pack_options(), "Web"),
+    ] {
+    try analyze_size_kind(platform, action, mode, options) catch {
+      Failure(text) => assert_true(text.contains(message))
+      err => raise err
+    } noraise {
+      _ => fail("\{platform} \{action} \{mode} 不应接受 --analyze-size")
+    }
+  }
+}
+
+///|
 test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一组，平台各有自己的选项" {
   let spec : BuildSpec = { mode: "profile", name: "0.0.2", number: "32321", }
   let common = (platform, action, options) => {

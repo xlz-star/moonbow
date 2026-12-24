@@ -278,6 +278,42 @@ fn check_options(
 }
 
 ///|
+/// `--analyze-size` 要分析的产物类型。和 Flutter 一样只分析 release，一次一个架构；
+/// 不能分析时报错。`platform` 是移动平台、`web` 或桌面的系统名。
+fn analyze_size_kind(
+  platform : String,
+  action : String,
+  mode : String,
+  options : PackOptions,
+) -> String raise {
+  if mode != "release" {
+    raise Failure("--analyze-size 只能用于 release 构建")
+  }
+  let kind = match (platform, action) {
+    ("android", "appbundle") => "aab"
+    ("android", _) => "apk"
+    ("ohos", "app") =>
+      raise Failure(
+        "--analyze-size 不能用于 build app：.app 里套着 HAP，请用 build hap",
+      )
+    ("ohos", _) => "hap"
+    ("web", _) => raise Failure("--analyze-size 不支持 Web")
+    _ => platform
+  }
+  if options.simulator {
+    raise Failure(
+      "--analyze-size 只分析真机版本，不能和 --simulator 同用",
+    )
+  }
+  if options.abis.length() > 1 {
+    raise Failure(
+      "--analyze-size 一次只能分析一个 ABI，请用 --target-platform 指定 \{platform}-arm64 或 \{platform}-x64",
+    )
+  }
+  kind
+}
+
+///|
 /// 构建脚本的环境变量。框架自带的脚本和 mobile_script 收到的完全一样。
 fn script_env(
   platform~ : String,

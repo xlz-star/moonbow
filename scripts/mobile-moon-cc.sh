@@ -29,6 +29,8 @@ elif [ "$output" = 1 ]; then
   # shellcheck disable=SC2086 # 清单里的库名和框架名不含空白，按词拆开
   set -- -shared -Wl,-soname,libmoonbow.so -Wl,-z,defs -Wl,-z,max-page-size=16384 \
     -Wl,--gc-sections "$@" ${MOONBOW_PLUGIN_LDFLAGS:-} -lm
+  # mb build --analyze-size 用它把代码归到包和目标文件，不影响产物。
+  if [ -n "${MOONBOW_LINK_MAP:-}" ]; then set -- "$@" -Xlinker "-Map=$MOONBOW_LINK_MAP"; fi
 fi
 if [ "${GPUI_MBT_OHOS:-}" = 1 ]; then
   if [ "${MOONBOW_PLUGIN_HMS:-}" = 1 ]; then

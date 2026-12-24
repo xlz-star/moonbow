@@ -222,8 +222,9 @@ async fn print_artifacts(prepared : Prepared) -> Unit {
   let lines = @fs.read_file(prepared.artifacts).text().split("\n").collect()
   let paths = lines.filter(line => !line.is_empty())
   guard !paths.is_empty() else { return }
-  println(
-    "\n✓ \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}",
+  // 不用 println：它有缓冲，接到管道时会排到之后启动的子进程的输出后面
+  @stdio.stdout.write(
+    "\n✓ \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}\n",
   )
   for path in paths {
     let shown = if path.has_prefix(root) {
@@ -238,8 +239,83 @@ async fn print_artifacts(prepared : Prepared) -> Unit {
     } else {
       ""
     }
-    println("  \{shown}\{size}")
+    @stdio.stdout.write("  \{shown}\{size}\n")
   }
+}
+
+///|
+/// 一次 `--analyze-size`：链接器写的 map 和结果放在 `dir`，构建成功后由框架的 `script` 分析。
+priv struct SizeAnalysis {
+  kind : String
+  dir : String
+  script : String
+}
+
+///|
+/// 构建之前调用：检查能不能分析，备好目录。没有 `--analyze-size` 时是 `None`。
+async fn size_analysis(
+  args : @argparse.Matches,
+  tree : PackageTree,
+  platform : String,
+  action : String,
+  mode : String,
+  options : PackOptions,
+) -> SizeAnalysis? {
+  let chosen = value(args, "code-size-directory")
+  if args.flags.get("analyze-size") != Some(true) {
+    guard chosen is None else {
+      raise Failure("--code-size-directory 要和 --analyze-size 一起用")
+    }
+    return None
+  }
+  let kind = analyze_size_kind(platform, action, mode, options)
+  let (_, framework) = project_paths(tree)
+  let script = "\{framework}/scripts/lib/analyze-size.cjs"
+  guard @fs.exists(script) else {
+    raise Failure(
+      "--analyze-size 需要更新的 Moonbow 框架，请先运行 mb upgrade",
+    )
+  }
+  let dir = match chosen {
+    Some(dir) => dir
+    None => {
+      let mut index = 1
+      while @fs.exists("_build/moonbow_size_\{index}") {
+        index += 1
+      }
+      "_build/moonbow_size_\{index}"
+    }
+  }
+  @fs.mkdir(dir, recursive=true, allow_exist=true)
+  Some({ kind, dir: @fs.realpath(dir), script, })
+}
+
+///|
+/// 传给构建脚本的变量，见 scripts/lib/analyze-size.cjs。
+fn SizeAnalysis::add_env(
+  self : SizeAnalysis,
+  env : Map[String, String],
+) -> Unit {
+  env["MOONBOW_CODE_SIZE_DIRECTORY"] = self.dir
+}
+
+///|
+/// 分析这次构建的第一个产物，返回退出码。桌面程序旁边的目录也在产物清单里，一起算。
+async fn SizeAnalysis::run(self : SizeAnalysis, prepared : Prepared) -> Int32 {
+  let paths = @fs.read_file(prepared.artifacts)
+    .text()
+    .split("\n")
+    .filter(line => !line.is_empty())
+    .map(line => line.to_owned())
+    .collect()
+  guard paths is [artifact, .. rest] else {
+    raise Failure("构建脚本没有报告产物，无法分析大小")
+  }
+  let params = [self.script, self.kind, self.dir, artifact]
+  if !(self.kind is ("apk" | "aab" | "hap" | "ios")) {
+    params.append(rest.to_owned())
+  }
+  @process.run("node", params)
 }
 
 ///|
@@ -422,6 +498,17 @@ async fn desktop(
     env[key] = value
   }
   let tree = package_tree()
+  let analysis = size_analysis(
+    args,
+    tree,
+    host_os(),
+    command,
+    prepared.spec.mode,
+    pack_options_from(args, "desktop"),
+  )
+  if analysis is Some(analysis) {
+    analysis.add_env(env)
+  }
   let dir = @fs.realpath(".") + "/_build/moonbow/desktop"
   let beside : Beside = if config.assets is None &&
     config.fonts is None &&
@@ -474,6 +561,9 @@ async fn desktop(
     paths.append(beside.place(paths))
     @fs.write_file(prepared.artifacts, paths.join("\n") + "\n")
     print_artifacts(prepared)
+    if analysis is Some(analysis) {
+      return analysis.run(prepared)
+    }
   }
   status
 }
@@ -556,7 +646,17 @@ async fn web(
   let options = pack_options_from(args, "web")
   let target_platforms = args.values.get("target-platform").unwrap_or([])
   check_options("web", action, options, !target_platforms.is_empty())
-  let (app, root) = project_paths(package_tree())
+  let tree = package_tree()
+  let (app, root) = project_paths(tree)
+  size_analysis(
+    args,
+    tree,
+    "web",
+    action,
+    build_mode(args.flags, run=action == "run", web=true),
+    options,
+  )
+  |> ignore
   let script = "\{root}/scripts/app/web.sh"
   guard @fs.exists(script) else {
     raise Failure(
@@ -603,7 +703,8 @@ async fn mobile(
     )
   }
   let mobile_script = config.mobile_script
-  let (app, root) = project_paths(package_tree())
+  let tree = package_tree()
+  let (app, root) = project_paths(tree)
   let script = match mobile_script {
     Some(path) => "./" + path
     None => "\{root}/scripts/app/\{platform}.sh"
@@ -647,6 +748,14 @@ async fn mobile(
   } else {
     { ..options, abis: ["arm64-v8a"], }
   }
+  let analysis = size_analysis(
+    args,
+    tree,
+    platform,
+    action,
+    prepared.spec.mode,
+    options,
+  )
   let app_root = @fs.realpath(".")
   let env = script_env(
     platform~,
@@ -662,6 +771,9 @@ async fn mobile(
   )
   for key, value in plugin_env(args) {
     env[key] = value
+  }
+  if analysis is Some(analysis) {
+    analysis.add_env(env)
   }
   if watch {
     let bundle = match bundle_files.get(platform) {
@@ -681,6 +793,9 @@ async fn mobile(
   }
   if status == 0 {
     print_artifacts(prepared)
+    if analysis is Some(analysis) {
+      return analysis.run(prepared)
+    }
   }
   status
 }

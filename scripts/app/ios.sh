@@ -75,6 +75,10 @@ if [ -n "${MOONBOW_BUILD_NUMBER:-}" ]; then
   set -- "$@" "CURRENT_PROJECT_VERSION=$MOONBOW_BUILD_NUMBER" "MOONBOW_BUILD_NUMBER=$MOONBOW_BUILD_NUMBER"
 fi
 if [ -n "${MOONBOW_DEFINES_FILE:-}" ]; then set -- "$@" "MOONBOW_DEFINES_FILE=$MOONBOW_DEFINES_FILE"; fi
+# mb build --analyze-size：让链接器写出 map，见 scripts/lib/analyze-size.cjs。
+if [ -n "${MOONBOW_CODE_SIZE_DIRECTORY:-}" ]; then
+  set -- "$@" LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$MOONBOW_CODE_SIZE_DIRECTORY/\$(EXECUTABLE_NAME).map"
+fi
 passthrough=$build/xcode-settings
 env | sed -n 's/^MOONBOW_XCODE_\([A-Za-z_][A-Za-z0-9_]*=.*\)$/\1/p' > "$passthrough"
 while IFS= read -r setting; do set -- "$@" "$setting"; done < "$passthrough"

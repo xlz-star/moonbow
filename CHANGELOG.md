@@ -4,6 +4,22 @@
 
 ## 未发布
 
+**不兼容的改动**
+
+- 框架的原生库改名：Android 和鸿蒙的 `libgpui.so` 改为 `libmoonbow.so`，iOS 构建中间的 `libgpui_moon.a` 改为 `libmoonbow.a`。升级后第一次运行 `mb build`、`mb run` 或 `mb plugins` 时，会自动更新应用 `ohos/`、`ios/` 工程里的旧名字并列出改过的文件，请一起提交。升级后直接在 Xcode 里构建之前，也要先运行一次。
+- 以下情况要自己改：
+  - 自己复制了 Android 或鸿蒙宿主文件的工程，把宿主文件和库一起更新。
+  - 自己管理的鸿蒙工程，`oh-package.json5` 的依赖名、`types/` 目录名和 `XComponent` 的 `libraryname` 都换成新名字。
+  - 按文件名处理这个库的脚本，例如上传符号表。
+
+**新增**
+
+- `mb build --analyze-size`：构建后按文件、MoonBit 包和 C 目标文件列出产物的大小，结果同时写成 Dart DevTools 能打开的 JSON。用于桌面、APK、AAB、iOS、IPA 和 HAP 的 release 构建，见[分析体积](cli/README.md#分析体积)。
+
+**修复**
+
+- Linux 上的桌面应用可以链接了。0.11.0 到 0.11.2 报 `undefined reference to gpui_native_set_waker`。
+
 **改进**
 
 - 没用到位图的应用不再带图片解码器，不用设置。arm64 的 release 库小约 440 KB（示例计数器从 3.98 MB 降到 3.53 MB）。用了 `img()`、`Window::paint_image`、`Window::image_size`，或者 `kit`、`markdown` 里显示图片的组件时照常链接，行为不变。文字里的彩色 emoji 在 Android 和 Linux 上是 PNG，解它的约 56 KB 代码始终保留。

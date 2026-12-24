@@ -114,6 +114,10 @@ fn commands(name : String) -> @argparse.Command {
             "export-options-plist",
             about="IPA 用这个 ExportOptions.plist 导出",
           ),
+          OptionArg(
+            "code-size-directory",
+            about="--analyze-size 的中间文件和结果放在这个目录，默认在 _build 下新建",
+          ),
         ],
         flags=[
           ..mode_flags,
@@ -122,6 +126,10 @@ fn commands(name : String) -> @argparse.Command {
           FlagArg(
             "no-codesign",
             about="iOS 不签名；build ipa 只生成 xcarchive",
+          ),
+          FlagArg(
+            "analyze-size",
+            about="构建后按文件和 MoonBit 包列出产物的大小，只用于 release，一次一个 ABI",
           ),
         ],
       ),

@@ -33,9 +33,14 @@
     profile|release) profile=release ;;
     *) echo "错误：MOONBOW_BUILD_MODE 只能是 debug、profile 或 release" >&2; exit 1 ;;
   esac
-  PATH="$work/ws/gpui/scripts:$PATH" moon build "--$profile" --target native --target-dir "$GPUI_MOBILE_BUILD" "$target"
   # .exe 是 Moon 对可执行包的命名，链接器在这里产出的是 ELF 共享库。
   exe=$GPUI_MOBILE_BUILD/native/$profile/build/$artifact/$name.exe
+  if [ -n "${MOONBOW_CODE_SIZE_DIRECTORY:-}" ]; then
+    # 链接时才写得出 map：删掉上次的产物，让 moon 重新链接。
+    export MOONBOW_LINK_MAP="$MOONBOW_CODE_SIZE_DIRECTORY/$abi.map"
+    rm -f "$exe"
+  fi
+  PATH="$work/ws/gpui/scripts:$PATH" moon build "--$profile" --target native --target-dir "$GPUI_MOBILE_BUILD" "$target"
   mkdir -p "$(dirname "$lib")"
   "$bin/llvm-strip" --strip-unneeded -o "$lib" "$exe"
   echo "已生成 $lib"

@@ -47,6 +47,7 @@ mb run -w
 | `moonbow run -d ohos` | 在鸿蒙设备中安装并启动应用，真机需要签名，模拟器不需要 |
 | `moonbow run -d web` | 构建网页并在本机起服务，默认端口 8000，用环境变量 `MOONBOW_WEB_PORT` 修改。不支持 `--watch` |
 | `moonbow build apk` | 生成 Android APK。其他目标和输出路径见[打包](#打包) |
+| `moonbow build apk --analyze-size` | 构建后列出各个包占的体积，见[分析体积](#分析体积) |
 | `moonbow plugins` | 列出插件、原生依赖和权限，更新锁文件和移动端注册代码。`--check` 只校验锁文件 |
 | `moonbow gen-l10n` | 由 ARB 文件生成文案代码，配置写在 `l10n.yaml` 或 `moonbow.json` 的 `l10n`。`run --watch` 时自动重新生成，见[国际化](../docs/i18n.md#生成器mb-gen-l10n) |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
@@ -230,6 +231,34 @@ mb build ipa --define API_URL=https://api.example.com --define-from-file config/
 ### ABI
 
 `--target-platform` 和 Flutter 一样接受 `android-arm64`、`android-x64`（鸿蒙是 `ohos-arm64`、`ohos-x64`），也接受 `arm64-v8a`、`x86_64`，可以逗号分隔或重复。Android 的 `build` 默认两种都打，鸿蒙默认 arm64，`run` 只编译设备的 ABI。
+
+### 分析体积
+
+`--analyze-size` 在构建后列出每个文件占多大，再把应用的二进制按 MoonBit 包和 C 目标文件展开，和 Flutter 的同名选项用法相同：
+
+```sh
+mb build apk --analyze-size --target-platform android-arm64
+```
+
+```text
+demo-release.apk (total compressed)                                       3.5 MB
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  classes.dex                                                           107.6 KB
+  lib/
+    arm64-v8a/
+      libmoonbow.so                                                       3.4 MB
+        解压后的大小，按包和来源                                          3.4 MB
+          xlz-star/moonbow/vendor/moon_swash                            427.2 KB
+          xlz-star/moonbow/ui                                           360.7 KB
+          C：xlz-star/moonbow/internal/native_gpu                       127.5 KB
+          …
+```
+
+- 用于桌面、APK、AAB、iOS、IPA 和 HAP，不支持 Web 和鸿蒙的 `.app`。只能用于 release，一次一个 ABI：Android 默认打两种，要用 `--target-platform` 指定一种。
+- 它只让链接器多写一份 map，不改变产物，也不影响不带这个选项的构建。
+- 每一项都按二进制文件的实际字节算，加起来等于文件大小。`C：` 开头的是 C 代码和静态库，方括号里的是不属于某个包的部分，例如重定位表、栈展开表和符号表。小于 1000 字节的文件不列。
+- 泛型函数算在定义它的包里，例如 `Map` 的代码都在 `moonbitlang/core/builtin`。Windows 的 C 代码只能看到库名，大小包含函数后面的对齐。
+- 完整结果写成 JSON，路径在最后一行，细到每个函数，可以用 `dart devtools --appSizeBase=<文件>` 查看和对比两次构建。中间文件和结果默认放在 `_build/moonbow_size_<序号>/`，用 `--code-size-directory` 换目录。
 
 ### iOS 签名和导出
 

@@ -506,11 +506,14 @@ function relinkIfChanged(build, libs) {
   }));
   const before = fs.existsSync(stamp) ? fs.readFileSync(stamp, "utf8") : "[]";
   if (before === text) return;
-  if (fs.existsSync(build)) {
-    for (const file of listFiles(build)) if (file.endsWith(".exe")) fs.unlinkSync(file);
-  }
+  removeExecutables(build);
   fs.mkdirSync(build, { recursive: true });
   fs.writeFileSync(stamp, text);
+}
+
+function removeExecutables(build) {
+  if (!fs.existsSync(build)) return;
+  for (const file of listFiles(build)) if (file.endsWith(".exe")) fs.unlinkSync(file);
 }
 
 // 平台脚本读的内容：路径都解析成绝对路径。
@@ -592,15 +595,21 @@ function prepare(platform, entry, app, options = {}) {
 function desktopEnv(result) {
   const libs = staticLibs(result.plugins, "");
   relinkIfChanged(path.join(result.app, "_build/native"), libs);
-  if (!result.plugins.length) return {};
+  const cc = process.env.MOONBOW_DESKTOP_CC || process.env.MOON_CC || "cc";
+  // mb build --analyze-size：重新链接一次，让链接器写出 map，见 analyze-size.cjs
+  const size = process.env.MOONBOW_CODE_SIZE_DIRECTORY;
+  if (size) removeExecutables(path.join(result.app, "_build/native/release"));
   if (result.platform === "windows") {
-    const env = { INCLUDE: [path.join(frameworkRoot(), "include"), process.env.INCLUDE].filter(Boolean).join(";") };
+    const env = {};
+    if (result.plugins.length) env.INCLUDE = [path.join(frameworkRoot(), "include"), process.env.INCLUDE].filter(Boolean).join(";");
     // link.exe 把环境变量 _LINK_ 的内容接在命令行后面
-    if (libs.length) env._LINK_ = [process.env._LINK_, ...libs.map((file) => `"${file}"`)].filter(Boolean).join(" ");
+    const extra = size ? [...libs, `/MAP:${path.join(size, "main.map")}`] : libs;
+    if (extra.length) env._LINK_ = [process.env._LINK_, ...extra.map((arg) => `"${arg}"`)].filter(Boolean).join(" ");
     return env;
   }
+  const linker = size ? mapLinker(cc, size) : {};
+  if (!result.plugins.length) return linker;
   const root = frameworkRoot();
-  const cc = process.env.MOONBOW_DESKTOP_CC || process.env.MOON_CC || "cc";
   const flags = result.ldflags.join(" ");
   const key = crypto.createHash("sha256").update(JSON.stringify([cc, root, flags])).digest("hex").slice(0, 16);
   const file = path.join(result.app, "_build/moonbow", `cc-${key}`);
@@ -611,7 +620,21 @@ function desktopEnv(result) {
   const archive = path.isAbsolute(ar) ? ar : execFileSync("sh", ["-c", 'command -v "$1"', "sh", ar], { encoding: "utf8" }).trim();
   return {
     MOON_CC: file, MOON_AR: archive, MOONBOW_DESKTOP_CC: cc, MOONBOW_ROOT: root, MOONBOW_PLUGIN_LDFLAGS: flags,
-    MOONBOW_PLUGIN_STATIC_LIBS: libs.join("\n"),
+    MOONBOW_PLUGIN_STATIC_LIBS: libs.join("\n"), ...linker,
+  };
+}
+
+// 让编译器用的 ld 顺便写出 map。cc 先在 COMPILER_PATH 里找 ld，所以放一个转交给真 ld 的脚本。不用
+// MOON_CC：设了它 moon 会换掉内存分配器，编译参数也变，分析的就不是平时构建的程序了。
+function mapLinker(cc, dir) {
+  const found = execFileSync(cc, ["-print-prog-name=ld"], { encoding: "utf8" }).trim();
+  const ld = path.isAbsolute(found) ? found : execFileSync("sh", ["-c", 'command -v "$1"', "sh", found], { encoding: "utf8" }).trim();
+  // 固定用英文，map 里的标题会按系统语言翻译
+  fs.writeFileSync(path.join(dir, "ld"), '#!/bin/sh\nLC_ALL=C exec "$MOONBOW_LD" "$@" -map "$MOONBOW_LINK_MAP"\n'.replace(
+    "-map", process.platform === "darwin" ? "-map" : "-Map"), { mode: 0o755 });
+  return {
+    COMPILER_PATH: [dir, process.env.COMPILER_PATH].filter(Boolean).join(":"),
+    MOONBOW_LD: ld, MOONBOW_LINK_MAP: path.join(dir, "main.map"),
   };
 }
 
