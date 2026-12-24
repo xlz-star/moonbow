@@ -1,0 +1,129 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/websocket"
+
+import {
+  "moonbitlang/core/debug",
+  "xlz-star/moonbow/background",
+  "xlz-star/moonbow/ui",
+}
+
+// Values
+pub const DEFAULT_CONNECT_TIMEOUT_MS : Int32 = 12000
+
+pub const DEFAULT_MAX_MESSAGE_BYTES : Int32 = 16777216
+
+pub const MAX_BUFFERED_BYTES : Int32 = 16777216
+
+// Errors
+
+// Types and methods
+type Client
+pub fn Client::close(Self) -> Unit
+pub fn Client::connect(Self, Request, (WebSocket, Event) -> Unit) -> WebSocket
+pub fn[T] Client::connect_in(Self, @ui.Context[T], Request, (T, WebSocket, Event, @ui.Context[T]) -> Unit) -> WebSocket
+pub fn Client::mock(@ui.App, (MockPeer) -> Unit, user_agent? : String) -> Self
+pub fn Client::new(@ui.App, &Transport, user_agent? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  Connected(protocol~ : String?)
+  Text(String)
+  Binary(Bytes)
+  Closed(code~ : Int32, reason~ : String)
+  Failed(WebSocketError)
+}
+
+pub struct Handshake {
+  url : String
+  headers : Array[(String, String)]
+  protocols : Array[String]
+  max_message_bytes : Int32
+  ping_interval_ms : Int32
+}
+pub fn Handshake::header_block(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Message {
+  Text(String)
+  Binary(Bytes)
+}
+
+pub struct MockPeer {
+  handshake : Handshake
+  received : Array[Message]
+  mut closed : (Int32, String)?
+  mut aborted : Bool
+  mut buffered : Int32
+  // private fields
+}
+pub fn MockPeer::accept(Self, protocol? : String) -> Unit
+pub fn MockPeer::close(Self, code? : Int32, reason? : String) -> Unit
+pub fn MockPeer::fail(Self, WebSocketError) -> Unit
+pub fn MockPeer::on_message(Self, (Message) -> Unit) -> Unit
+pub fn MockPeer::send_bytes(Self, Bytes) -> Unit
+pub fn MockPeer::send_text(Self, String) -> Unit
+pub fn MockPeer::set_buffered(Self, Int32) -> Unit
+
+pub(all) struct Request {
+  url : String
+  headers : Array[(String, String)]
+  protocols : Array[String]
+  connect_timeout_ms : Int32
+  max_message_bytes : Int32
+  ping_interval_ms : Int32
+}
+pub fn Request::new(String, headers? : Array[(String, String)], protocols? : Array[String], connect_timeout_ms? : Int32, max_message_bytes? : Int32, ping_interval_ms? : Int32) -> Self
+
+type Sink
+pub fn Sink::binary(Self, Bytes) -> Unit
+pub fn Sink::closed(Self, Int32, String) -> Unit
+pub fn Sink::fail(Self, WebSocketError) -> Unit
+pub fn Sink::failed(Self, WebSocketError) -> Unit
+pub fn Sink::finished(Self, Int32) -> Unit
+pub fn Sink::listen(Self, @ui.App, @background.Stream) -> Unit
+pub fn Sink::opened(Self, String?) -> Unit
+pub fn Sink::text(Self, String) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum State {
+  Connecting
+  Open
+  Closing
+  Closed
+}
+
+type WebSocket
+pub fn WebSocket::buffered_bytes(Self) -> Int32
+pub fn WebSocket::cancel(Self) -> Unit
+pub fn WebSocket::close(Self, code? : Int32, reason? : String) -> Unit
+pub fn WebSocket::send_bytes(Self, Bytes) -> Bool
+pub fn WebSocket::send_text(Self, String) -> Bool
+pub fn WebSocket::state(Self) -> State
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WebSocketError {
+  InvalidRequest
+  Timeout
+  Unavailable
+  Tls
+  TooLarge
+  Canceled
+  Rejected(Int32)
+  Unsupported
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait Link {
+  fn send_text(Self, String) -> Bool
+  fn send_bytes(Self, Bytes) -> Bool
+  fn buffered(Self) -> Int32
+  fn close(Self, Int32, String) -> Unit
+  fn abort(Self) -> Unit
+}
+
+pub(open) trait Transport {
+  fn connect(Self, Handshake, Sink) -> &Link
+  fn close(Self) -> Unit
+}

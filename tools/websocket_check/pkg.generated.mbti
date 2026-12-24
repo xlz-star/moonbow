@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/tools/websocket_check"
+
+import {
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+}
+
+// Values
+pub fn run(@ui.App, () -> @websocket.Client, Platform, String, (Outcome) -> Unit, (Array[Outcome]) -> Unit, only? : String) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct Outcome {
+  name : String
+  ok : Bool
+  detail : String
+}
+pub impl Show for Outcome
+
+pub(all) struct Platform {
+  handshake : Bool
+  heartbeat : Bool
+  tls : Bool
+  progress : Bool
+  early_limit : Bool
+  resources : (() -> (Int32, Int32))?
+}
+pub fn Platform::current(resources? : () -> (Int32, Int32)) -> Self
+
+// Type aliases
+
+// Traits

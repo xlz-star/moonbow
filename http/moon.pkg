@@ -1,9 +1,17 @@
 import {
   "xlz-star/moonbow/background",
+  "xlz-star/moonbow/internal/http_syntax",
   "xlz-star/moonbow/ui",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
 }
+
+import {
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/testing",
+  "moonbitstack/moonimage",
+  "moonbitlang/core/json",
+} for "test"
 
 supported_targets = "native"
 

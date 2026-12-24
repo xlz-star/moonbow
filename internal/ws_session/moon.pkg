@@ -1,0 +1,23 @@
+import {
+  "moonbitstack/moonhttp/http1",
+  "moonbitstack/moonhttp/upgrade",
+  "moonbitstack/moonhttp/ws",
+  "xlz-star/moonbow/internal/http_syntax",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/core/debug",
+} for "wbtest"
+
+supported_targets = "native"
+
+pkgtype(kind: "library")
+
+options(
+  "native-stub": [ "random.c" ],
+  link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+)

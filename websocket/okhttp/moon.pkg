@@ -1,0 +1,17 @@
+import {
+  "xlz-star/moonbow/background",
+  "xlz-star/moonbow/http",
+  "xlz-star/moonbow/http/okhttp" @http_okhttp,
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "library")
+
+options(
+  "native-stub": [ "native.c" ],
+  link: { "native": { "stub-cc-flags": "${build.NATIVE_FLAGS}" } },
+)

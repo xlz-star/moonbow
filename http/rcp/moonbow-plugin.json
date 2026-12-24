@@ -2,7 +2,7 @@
   "moonbow": ">=0.9.0 <1.0.0",
   "ohos": {
     "sdk": "hms",
-    "libs": ["rcp_c", "bundle_ndk.z", "deviceinfo_ndk.z"],
+    "libs": ["rcp_c", "deviceinfo_ndk.z"],
     "permissions": ["ohos.permission.INTERNET"]
   }
 }

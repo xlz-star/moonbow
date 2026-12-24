@@ -1,0 +1,9 @@
+import {
+  "xlz-star/moonbow/internal/jsbridge",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+}
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "library")

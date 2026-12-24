@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/ws_session"
+
+import {
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+}
+
+// Values
+pub fn split_url(String) -> (String, String)
+
+// Errors
+
+// Types and methods
+type Link
+pub fn Link::connected(Self, user_agent? : String) -> Unit
+pub fn Link::finished(Self, Int32) -> Unit
+pub fn Link::new(@ui.App, @websocket.Handshake, @websocket.Sink, &Stream) -> Self
+pub fn Link::receive(Self, BytesView) -> Unit
+pub impl @websocket.Link for Link
+
+// Type aliases
+
+// Traits
+pub(open) trait Stream {
+  fn send(Self, Bytes, Int32, Bool) -> Unit
+  fn buffered(Self) -> Int32
+  fn end(Self) -> Unit
+  fn abort(Self) -> Unit
+}

@@ -64,9 +64,9 @@ pub(all) struct Response {
 ///|
 /// 第一个名为 `name` 的头（不区分大小写）。
 pub fn Response::header(self : Response, name : String) -> String? {
-  let name = ascii_lower(name)
+  let name = @http_syntax.ascii_lower(name)
   for entry in self.headers {
-    if ascii_lower(entry.0) == name {
+    if @http_syntax.ascii_lower(entry.0) == name {
       return Some(entry.1)
     }
   }
@@ -76,16 +76,16 @@ pub fn Response::header(self : Response, name : String) -> String? {
 ///|
 /// 所有名为 `name` 的头（不区分大小写），按顺序。
 pub fn Response::header_values(self : Response, name : String) -> Array[String] {
-  let name = ascii_lower(name)
+  let name = @http_syntax.ascii_lower(name)
   self.headers
-  .filter(entry => ascii_lower(entry.0) == name)
+  .filter(entry => @http_syntax.ascii_lower(entry.0) == name)
   .map(entry => entry.1)
 }
 
 ///|
-/// 请求失败。
+/// 请求失败。`Client::send` 放在结果里，`Client::fetch` 作为错误抛出。
 #derive(Eq, Debug)
-pub(all) enum HttpError {
+pub(all) suberror HttpError {
   /// 请求不合法，没有发出（URL、方法、请求头或参数不符合要求）
   InvalidRequest
   /// 超过 `timeout_ms`
@@ -100,6 +100,20 @@ pub(all) enum HttpError {
   /// 被系统取消，或客户端已经关闭。调用 `HttpTask::cancel` 之后不会再收到
   /// 任何结果
   Canceled
+}
+
+///|
+pub impl Show for HttpError with fn output(self, logger) {
+  logger.write_string(
+    match self {
+      InvalidRequest => "地址或请求头不合法"
+      Timeout => "请求超时"
+      Unavailable => "连接不上服务器"
+      Tls => "证书校验或 TLS 握手失败"
+      TooLarge => "响应超过大小上限"
+      Canceled => "请求已取消，或 HTTP 客户端已经关闭"
+    },
+  )
 }
 
 ///|
@@ -194,6 +208,21 @@ pub fn Client::send(
   }
   self.live.set(id, finish)
   task
+}
+
+///|
+/// 同 `Client::send`，在 `@ui.App::spawn` 的任务里等响应。非 2xx 也是响应，不是错误；
+/// 请求失败时抛出 `HttpError`。任务取消时中止请求。
+pub async fn Client::fetch(
+  self : Client,
+  request : Request,
+) -> Response raise HttpError {
+  self.app
+  .wait_callback(done => {
+    let task = self.send(request, done)
+    () => task.cancel()
+  })
+  .unwrap_or_error()
 }
 
 ///|

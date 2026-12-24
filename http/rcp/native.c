@@ -8,8 +8,8 @@
 #if defined(__OHOS__)
 
 #include <RemoteCommunicationKit/rcp.h>
-#include <bundle/native_interface_bundle.h>
 #include <deviceinfo.h>
+#include <stdio.h>
 
 // rcp 的错误码是这个基数加上 libcurl 的错误码
 #define RCP_ERROR_BASE 1007900000u
@@ -20,16 +20,18 @@ static void rcp_session_destroy(http_session *session) {
   if (handle != NULL) HMS_Rcp_CloseSession(&handle);
 }
 
+// 会话只保存配置的指针，每次发请求时再读，所以配置要和进程同寿命。
+// 不设置 Cookie 和请求头，会话之间、请求之间不共享任何状态。
+static const Rcp_SessionConfiguration rcp_session_config = {
+    .type = RCP_SESSION_TYPE_HTTP,
+    .connectionConfiguration = {.maxConnectionsPerHost = 6,
+                                .maxTotalConnections = 64,
+                                .maxCacheConnections = 16},
+};
+
 MOONBIT_FFI_EXPORT void *moonbow_rcp_session_new(void) {
-  Rcp_SessionConfiguration config;
-  memset(&config, 0, sizeof(config));
-  config.type = RCP_SESSION_TYPE_HTTP;
-  config.connectionConfiguration.maxConnectionsPerHost = 6;
-  config.connectionConfiguration.maxTotalConnections = 64;
-  config.connectionConfiguration.maxCacheConnections = 16;
   uint32_t error = 0;
-  // 不设置 Cookie 和请求头，会话之间、请求之间不共享任何状态
-  Rcp_Session *session = HMS_Rcp_CreateSession(&config, &error);
+  Rcp_Session *session = HMS_Rcp_CreateSession(&rcp_session_config, &error);
   return http_session_object(error == 0 ? session : NULL, rcp_session_destroy);
 }
 
@@ -205,18 +207,26 @@ MOONBIT_FFI_EXPORT void moonbow_rcp_cancel(void *object) {
   if (running) HMS_Rcp_CancelRequest((Rcp_Session *)state->session->handle, state->request);
 }
 
+// 当前应用的包名，取不到时为空。主进程的名字就是包名，其他进程是“包名:后缀”。
+// 不用 OH_NativeBundle_GetCurrentApplicationInfo：没有签名的应用取不到指纹，它会返回
+// 已经释放的 bundleName，其他失败分支返回没有初始化的指针，调用方都分辨不出来。
+static void rcp_bundle_name(char *name, size_t size) {
+  FILE *file = fopen("/proc/self/cmdline", "rb");
+  size_t len = file != NULL ? fread(name, 1, size - 1, file) : 0;
+  if (file != NULL) fclose(file);
+  name[len] = 0;
+  name[strcspn(name, ":")] = 0;
+}
+
 MOONBIT_FFI_EXPORT moonbit_bytes_t moonbow_rcp_info(void) {
   // C 接口取不到显示名和版本号，只有包名
-  OH_NativeBundle_ApplicationInfo app = OH_NativeBundle_GetCurrentApplicationInfo();
+  char name[256];
+  rcp_bundle_name(name, sizeof(name));
   const char *os = OH_GetDistributionOSName();
   const char *version = OH_GetDistributionOSVersion();
-  const char *fields[5] = {"", app.bundleName != NULL ? app.bundleName : "", "",
-                           os != NULL && os[0] ? os : "OpenHarmony",
+  const char *fields[5] = {"", name, "", os != NULL && os[0] ? os : "OpenHarmony",
                            version != NULL ? version : ""};
-  moonbit_bytes_t bytes = http_info_bytes(fields);
-  free(app.bundleName);
-  free(app.fingerprint);
-  return bytes;
+  return http_info_bytes(fields);
 }
 
 #else

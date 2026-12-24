@@ -1,0 +1,11 @@
+import {
+  "xlz-star/moonbow/host",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native+wasm-gc"
+
+pkgtype(kind: "library")

@@ -44,6 +44,7 @@ import {
   "moonbit-community/unicode-data@0.8.1",
   "moonbit-community/yaml@0.0.10",
   "moonbitstack/moonmd@0.2.1",
+  "moonbitstack/moonhttp@0.16.1",
   "moonbit-community/piediff@0.1.2",
   "bobzhang/codemirror-lang@0.1.1",
 }

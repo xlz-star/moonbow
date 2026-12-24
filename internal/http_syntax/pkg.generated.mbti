@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/internal/http_syntax"
+
+// Values
+pub fn ascii_lower(String) -> String
+
+pub fn check_header(String, String) -> Bool
+
+pub fn check_url(String, Array[String]) -> String?
+
+pub fn header_block(Array[(String, String)]) -> Bytes
+
+pub fn is_tchar(Char) -> Bool
+
+pub fn is_token(String) -> Bool
+
+pub fn utf8_length(String) -> Int64
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

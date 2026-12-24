@@ -5,8 +5,8 @@
 
 #if defined(__APPLE__)
 
-#import <Foundation/Foundation.h>
 #include <TargetConditionals.h>
+#include "session.h"
 
 // 系统把多条 Set-Cookie 合并成一个值，用逗号分隔。Expires 属性里也有逗号，
 // 只有逗号后面紧跟 `名字=` 时才算下一条。
@@ -43,29 +43,6 @@ static void cupertino_split_cookies(http_req *req, NSString *name, NSString *com
     if (trimmed.length == 0) continue;
     const char *value = trimmed.UTF8String;
     http_add_header(req, n, strlen(n), value, strlen(value));
-  }
-}
-
-static int32_t cupertino_error(NSError *error) {
-  if (![error.domain isEqualToString:NSURLErrorDomain]) return HTTP_UNAVAILABLE;
-  switch (error.code) {
-  case NSURLErrorTimedOut:
-    return HTTP_TIMEOUT;
-  case NSURLErrorCancelled:
-    return HTTP_CANCELED;
-  case NSURLErrorBadURL:
-  case NSURLErrorUnsupportedURL:
-    return HTTP_INVALID;
-  case NSURLErrorSecureConnectionFailed:
-  case NSURLErrorServerCertificateHasBadDate:
-  case NSURLErrorServerCertificateUntrusted:
-  case NSURLErrorServerCertificateHasUnknownRoot:
-  case NSURLErrorServerCertificateNotYetValid:
-  case NSURLErrorClientCertificateRejected:
-  case NSURLErrorClientCertificateRequired:
-    return HTTP_TLS;
-  default:
-    return HTTP_UNAVAILABLE;
   }
 }
 
@@ -145,30 +122,7 @@ static int32_t cupertino_error(NSError *error) {
 
 @end
 
-static void cupertino_session_destroy(http_session *session) {
-  NSURLSession *urlSession = (__bridge_transfer NSURLSession *)session->handle;
-  [urlSession finishTasksAndInvalidate];
-}
-
-MOONBIT_FFI_EXPORT void *moonbow_cupertino_session_new(void) {
-  @autoreleasepool {
-    // 临时会话不落盘；再关掉缓存、Cookie 和凭据存储，不与系统共享任何状态
-    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    config.requestCachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
-    config.URLCache = nil;
-    config.HTTPCookieStorage = nil;
-    config.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
-    config.HTTPShouldSetCookies = NO;
-    config.URLCredentialStorage = nil;
-    config.waitsForConnectivity = NO;
-    NSOperationQueue *queue = [[NSOperationQueue alloc] init];
-    queue.maxConcurrentOperationCount = 1;
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:config
-                                                          delegate:nil
-                                                     delegateQueue:queue];
-    return http_session_object((__bridge_retained void *)session, cupertino_session_destroy);
-  }
-}
+MOONBIT_FFI_EXPORT void *moonbow_cupertino_session_new(void) { return cupertino_session_object(); }
 
 MOONBIT_FFI_EXPORT void moonbow_cupertino_session_close(void *session) {
   http_session_close(session);

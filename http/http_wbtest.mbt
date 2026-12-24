@@ -4,35 +4,6 @@ fn valid(request : Request) -> Bool {
 }
 
 ///|
-test "URL 只接受 http 和 https，拒绝用户信息、空白和非 ASCII，去掉片段" {
-  assert_eq(check_url("https://example.com"), Some("https://example.com"))
-  assert_eq(
-    check_url("HTTPS://Example.com:8443/a/b?q=1#frag"),
-    Some("https://Example.com:8443/a/b?q=1"),
-  )
-  assert_eq(
-    check_url("http://127.0.0.1:8787/x"),
-    Some("http://127.0.0.1:8787/x"),
-  )
-  assert_eq(check_url("http://[::1]:80/"), Some("http://[::1]:80/"))
-  assert_eq(check_url("http://[::1]"), Some("http://[::1]"))
-  assert_eq(check_url("ftp://example.com"), None)
-  assert_eq(check_url("file:///etc/passwd"), None)
-  assert_eq(check_url("https://user:pw@example.com/"), None)
-  assert_eq(check_url("https://@example.com/"), None)
-  assert_eq(check_url("https://example.com/a b"), None)
-  assert_eq(check_url("https://例子.com/"), None)
-  assert_eq(check_url("https://example.com\\@evil.com/"), None)
-  assert_eq(check_url("https://"), None)
-  assert_eq(check_url("https://:443/"), None)
-  assert_eq(check_url("https://example.com:/"), None)
-  assert_eq(check_url("https://example.com:65536/"), None)
-  assert_eq(check_url("https://example.com:0/"), None)
-  assert_eq(check_url("http://[::1]x/"), None)
-  assert_eq(check_url("example.com"), None)
-}
-
-///|
 test "方法、正文和参数" {
   let url = "https://example.com/"
   for verb in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] {

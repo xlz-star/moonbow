@@ -1,0 +1,15 @@
+import {
+  "xlz-star/moonbow/tools/websocket_check",
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket/curl" @websocket_curl,
+  "xlz-star/moonbow/websocket/system" @websocket_system,
+  "moonbitlang/core/env",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "native.c" ],
+)

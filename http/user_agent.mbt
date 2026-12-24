@@ -18,7 +18,7 @@ pub(all) struct AppInfo {
 fn keep_token(s : String) -> String {
   let buf = StringBuilder()
   for c in s {
-    if is_tchar(c) {
+    if @http_syntax.is_tchar(c) {
       buf.write_char(c)
     }
   }

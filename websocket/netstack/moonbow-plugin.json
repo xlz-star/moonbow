@@ -1,0 +1,8 @@
+{
+  "moonbow": ">=0.10.0 <1.0.0",
+  "ohos": {
+    "plugin": "MoonbowWebSocketPlugin",
+    "sources": ["ohos"],
+    "permissions": ["ohos.permission.INTERNET"]
+  }
+}

@@ -1,0 +1,12 @@
+import {
+  "xlz-star/moonbow/background",
+  "xlz-star/moonbow/internal/http_syntax",
+  "xlz-star/moonbow/ui",
+  "moonbitlang/core/encoding/utf8",
+}
+
+// 原生和浏览器后端都能用，各平台的实现在子包里，见 docs/websocket.md。
+
+supported_targets = "native+wasm-gc"
+
+pkgtype(kind: "library")

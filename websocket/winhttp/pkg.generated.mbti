@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/websocket/winhttp"
+
+import {
+  "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/websocket",
+}
+
+// Values
+pub fn client(@ui.App) -> @websocket.Client
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

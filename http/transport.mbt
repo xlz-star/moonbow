@@ -39,14 +39,7 @@ pub fn Outgoing::sends_body(self : Outgoing) -> Bool {
 ///|
 /// 请求头编码成 `名字\0值\0名字\0值\0`，给 C 实现用。名字和值都不含 NUL。
 pub fn Outgoing::header_block(self : Outgoing) -> Bytes {
-  let buf = @buffer.Buffer(capacity=64)
-  for entry in self.headers {
-    buf.write_string_utf8(entry.0)
-    buf.write_byte(0)
-    buf.write_string_utf8(entry.1)
-    buf.write_byte(0)
-  }
-  buf.to_bytes()
+  @http_syntax.header_block(self.headers)
 }
 
 ///|

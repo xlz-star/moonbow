@@ -15,6 +15,16 @@ pub const DEFAULT_TIMEOUT_MS : Int32 = 12000
 pub fn c_string(String) -> Bytes
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror HttpError {
+  InvalidRequest
+  Timeout
+  Unavailable
+  Tls
+  TooLarge
+  Canceled
+}
+pub impl Show for HttpError
 
 // Types and methods
 pub(all) struct AppInfo {
@@ -29,19 +39,11 @@ pub fn AppInfo::user_agent(Self) -> String
 
 type Client
 pub fn Client::close(Self) -> Unit
+pub async fn Client::fetch(Self, Request) -> Response raise HttpError
 pub fn Client::mock(@ui.App, (Outgoing) -> Result[Response, HttpError], user_agent? : String) -> Self
 pub fn Client::new(@ui.App, &Transport, user_agent? : String) -> Self
 pub fn Client::send(Self, Request, (Result[Response, HttpError]) -> Unit) -> HttpTask
-
-#derive(Eq, @debug.Debug)
-pub(all) enum HttpError {
-  InvalidRequest
-  Timeout
-  Unavailable
-  Tls
-  TooLarge
-  Canceled
-}
+pub fn Client::serve_images(Self, max_bytes? : Int32) -> Unit
 
 type HttpTask
 pub fn HttpTask::cancel(Self) -> Unit
