@@ -30,7 +30,9 @@ function d3d11Shaders() {
   const root = process.env.MOON_BUILD_DIR || path.join(moduleRoot, "_build");
   const dir = path.join(root, `dxbc-${hash.slice(0, 16)}`);
   fs.mkdirSync(dir, { recursive: true });
-  for (const kind of ["quad", "shadow", "sprite", "poly_sprite", "image", "path_sprite", "backdrop"]) {
+  const kinds = ["quad", "shadow", "sprite", "poly_sprite", "image", "path_sprite", "backdrop",
+    "gradient_quad", "gradient_sprite"];
+  for (const kind of kinds) {
     for (const stage of ["vs", "ps"]) {
       const entry = `${stage === "vs" ? "vs" : "fs"}_${kind}`;
       const output = path.join(dir, `${entry}.h`);
@@ -107,6 +109,8 @@ const vars = {
 };
 // http/cupertino 在 Apple 平台用 NSURLSession，按 ARC 编译。
 vars.HTTP_APPLE_FLAGS = mac || ios ? "-ObjC -fobjc-arc" : vars.NATIVE_FLAGS;
+// paths 用 Foundation 查询系统目录，同样按 ARC 编译。
+vars.PATHS_FLAGS = vars.HTTP_APPLE_FLAGS;
 vars.GPU_FLAGS = vars.OBJC_FLAGS;
 vars.PLATFORM_FLAGS = mac ? vars.OBJC_FLAGS : vars.NATIVE_FLAGS;
 if (ios || mac) {
@@ -116,6 +120,8 @@ if (ios || mac) {
 // http/system 的包（命令行示例及其测试可执行文件）拿不到 native_gpu 等包的链接参数，要自己声明。
 if (ios || mac) {
   link("http/cupertino", "-framework Foundation");
+  link("paths", "-framework Foundation");
+  link("websocket/cupertino", "-framework Foundation");
 }
 if (ios) {
   link("ios", "-Wl,-dead_strip -framework UIKit -framework QuartzCore -framework Foundation");
@@ -126,14 +132,17 @@ if (ios) {
   link("android", "-landroid -llog");
   link("internal/native_gpu", "-lEGL -lGLESv3 -landroid -llog");
   link("text", "-landroid");
+  link("internal/assets", "-landroid");
 } else if (ohos) {
   link("ohos", "-lace_napi.z -lace_ndk.z -lnative_window");
   link("internal/native_gpu", "-lEGL -lGLESv3 -lhilog_ndk.z");
   link("text", "-lnative_drawing");
+  link("internal/assets", "-lrawfile.z -lhilog_ndk.z");
 } else if (mac) {
   link("vendor/window/macos", "-Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreGraphics -framework CoreVideo -framework ApplicationServices");
   // 系统通知（platform/macos_notify.c）；原生视图示例里的 WKWebView（examples/macos_host）
-  link("platform", "-framework UserNotifications -framework QuartzCore");
+  // 键盘布局（Carbon 的输入源接口）、文件对话框的类型过滤（platform/macos_transfer.c）
+  link("platform", "-framework UserNotifications -framework QuartzCore -framework Carbon -framework UniformTypeIdentifiers");
   link("examples/macos_host", "-framework WebKit");
 } else if (win) {
   vars.GPU_FLAGS = `${vars.NATIVE_FLAGS} /I"${d3d11Shaders()}"`;
@@ -142,13 +151,15 @@ if (ios) {
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   if (root) vars.PLATFORM_FLAGS += ` /I"${root}/include"`;
   const sdl = root ? `"${root}/lib/${arch}/SDL3.lib"` : "SDL3.lib";
-  // uiautomationcore：读屏（platform/windows_uia.h.inc），oleaut32：SAFEARRAY 和 BSTR，advapi32：读注册表里的系统设置
-  link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib uiautomationcore.lib oleaut32.lib advapi32.lib`);
+  // uiautomationcore：读屏（platform/windows_uia.h.inc），oleaut32：SAFEARRAY 和 BSTR，advapi32：读注册表里的系统设置，
+  // uuid、shlwapi：文件对话框和拖放（platform/windows_io.h.inc）
+  link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib uiautomationcore.lib oleaut32.lib advapi32.lib uuid.lib shlwapi.lib`);
 } else {
   link("platform", "-lSDL3 -ldl");
   link("text", "-lfontconfig");
   link("background", "-pthread");
   // libcurl 由 dlopen 加载（见 http/curl/native.c），不经过 platform 的程序同样要链接 libdl。
   link("http/curl", "-ldl");
+  link("websocket/curl", "-ldl");
 }
 console.log(JSON.stringify({ vars, link_configs }));

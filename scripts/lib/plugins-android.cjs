@@ -1,9 +1,10 @@
 // Android 的插件接入，读 plugins.cjs 写出的 _build/moonbow/plugins-android.json。
 //
-//   node plugins-android.cjs gradle <结果文件> <模块目录> <框架目录>
+//   node plugins-android.cjs gradle <结果文件> <模块目录> <框架目录> [应用目录]
 //     生成 Gradle 库模块 :moonbow：框架宿主、插件的 Java 源码、注册类、插件声明的权限和
-//     组件、混淆规则和 Maven 依赖。应用模块依赖它，Manifest 合并和传递依赖交给 AGP。
-//   node plugins-android.cjs standalone <结果文件> <输出目录> <基础 Manifest> <jar 缓存目录> <包名>
+//     组件、混淆规则和 Maven 依赖。应用模块依赖它，Manifest 合并和传递依赖交给 AGP。给了应用目录时，
+//     moonbow.json 声明的链接（见 links.cjs）也写在这个模块的 Manifest 里。
+//   node plugins-android.cjs standalone <结果文件> <输出目录> <基础 Manifest> <jar 缓存目录> <包名> [应用目录]
 //     独立 APK（javac + d8 + aapt2）：下载并校验 jar，生成注册类，把权限和组件合并进
 //     Manifest 副本。输出目录里写 jars.txt、plugin-sources.txt 和 AndroidManifest.xml。
 //   node plugins-android.cjs check-project <android 工程目录>
@@ -11,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const links = require("./links.cjs");
 
 class AndroidError extends Error {}
 const fail = (message) => {
@@ -132,7 +134,8 @@ function manifestParts(plugins) {
   return { permissions, top, components };
 }
 
-function libraryManifest(plugins) {
+// `activity` 是应用的启动界面，带着 moonbow.json 声明的链接，AGP 把它合并进应用的同名界面。
+function libraryManifest(plugins, activity) {
   const { permissions, top, components } = manifestParts(plugins);
   const lines = [
     '<?xml version="1.0" encoding="utf-8"?>',
@@ -142,7 +145,8 @@ function libraryManifest(plugins) {
     ...permissions.map((name) => "    " + PERMISSION(name)),
     ...top.map((text) => "    " + text),
   ];
-  if (components.length) lines.push("    <application>", ...components.map((text) => "        " + text), "    </application>");
+  const body = [...components, ...(activity ? ["<!-- moonbow.json 的 links -->", ...activity] : [])];
+  if (body.length) lines.push("    <application>", ...body.map((text) => "        " + text), "    </application>");
   lines.push("</manifest>", "");
   return lines.join("\n");
 }
@@ -172,11 +176,11 @@ function mergeManifest(base, plugins, pkg) {
 
 const kotlinString = (text) => JSON.stringify(text).replace(/\$/g, "\\$");
 
-function gradleModule(result, dir, root) {
+function gradleModule(result, dir, root, app) {
   const plugins = result.plugins;
   const generated = path.join(dir, "src", "generated", "java");
   writeIfChanged(path.join(generated, "dev", "gpui", "GeneratedPlugins.java"), registrant(plugins));
-  writeIfChanged(path.join(dir, "AndroidManifest.xml"), libraryManifest(plugins));
+  writeIfChanged(path.join(dir, "AndroidManifest.xml"), libraryManifest(plugins, app && links.androidComponent(app)));
   // 框架宿主的类由 libgpui.so 经 JNI 按名字调用，开启 R8 的应用要保留它们。
   writeIfChanged(path.join(dir, "moonbow-rules.pro"), "# 由 mb 生成，不要编辑。\n-keep class dev.gpui.** { *; }\n");
   const sources = [path.join(root, "android", "host"), ...plugins.flatMap((p) => p.sources), generated];
@@ -203,6 +207,8 @@ function gradleModule(result, dir, root) {
     '    sourceSets.named("main") {',
     '        manifest.srcFile("AndroidManifest.xml")',
     `        java.setSrcDirs(listOf(${sources.map(kotlinString).join(", ")}))`,
+    "        // moonbow.json 声明的应用资源，由 scripts/lib/assets.cjs 放在这里",
+    '        assets.setSrcDirs(listOf("assets"))',
     "    }",
     "}",
     "",
@@ -279,7 +285,7 @@ async function fetchJar(jar, cache) {
   return file;
 }
 
-async function standalone(result, out, baseManifest, cache, pkg) {
+async function standalone(result, out, baseManifest, cache, pkg, app) {
   const jars = [];
   for (const plugin of result.plugins) {
     for (const item of plugin.maven || []) {
@@ -298,14 +304,16 @@ async function standalone(result, out, baseManifest, cache, pkg) {
   const sources = [...result.plugins.flatMap((p) => p.files), generated];
   fs.writeFileSync(path.join(out, "jars.txt"), jars.map((f) => f + "\n").join(""));
   fs.writeFileSync(path.join(out, "plugin-sources.txt"), sources.map((f) => f + "\n").join(""));
-  fs.writeFileSync(path.join(out, "AndroidManifest.xml"), mergeManifest(fs.readFileSync(baseManifest, "utf8"), result.plugins, pkg));
+  const base = fs.readFileSync(baseManifest, "utf8");
+  const manifest = app ? links.androidManifest(app, base) : base;
+  fs.writeFileSync(path.join(out, "AndroidManifest.xml"), mergeManifest(manifest, result.plugins, pkg));
 }
 
 async function main(argv) {
   const [command, ...args] = argv;
   const load = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
-  if (command === "gradle") gradleModule(load(args[0]), path.resolve(args[1]), path.resolve(args[2]));
-  else if (command === "standalone") await standalone(load(args[0]), path.resolve(args[1]), args[2], path.resolve(args[3]), args[4]);
+  if (command === "gradle") gradleModule(load(args[0]), path.resolve(args[1]), path.resolve(args[2]), args[3] && path.resolve(args[3]));
+  else if (command === "standalone") await standalone(load(args[0]), path.resolve(args[1]), args[2], path.resolve(args[3]), args[4], args[5] && path.resolve(args[5]));
   else if (command === "check-project") {
     const problems = checkProject(path.resolve(args[0]));
     if (problems.length) {
@@ -318,7 +326,7 @@ module.exports = { registrant, elements, fragment, libraryManifest, mergeManifes
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
-    if (!(error instanceof AndroidError)) throw error;
+    if (!(error instanceof AndroidError || error instanceof links.LinkError)) throw error;
     console.error(`错误：${error.message}`);
     process.exit(1);
   });

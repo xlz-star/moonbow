@@ -23,7 +23,15 @@ mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui"
 rsync -a --delete --exclude='/types/' --exclude='/plugins/' "$root/ohos/host/" "$main/ets/gpui/"
 node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
 rsync -a --delete "$root/ohos/host/types/" "$main/cpp/types/libgpui/"
+# moonbow.json 声明的链接写进 module.json5（见 docs/links.md）。
+node "$root/scripts/lib/links.cjs" ohos "$app" "$project" || exit 1
 [ "$action" != plugins ] || exit 0
+
+# 应用资源放进 rawfile（见 docs/assets.md）。旧工程的 .gitignore 没有这一项，提示加上。
+assets=$(node "$root/scripts/lib/assets.cjs" sync "$app" "$main/resources/rawfile/moonbow_assets")
+if [ -n "$assets" ] && ! grep -qs 'rawfile/moonbow_assets' "$project/.gitignore"; then
+  warn '应用资源每次构建时复制到 ohos/entry/src/main/resources/rawfile/moonbow_assets/，请把 entry/src/main/resources/rawfile/moonbow_assets/ 加进 ohos/.gitignore'
+fi
 
 # 命令行工具的布局为 <tools>/{bin,sdk}，DevEco Studio 的布局为 Contents/{sdk,tools}。
 sdk=${DEVECO_SDK_HOME:-${HOS_SDK_HOME:-}}

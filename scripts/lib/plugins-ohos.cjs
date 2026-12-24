@@ -8,6 +8,7 @@
 //     不改应用的 JSON5（回写会丢掉注释）。
 const fs = require("fs");
 const path = require("path");
+const { syncDir } = require("./sync-dir.cjs");
 
 class OhosError extends Error {}
 const fail = (message) => {
@@ -51,28 +52,6 @@ function hostFiles(result) {
   }
   files.set(GENERATED, Buffer.from(registrant(result.plugins)));
   return files;
-}
-
-// 只改动内容变化的文件，删掉多余的，保留 hvigor 的增量编译。
-function syncDir(dir, files) {
-  const keep = new Set();
-  for (const [rel, content] of files) {
-    const file = path.join(dir, rel);
-    keep.add(file);
-    if (fs.existsSync(file) && fs.readFileSync(file).equals(content)) continue;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  }
-  const prune = (folder) => {
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-      const file = path.join(folder, entry.name);
-      if (entry.isDirectory()) {
-        prune(file);
-        if (fs.readdirSync(file).length === 0) fs.rmdirSync(file);
-      } else if (!keep.has(file)) fs.rmSync(file);
-    }
-  };
-  if (fs.existsSync(dir)) prune(dir);
 }
 
 // 只提取 requestPermissions 数组中各对象自己的 name，忽略注释、reason 和嵌套对象。

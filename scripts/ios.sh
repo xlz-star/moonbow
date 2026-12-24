@@ -39,20 +39,28 @@ SDKROOT=$(xcrun --sdk "$sdk" --show-sdk-path)
 GPUI_CLANG=$(xcrun --sdk "$sdk" --find clang)
 MOON_AR=$(xcrun --sdk "$sdk" --find ar)
 export SDKROOT GPUI_CLANG MOON_AR GPUI_MBT_IOS=1 GPUI_IOS_TARGET="$target"
-# Moon 的 C 运行时、依赖包的桩和最终链接都必须使用同一个 SDK。
+# Moon 的 C 运行时、依赖包的桩和最终链接都必须使用同一个 SDK。运行时和 moonbitlang/async
+# （moonsqlite 等包会带上它）引用了 iOS SDK 没有的头文件，用 ios-runtime 里的垫片补上。
 mkdir -p "$out/bin" "$out/ws/gpui"
 export MOON_CC=moonbow-ios-clang
-export GPUI_IOS_RUNTIME_INC="$out/ws/gpui/scripts/ios-runtime"
+export GPUI_IOS_RUNTIME_INC="$out/ws/gpui/scripts/ios-runtime" GPUI_IOS_GENERATED="$out/_build"
 cat > "$out/bin/$MOON_CC" <<'EOF'
 #!/bin/sh
 for arg in "$@"; do
   case "$arg" in
     -c) compile=1 ;;
-    */lib/runtime/*.c) set -- "-I$GPUI_IOS_RUNTIME_INC" "$@"; break ;;
+    # 应用的 C 也带上垫片：worker-cc.cjs 会用同样的参数编译运行时来检查。
+    "$GPUI_IOS_GENERATED"/*.c|*/lib/runtime/*.c) moonbit=1; set -- "-I$GPUI_IOS_RUNTIME_INC" "$@"; break ;;
+    */moonbitlang/async/*.c) set -- "-I$GPUI_IOS_RUNTIME_INC" "$@"; break ;;
   esac
 done
 if [ "${compile:-0}" = 1 ]; then
   set -- -I"$GPUI_IOS_RUNTIME_INC/../../include" "$@"
+  # MoonBit 自己的 C 代码先为工作线程改写，见 docs/worker.md。
+  if [ "${moonbit:-0}" = 1 ]; then
+    exec node "$GPUI_IOS_RUNTIME_INC/../lib/worker-cc.cjs" \
+      "$GPUI_CLANG" -target "$GPUI_IOS_TARGET" -isysroot "$SDKROOT" "$@"
+  fi
 else
   set -- "$@" ${MOONBOW_PLUGIN_LDFLAGS:-}
 fi
@@ -121,7 +129,9 @@ cat > "$product/Info.plist" <<EOF
   </array>
 </dict></plist>
 EOF
+node "$root/scripts/lib/links.cjs" plist "$app" "$product/Info.plist"
 plutil -lint "$product/Info.plist"
+node "$root/scripts/lib/assets.cjs" sync "$app" "$product/moonbow_assets" > /dev/null
 if [ "$sdk" = iphonesimulator ]; then
   codesign --force --sign - "$product"
 elif [ -n "$identity" ]; then
@@ -146,6 +156,7 @@ elif [ -n "$identity" ]; then
       plutil -insert "$key" -bool "$value" "$entitlements"
     fi
   done
+  node "$root/scripts/lib/links.cjs" entitlements "$app" "$entitlements"
   codesign --force --sign "$identity" --entitlements "$entitlements" --generate-entitlement-der "$product"
   codesign --verify --strict "$product"
 else

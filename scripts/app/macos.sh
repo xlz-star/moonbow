@@ -8,6 +8,12 @@
 # ad-hoc 签名（`codesign -s -`）不需要开发者账号，足够本机运行和通知；要分发给别人需要用
 # Developer ID 重新签名并公证。
 #
+# 应用资源（moonbow.json 的 assets 和 fonts，见 docs/assets.md）放进 Contents/Resources：用可执行文件
+# 旁边的 moonbow_assets，也就是 mb build 放好的那份；没有时按当前目录的 moonbow.json 收集。
+#
+# 自定义协议（moonbow.json 的 links.schemes，见 docs/links.md）按当前目录的 moonbow.json 写进 Info.plist，
+# 应用第一次启动或移动位置后系统自动登记。域名关联需要开发者账号的描述文件，ad-hoc 签名用不了，不写。
+#
 # 包标识默认 `com.example.<可执行文件名>`，显示名默认可执行文件名，版本默认 1.0。
 set -eu
 die() { echo "错误：$*" >&2; exit 1; }
@@ -40,6 +46,12 @@ rm -rf "$out"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "$exe" "$out/Contents/MacOS/$base"
 chmod +x "$out/Contents/MacOS/$base"
+assets=$(dirname "$exe")/moonbow_assets
+if [ -d "$assets" ]; then
+  cp -R "$assets" "$out/Contents/Resources/moonbow_assets"
+elif [ -f moonbow.json ]; then
+  node "$(dirname "$0")/../lib/assets.cjs" sync . "$out/Contents/Resources/moonbow_assets" > /dev/null
+fi
 icon_key=
 if [ -n "$icon" ]; then
   cp "$icon" "$out/Contents/Resources/AppIcon.icns"
@@ -64,6 +76,9 @@ $icon_key
 </dict>
 </plist>
 EOF
+if [ -f moonbow.json ]; then
+  node "$(dirname "$0")/../lib/links.cjs" plist . "$out/Contents/Info.plist"
+fi
 plutil -lint "$out/Contents/Info.plist" > /dev/null || die "Info.plist 不合法"
 codesign --force --sign - --timestamp=none "$out" > /dev/null 2>&1 || die "ad-hoc 签名失败：codesign --force --sign - $out"
 codesign --verify --strict "$out" || die "签名验证没通过"

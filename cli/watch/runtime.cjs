@@ -8,7 +8,7 @@ function cString(bytes) {
   return `"${body}"`;
 }
 
-function runtime({ path, session, values, platform }) {
+function runtime({ path, session, values, platform, assets }) {
   if (!/^[a-zA-Z0-9]+$/.test(session)) throw new Error("无效的热重载会话");
   const seed = Buffer.from(JSON.stringify(values));
   const live = !!values[":program"];
@@ -19,7 +19,7 @@ function runtime({ path, session, values, platform }) {
   const prefix = `moonbow_mbwatch_${session}`;
   return {
     "moon.pkg": `import {${live ? '\n  "justjavac/quickjs",' : ''}
-  "xlz-star/moonbow/background",
+${assets ? '  "xlz-star/moonbow/assets",\n' : ''}  "xlz-star/moonbow/background",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "moonbitlang/core/encoding/base64",
@@ -33,7 +33,7 @@ options(
   "native-stub": [ "runtime.c" ],
 )
 `,
-    "runtime.mbt": moonbit(prefix, session, live),
+    "runtime.mbt": moonbit(prefix, session, live, assets),
     "diagnostic.mbt": diagnosticView(platform),
     "runtime.c": native(prefix, path, seed.length, rows.join(",\n  ")) + (live ? interrupt(prefix) : ""),
     ...(live ? { "live.mbt": bridge(prefix) } : {}),
@@ -112,7 +112,7 @@ pub impl @ui.Render for WatchRoot with fn render(self, window, _) {
 `;
 }
 
-function moonbit(prefix, session, live) {
+function moonbit(prefix, session, live, assets) {
   return String.raw`///|
 extern "C" fn initial() -> Bytes = "${prefix}_initial"
 
@@ -170,7 +170,8 @@ priv struct Watch {
   mut busy : Bool
   mut pending : Pending?
   mut app : @ui.App?
-  mut problem : Diagnostic?
+  mut problem : Diagnostic?${assets ? `
+  mut bundle : Json` : ''}
 }
 
 ///|
@@ -192,7 +193,8 @@ let watch : Watch = {
   busy: false,
   pending: None,
   app: None,
-  problem: None,
+  problem: None,${assets ? `
+  bundle: @json.null,` : ''}
 }
 
 ///|
@@ -229,7 +231,10 @@ pub fn uint(key : String) -> UInt32 {
 
 ///|
 pub fn resource(key : String) -> Json {
-  value("asset:" + key)
+  match watch.values.get("asset:" + key) {
+    Some(value) => value
+    None => value("raw:" + key)
+  }
 }
 
 ///|
@@ -237,13 +242,27 @@ pub fn asset_bytes(key : String) -> Bytes {
   if watch.assets.get(key) is Some(bytes) {
     return bytes
   }
-  guard resource(key) is String(encoded) else { return b"" }
-  let bytes = @base64.decode(encoded, ignore_whitespace=false) catch { _ => b"" }
+  let bytes = if value("raw:" + key) is String(text) {
+    @utf8.encode(text)
+  } else {
+    guard value("asset:" + key) is String(encoded) else { return b"" }
+    @base64.decode(encoded, ignore_whitespace=false) catch { _ => b"" }
+  }
   watch.assets[key] = bytes
   bytes
 }
 
-///|
+${assets ? `///|
+/// 声明的应用资源改由本轮数据提供。内容没变时不重新安装，按 @assets.revision 缓存的图片继续有效。
+fn install_assets() -> Unit {
+  let bundle = value(":assets")
+  if bundle != watch.bundle {
+    watch.bundle = bundle
+    @assets.install(bundle, name => Some(asset_bytes(name)))
+  }
+}
+
+` : ''}///|
 pub fn checkpoint(save : () -> Json) -> Unit {
   watch.save = save
 }
@@ -297,7 +316,7 @@ fn accept(data : Bytes, app : @ui.App) -> Unit {
       }
       watch.problem = None
       watch.values = values
-      watch.assets.clear()
+      watch.assets.clear()${assets ? '\n      install_assets()' : ''}
       app.refresh_windows()
     }
     b""
@@ -343,7 +362,7 @@ fn tick(app : @ui.App) -> Unit {
 
 ///|
 pub fn attach(app : @ui.App) -> @ui.App {
-  watch.app = Some(app)
+  watch.app = Some(app)${assets ? '\n  install_assets()' : ''}
 ${live ? String.raw`  if install(watch.values) is Some(error) {
     show_error({ title: "组件初始化失败", location: "", message: error, context: "" })
   }` : ""}

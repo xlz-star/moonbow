@@ -1,12 +1,16 @@
 // 本地静态文件服务器，只给 `scripts/web.sh serve` 用。wasm 要有 application/wasm 的
 // MIME 类型才能流式编译；缓存一律关掉，改完重新构建后刷新即可。
 // 用法：node scripts/lib/web-serve.cjs <目录> [端口，0 为随机]
+// MOONBOW_WEB_ISOLATED=1 时开启跨源隔离，@worker 的处理函数才看得到取消（见 docs/worker.md）。
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
 const root = path.resolve(process.argv[2] || ".");
 const port = Number(process.argv[3] || 8000);
+const isolation = process.env.MOONBOW_WEB_ISOLATED === "1"
+  ? { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" }
+  : {};
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -37,6 +41,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       "content-type": types[path.extname(file)] || "application/octet-stream",
       "cache-control": "no-store",
+      ...isolation,
     });
     res.end(data);
   });

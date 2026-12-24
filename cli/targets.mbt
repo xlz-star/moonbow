@@ -15,13 +15,25 @@ priv struct ProjectConfig {
   mobile_script : String?
   /// 应用版本 `x.y.z+N`，相当于 pubspec.yaml 的 version
   version : String?
+  /// 随应用打包的资源和字体。内容由框架的 scripts/lib/assets.cjs 解析，这里只看有没有
+  assets : Json?
+  fonts : Json?
+  /// 应用能打开的协议和域名，由框架的 scripts/lib/links.cjs 解析
+  links : Json?
 }
 
 ///|
 async fn project_config() -> ProjectConfig {
   let path = "moonbow.json"
   if !@fs.exists(path) {
-    return { default_target: None, mobile_script: None, version: None, }
+    return {
+      default_target: None,
+      mobile_script: None,
+      version: None,
+      assets: None,
+      fonts: None,
+      links: None,
+    }
   }
   let data = @fs.read_file(path)
   @json.from_json(@json.parse(data.text()))
@@ -269,6 +281,130 @@ async fn desktop_plugins(
 }
 
 ///|
+/// 声明了应用资源时，编译前先校验声明，返回打包资源的脚本；没有声明时返回 `None`。
+async fn asset_script(config : ProjectConfig, framework : String) -> String? {
+  guard config.assets is Some(_) || config.fonts is Some(_) else { return None }
+  Some(checked_script(framework, "assets", "assets 和 fonts"))
+}
+
+///|
+/// 同上，声明的是应用能打开的链接。
+async fn link_script(config : ProjectConfig, framework : String) -> String? {
+  guard config.links is Some(_) else { return None }
+  Some(checked_script(framework, "links", "links"))
+}
+
+///|
+/// 用框架的 `scripts/lib/<name>.cjs` 校验 moonbow.json，有问题时它已经列出每一条，直接退出。
+async fn checked_script(
+  framework : String,
+  name : String,
+  fields : String,
+) -> String {
+  let script = "\{framework}/scripts/lib/\{name}.cjs"
+  guard @fs.exists(script) else {
+    raise Failure(
+      "moonbow.json 的 \{fields} 需要更新的 Moonbow 框架，请先运行 mb upgrade",
+    )
+  }
+  let status = @process.run("node", [script, "check"])
+  if status != 0 {
+    @env.exit(status)
+  }
+  script
+}
+
+///|
+/// 桌面的应用资源和链接的注册文件放在可执行文件旁边的 `name` 目录，返回放好的目录。`command`
+/// 按目标目录和可执行文件名给出 node 的参数，没有声明时是 `None`。`record` 记下放过的位置（debug
+/// 和 release 的可执行文件不在一处），声明去掉以后，下一次构建据此全部清掉。
+async fn place_beside(
+  command : ((String, String) -> Array[String])?,
+  executables : Array[String],
+  name : String,
+  record : String,
+) -> Array[String] {
+  let known = if @fs.exists(record) {
+    @fs.read_file(record)
+    .text()
+    .split("\n")
+    .filter(line => !line.is_empty())
+    .map(line => line.to_owned())
+    .collect()
+  } else {
+    []
+  }
+  guard command is Some(command) else {
+    for dir in known {
+      if @fs.exists(dir) {
+        @fs.rmdir(dir, recursive=true)
+      }
+    }
+    if !known.is_empty() {
+      @fs.remove(record)
+    }
+    return []
+  }
+  let placed = []
+  for path in executables {
+    let slash = path.rev_find("/").unwrap_or(-1)
+    let end = slash.max(path.rev_find("\\").unwrap_or(-1))
+    let dir = path[:end + 1].to_owned() + name
+    let (status, _) = @process.collect_stdout(
+      "node",
+      command(dir, path[end + 1:].to_owned()),
+    )
+    if status != 0 {
+      @env.exit(status)
+    }
+    guard @fs.exists(dir) else { continue }
+    placed.push(dir)
+    if !known.contains(dir) {
+      known.push(dir)
+    }
+  }
+  @fs.write_file(record, known.join("\n") + "\n", create_mode=CreateOrTruncate)
+  placed
+}
+
+///|
+/// 放在可执行文件旁边的全部内容。链接只有 Windows 和 Linux 要：macOS 的协议写在 .app 里。
+priv struct Beside {
+  assets : String?
+  links : String?
+  dir : String
+}
+
+///|
+fn Beside::is_empty(self : Beside) -> Bool {
+  self.assets is None && self.links is None
+}
+
+///|
+async fn Beside::place(
+  self : Beside,
+  executables : Array[String],
+) -> Array[String] {
+  let placed = place_beside(
+    self.assets.map(script => (dir, _) => [script, "sync", ".", dir]),
+    executables,
+    "moonbow_assets",
+    self.dir + "/assets.txt",
+  )
+  placed.append(
+    place_beside(
+      self.links.map(script => {
+        (dir, exe) => [script, "desktop", ".", dir, host_os(), exe]
+      }),
+      executables,
+      "moonbow_links",
+      self.dir + "/links.txt",
+    ),
+  )
+  placed
+}
+
+///|
 async fn desktop(
   command : String,
   args : @argparse.Matches,
@@ -285,13 +421,43 @@ async fn desktop(
   for key, value in plugin_env(args) {
     env[key] = value
   }
-  desktop_plugins(package_tree(), "main", env)
+  let tree = package_tree()
+  let dir = @fs.realpath(".") + "/_build/moonbow/desktop"
+  let beside : Beside = if config.assets is None &&
+    config.fonts is None &&
+    config.links is None {
+    { assets: None, links: None, dir, }
+  } else {
+    let (_, framework) = project_paths(tree)
+    let assets = asset_script(config, framework)
+    let links = link_script(config, framework)
+    { assets, links: if host_os() == "macos" { None } else { links }, dir, }
+  }
+  desktop_plugins(tree, "main", env)
   if run {
-    return @process.run(
+    if beside.is_empty() {
+      beside.place([]) |> ignore
+      return @process.run(
+        "moon",
+        [command, "main", "--target", "native", profile],
+        extra_env=env,
+      )
+    }
+    // 有文件要放在可执行文件旁边：先编译，放好，再直接启动
+    let (status, output) = @process.collect_stdout(
       "moon",
-      [command, "main", "--target", "native", profile],
+      ["run", "main", "--target", "native", profile, "--build-only"],
       extra_env=env,
     )
+    if status != 0 {
+      @stdio.stdout.write(output)
+      return status
+    }
+    guard run_artifact(output.text()) is Some(executable) else {
+      raise Failure("moon run 没有报告可执行文件的路径")
+    }
+    beside.place([executable]) |> ignore
+    return @process.run(executable, [], extra_env=env)
   }
   // 构建成功时 moon 在标准输出列出产物（包、后端、绝对路径）。不在工作区里时路径不带
   // 模块名，所以读它的输出，不自己拼路径。
@@ -303,10 +469,26 @@ async fn desktop(
   let text = output.text()
   @stdio.stdout.write(text)
   if status == 0 {
-    @fs.write_file(prepared.artifacts, moon_artifacts(text).join("\n") + "\n")
+    let paths = moon_artifacts(text)
+    // 分发时 moonbow_assets、moonbow_links 要和可执行文件放在一起，一并列出
+    paths.append(beside.place(paths))
+    @fs.write_file(prepared.artifacts, paths.join("\n") + "\n")
     print_artifacts(prepared)
   }
   status
+}
+
+///|
+/// `moon run --build-only` 的输出：最后一行是 JSON，`artifacts_path` 列出可执行文件。
+fn run_artifact(output : String) -> String? {
+  for line in output.split("\n") {
+    guard line.trim().has_prefix("{") else { continue }
+    let json = @json.parse(line) catch { _ => continue }
+    if json is Object({ "artifacts_path": Array([String(path), ..]), .. }) {
+      return Some(path)
+    }
+  }
+  None
 }
 
 ///|
@@ -319,7 +501,8 @@ fn moon_artifacts(output : String) -> Array[String] {
       .filter(field => !field.is_empty())
       .map(field => field.to_owned())
       .collect()
-    if fields is [_, "native", path, ..] && path.has_prefix("/") {
+    if fields is [_, "native", path, ..] &&
+      (path.has_prefix("/") || path is [_, ':', '/' | '\\', ..]) {
       // 路径里可能有空格：第三列起都是路径
       paths.push(fields[2:].join(" "))
     }
@@ -380,6 +563,7 @@ async fn web(
       "找不到 \{script}，请先 mb upgrade 升级 Moonbow 框架依赖",
     )
   }
+  asset_script(config, root) |> ignore
   let run = action == "run"
   let prepared = prepare_build(args, config, "web", run~)
   let env = script_env(
@@ -428,6 +612,11 @@ async fn mobile(
     raise Failure(
       "找不到 \{script}，请检查 moonbow.json 和 Moonbow 依赖（需要 0.7.0 以上）",
     )
+  }
+  // 开发会话自己校验：声明写错时留在会话里，改好保存就能继续
+  if !watch {
+    asset_script(config, root) |> ignore
+    link_script(config, root) |> ignore
   }
   let run = action == "run"
   let prepared = prepare_build(args, config, platform, run~)

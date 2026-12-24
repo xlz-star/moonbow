@@ -142,7 +142,9 @@ let title = "计数器"
 // @moonbow:dev let title = match @mbwatch.resource("labels.json") { { "title": String(s), .. } => s; _ => title }
 ```
 
-路径相对于 `assets/`。`@mbwatch.resource` 返回解析后的 JSON 或包裹文本的 JSON 字符串，图片和字体可用 `@mbwatch.asset_bytes("logo.png")` 读取。资源改变后会清空解码缓存并请求重绘。
+路径相对于 `assets/`。`@mbwatch.resource` 返回解析后的 JSON 或包裹文本的 JSON 字符串，`@mbwatch.asset_bytes("logo.png")` 返回文件的原始内容。资源改变后会清空解码缓存并请求重绘。
+
+`@mbwatch` 只在开发会话里有。正式构建也要用的图片、字体和数据，在 `moonbow.json` 里[声明](#资源和字体)后用 `@assets.load("logo.png")` 读取，资源名的规则相同，保存后同样立刻生效。
 
 修改原生代码时会重新部署。要跨重启恢复，在挂载根实体后注册一个应用级保存函数，并在启动时读取同一会话的一次性快照。模板的计数器使用以下写法。复杂状态可在 JSON 中加入版本，恢复时按版本迁移。只保存页面、滚动偏移等可恢复的数据，避免写入凭据、敏感输入或原生句柄。
 
@@ -199,6 +201,31 @@ mb build ipa --define API_URL=https://api.example.com --define-from-file config/
 ```
 
 `--define 名字=值` 可重复，只按第一个等号切分。`--define-from-file` 读 `.json`（对象，值是字符串、数字或布尔）或 `.env`（每行 `名字=值`，`#` 开头的是注释），也可重复；同名时后给的覆盖先给的，`--define` 覆盖文件。代码里用 `@appinfo.constant("API_URL")` 读取，`@appinfo.constants()` 取全部。常量编进 MoonBit 的二进制，所有平台一致；不要放密钥。
+
+### 资源和字体
+
+`moonbow.json` 的 `assets` 列出要打包的目录或文件，`fonts` 声明字体族：
+
+```json
+{
+  "assets": ["assets/", "data/cities.json"],
+  "fonts": [{ "family": "Brand", "files": ["assets/fonts/brand.ttf"] }]
+}
+```
+
+`run` 和 `build` 在所有平台、所有模式下都带上它们，并清掉不再声明的旧文件。代码里用 `@assets.load("logo.png")` 读取，`@assets.register_fonts(app)` 注册字体。路径不存在、跑出应用目录或同名冲突时，构建前就报错并指出是哪一条声明。桌面的资源在可执行文件旁边的 `moonbow_assets/`，分发时要一起带上。倍率目录、各平台的位置和自定义构建脚本的接法见[应用资源和字体](../docs/assets.md)。
+
+### 链接
+
+`moonbow.json` 的 `links` 声明能打开应用的自定义协议和域名：
+
+```json
+{
+  "links": { "schemes": ["com.example.reader"], "domains": ["reader.example.com"] }
+}
+```
+
+构建时写进各平台。iOS 的 `Info.plist`、entitlements 和鸿蒙的 `module.json5` 会改动，请一起提交，手写的内容保留。协议名不合法、重复、和系统协议冲突时，构建前就报错并指出是哪一条。桌面的 Windows、Linux 在可执行文件旁边生成 `moonbow_links/`，里面有注册脚本，分发时一起带上。代码里用 `App::on_open_link` 接收，见[链接](../docs/links.md)。
 
 ### ABI
 

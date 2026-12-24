@@ -114,4 +114,54 @@ test "桌面产物：从 moon build 的输出读路径，应用在不在工作�
     "/tmp/regapp/_build/native/release/build/main/main.exe", "/Users/me/My Apps/app/_build/native/release/build/local/app/main/main.exe",
   ])
   assert_eq(moon_artifacts("Finished. moon: no work to do\n"), [])
+  assert_eq(
+    moon_artifacts("  local/app/main  native  C:\\My Apps\\main.exe\n"),
+    ["C:\\My Apps\\main.exe"],
+  )
+}
+
+///|
+test "桌面运行：从 moon run --build-only 的 JSON 里取可执行文件，其他输出行跳过" {
+  let output =
+    #|{不是 JSON
+    #|{"artifacts_path":["/Users/me/My Apps/_build/native/debug/build/main/main.exe"]}
+    #|
+  assert_eq(
+    run_artifact(output),
+    Some("/Users/me/My Apps/_build/native/debug/build/main/main.exe"),
+  )
+  assert_eq(run_artifact("{\"artifacts_path\":[]}"), None)
+  assert_eq(run_artifact(""), None)
+}
+
+///|
+async test "桌面资源：放在每个可执行文件旁边，换构建模式都保留，去掉声明后全部清掉" {
+  let base = @fs.tmpdir(prefix="moonbow assets")
+  defer @fs.rmdir(base, recursive=true)
+  let record = "\{base}/assets.txt"
+  // 代替 assets.cjs：把第四个参数当目标目录建出来
+  let script = "\{base}/sync.cjs"
+  @fs.write_file(
+    script, "require('fs').mkdirSync(process.argv[4], { recursive: true })",
+  )
+  let debug = "\{base}/debug/moonbow_assets"
+  let release = "\{base}/release/moonbow_assets"
+  let names = []
+  let place = path => {
+    place_beside(
+      Some((dir, exe) => {
+        names.push(exe)
+        [script, "sync", ".", dir]
+      }),
+      [path],
+      "moonbow_assets",
+      record,
+    )
+  }
+  assert_eq(place("\{base}/debug/main.exe"), [debug])
+  assert_eq(place("\{base}/release/main.exe"), [release])
+  assert_eq(names, ["main.exe", "main.exe"])
+  assert_true(@fs.exists(debug) && @fs.exists(release))
+  assert_eq(place_beside(None, [], "moonbow_assets", record), [])
+  assert_false(@fs.exists(debug) || @fs.exists(release) || @fs.exists(record))
 }

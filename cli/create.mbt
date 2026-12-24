@@ -164,6 +164,8 @@ async fn create_project(
   write("app/moon.pkg", starter_app_package)
   write("app/counter.mbt", starter_counter)
   write("app/counter_wbtest.mbt", starter_counter_test)
+  @fs.mkdir("\{root}/assets")
+  write("assets/hint.txt", "点按钮改变计数\n")
   add_platforms(root.to_owned(), platforms, org)
 }
 
@@ -264,7 +266,8 @@ async fn add_platforms(
 ///|
 let starter_config : String =
   #|{
-  #|  "version": "1.0.0+1"
+  #|  "version": "1.0.0+1",
+  #|  "assets": ["assets/"]
   #|}
   #|
 
@@ -362,6 +365,7 @@ let starter_mobile : String =
 ///|
 let starter_app_package : String =
   #|import {
+  #|  "xlz-star/moonbow/assets",
   #|  "xlz-star/moonbow/scene",
   #|  "xlz-star/moonbow/ui",
   #|}
@@ -487,6 +491,13 @@ let starter_counter : String =
   #|    .child(button(Decrement, cx))
   #|    .child(button(Reset, cx))
   #|    .child(button(Increment, cx)),
+  #|  )
+  #|  .child(
+  #|    @ui.div()
+  #|    .text_size(13.0)
+  #|    .text_color(@scene.rgb(0x7A819FU))
+  #|    // 文字在 assets/hint.txt，由 moonbow.json 的 "assets" 声明随应用打包
+  #|    .child(@assets.load_text("hint.txt").unwrap_or("").trim().to_owned()),
   #|  )
   #|  .into_any()
   #|}

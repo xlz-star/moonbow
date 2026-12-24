@@ -21,7 +21,10 @@ lib_name=$(basename "$entry")
 jni=$app/_build/android/$lib_name/jniLibs
 # 框架宿主和插件放进 Gradle 库模块 :moonbow，应用模块依赖它（见 docs/plugins.md）。
 module=$app/_build/android/moonbow
-node "$root/scripts/lib/plugins-android.cjs" gradle "$MOONBOW_PLUGINS" "$module" "$root"
+# moonbow.json 声明的链接（见 docs/links.md）写在这个模块的 Manifest 里。
+node "$root/scripts/lib/plugins-android.cjs" gradle "$MOONBOW_PLUGINS" "$module" "$root" "$app" || exit 1
+# 应用资源也由这个模块带进 APK 和 AAB，应用的 Gradle 工程不用改（见 docs/assets.md）。
+node "$root/scripts/lib/assets.cjs" sync "$app" "$module/assets/moonbow_assets" > /dev/null
 props=$project/moonbow.properties
 if [ "$action" = plugins ]; then
   # 保留上次打包时的 ABI 和版本设置，只刷新生成目录。

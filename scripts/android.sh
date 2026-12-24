@@ -69,7 +69,7 @@ trap 'rm -rf "$stage"' EXIT
 
 # 插件：jar 按 sha256 下载并缓存，生成注册类，权限和组件合并进 Manifest 的副本。lib 模式
 # 不走这里，由 Gradle 工程的 :moonbow 模块处理（见 docs/plugins.md）。
-node "$root/scripts/lib/plugins-android.cjs" standalone "$MOONBOW_PLUGINS" "$stage" "$manifest" "$out/deps" "$bundle"
+node "$root/scripts/lib/plugins-android.cjs" standalone "$MOONBOW_PLUGINS" "$stage" "$manifest" "$out/deps" "$bundle" "$app"
 manifest=$stage/AndroidManifest.xml
 jars=$stage/jars.txt
 
@@ -95,11 +95,15 @@ javac -encoding UTF-8 --release 17 -classpath "$classpath" -d classes "$@"
 jar --create --file classes.jar -C classes .
 # shellcheck disable=SC2086 # 路径由本脚本生成，不含空格
 "$tools/d8" --release --lib "$sdkjar" --min-api 29 --output . classes.jar $dex_inputs
+# 应用资源放进 APK 的 assets（见 docs/assets.md）。
+node "$root/scripts/lib/assets.cjs" sync "$app" "$stage/assets/moonbow_assets" > /dev/null
+set --
+if [ -d assets ]; then set -- -A assets; fi
 # 应用的 Manifest 来自 Gradle 模板，SDK 版本写在 build.gradle.kts 里，这里给出同样的默认值
 # （Manifest 里写了时以 Manifest 为准）。
 "$tools/aapt2" link -I "$sdkjar" --manifest "$manifest" \
   --min-sdk-version 29 --target-sdk-version 36 \
-  --rename-manifest-package "$bundle" -o unsigned.apk
+  --rename-manifest-package "$bundle" "$@" -o unsigned.apk
 zip -q -0 unsigned.apk classes*.dex "lib/$abi/libgpui.so"
 if [ -n "$(ls resources)" ]; then (cd resources && zip -q -r ../unsigned.apk .); fi
 "$tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk

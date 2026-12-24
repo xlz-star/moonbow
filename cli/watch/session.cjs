@@ -54,6 +54,7 @@ class Sources {
         if (!external && !dir && ['android', 'ios', 'ohos'].includes(rel) && rel !== platform) continue
         if (rel === 'ios/Config/Paths.xcconfig' || rel === 'ios/Config/Moonbow.xcconfig' ||
             rel === 'android/moonbow.properties' || rel === 'ohos/entry/libs' ||
+            rel === 'ohos/entry/src/main/resources/rawfile/moonbow_assets' ||
             rel === 'ohos/entry/src/main/ets/gpui' || rel === 'ohos/entry/src/main/cpp/types/libgpui') continue
         if (entry.isDirectory()) {
           if (external && /\.(xcframework|framework)$/.test(rel)) continue
@@ -109,12 +110,34 @@ function l10nEnv(env) {
   return clean
 }
 
-function prepare(files, entry, name, baseline) {
+// moonbow.json 声明的应用资源，规则和打包时一样，由框架的 scripts/lib/assets.cjs 给出。
+function declaredAssets(root, config, tool) {
+  if (config.assets === undefined && config.fonts === undefined) return
+  if (!tool || !fs.existsSync(tool)) throw Error('moonbow.json 的 assets 和 fonts 需要更新的 Moonbow 框架，请先运行 mb upgrade')
+  const { collect, manifest } = require(tool)
+  const bundle = collect(root)
+  return { entries: bundle.entries, manifest: manifest(bundle, entry => entry.name) }
+}
+
+// 一个资源在本轮数据里的写法：JSON 给解析结果和原文，其他文字给原文，二进制给 base64。
+function assetValue(values, name, rel, bytes) {
+  const text = bytes.toString()
+  if (/\.json$/i.test(name)) {
+    try { values['asset:' + name] = JSON.parse(text) }
+    catch (error) { throw Error(`${rel}: ${error.message}`) }
+    values['raw:' + name] = text
+  } else if (!/\.(png|jpe?g|webp|gif|bmp|ico|ttf|otf)$/i.test(name) && Buffer.from(text).equals(bytes)) {
+    values['raw:' + name] = text
+  } else values['asset:' + name] = bytes.toString('base64')
+}
+
+function prepare(files, entry, name, baseline, assets) {
   const staged = new Map(), values = Object.create(null), components = [], imports = new Set()
   let attached = false
   const native = createHash('sha256')
   const shape = createHash('sha256')
   const inputs = createHash('sha256')
+  const declared = new Set(assets?.entries.map(entry => entry.rel))
   for (const [rel, file] of files) {
     if (file.pkg) {
       native.update(rel).update(file.hash)
@@ -124,13 +147,16 @@ function prepare(files, entry, name, baseline) {
     if (file.external || rel.startsWith('scripts/')) inputs.update(rel).update(file.hash)
     if (file.external) continue
     if (rel.startsWith('assets/')) {
-      const key = 'asset:' + rel.slice(7)
-      if (/\.json$/i.test(rel)) {
-        try { values[key] = JSON.parse(file.bytes.toString()) }
-        catch (error) { throw Error(`${rel}: ${error.message}`) }
-      } else if (/\.(png|jpe?g|webp|gif|bmp|ico|ttf|otf)$/i.test(rel)) {
-        values[key] = file.bytes.toString('base64')
-      } else values[key] = file.bytes.toString()
+      assetValue(values, rel.slice(7).normalize('NFC'), rel, file.bytes)
+      continue
+    }
+    if (declared.has(rel)) continue
+    if (rel === 'moonbow.json' && assets) {
+      // 资源随本轮数据交给应用，开发副本里没有这些文件，也就不声明。
+      const { assets: _, fonts, ...config } = JSON.parse(file.bytes.toString())
+      const body = JSON.stringify(config)
+      shape.update(rel).update(body)
+      staged.set(rel, body)
       continue
     }
     if (rel === 'moon.work') {
@@ -182,6 +208,21 @@ function prepare(files, entry, name, baseline) {
     const pkg = path.posix.join(folder, 'moon.pkg')
     if (!staged.has(pkg)) throw Error(`缺少 ${pkg}`)
     staged.set(pkg, `import { "${name}/mbwatch" }\n\n` + staged.get(pkg))
+  }
+  if (assets) {
+    const fonts = new Set(assets.manifest.fonts.flatMap(font => font.files))
+    const content = createHash('sha256')
+    // 字体在启动时注册，换了字体要重启才生效，所以算进构建形状；其他资源更新数据即可。
+    const restart = text => { native.update(text); shape.update(text) }
+    restart(JSON.stringify(assets.manifest.fonts))
+    for (const { name, rel, file } of assets.entries) {
+      const bytes = files.get(rel)?.bytes ?? fs.readFileSync(file)
+      const hash = files.get(rel)?.hash ?? digest(bytes)
+      if (fonts.has(name)) restart(`${name}\0${hash}`)
+      if (values['asset:' + name] === undefined && values['raw:' + name] === undefined) assetValue(values, name, rel, bytes)
+      content.update(name).update('\0').update(hash)
+    }
+    values[':assets'] = { ...assets.manifest, content: content.digest('hex') }
   }
   for (const [rel, data] of staged) native.update(rel).update('\0').update(data).update('\0')
   return { staged, values, components, imports, keys: new Set(components.map(c => c.key)),
@@ -251,6 +292,8 @@ async function run(platform, entry, script) {
   const custom = !!config.mobile_script
   const env = { ...process.env, MOONBOW_WATCH: '1', MOONBOW_PROJECT_ROOT: project }
   const pluginTool = env.MOONBOW_ROOT && path.join(env.MOONBOW_ROOT, 'scripts/lib/plugins.cjs')
+  // render.setup 会把 iOS 的 MOONBOW_ROOT 换成私有副本，这里先记下框架原来的位置。
+  const assetTool = env.MOONBOW_ROOT && path.join(env.MOONBOW_ROOT, 'scripts/lib/assets.cjs')
   env.MOONBOW_PLUGINS_LOCK = path.join(project, 'moonbow.plugins.lock')
   let workspace = [], members = [], recording, desktopEnv = {}
   const roots = []
@@ -366,7 +409,9 @@ async function run(platform, entry, script) {
         current.files.get(rel)?.hash !== file.hash) || [...current.files.keys()].some(rel => !files.has(rel))) {
       await execute('moon', ['check', '--target', 'native', '--no-mbti', '--output-json', '-q', entry], project)
     }
-    const next = prepare(files, entry, name, mode === 3 ? undefined : current?.baseline)
+    const settings = files.has('moonbow.json') ? JSON.parse(files.get('moonbow.json').bytes) : {}
+    const assets = declaredAssets(project, settings, assetTool)
+    const next = prepare(files, entry, name, mode === 3 ? undefined : current?.baseline, assets)
     let changed = !current || next.native !== current.native || next.inputs !== current.inputs
     const signature = JSON.stringify(next.components)
     if (signature !== lastComponents) {
@@ -412,7 +457,7 @@ async function run(platform, entry, script) {
       next.staged.set('moon.work', `members = ${JSON.stringify(['.', ...members])}\n`)
     }
     if (compiled) next.values[':program'] = compiled
-    for (const [file, contents] of Object.entries(runtime({ path: device.path, session, values: next.values, platform }))) {
+    for (const [file, contents] of Object.entries(runtime({ path: device.path, session, values: next.values, platform, assets: !!assets }))) {
       next.staged.set('mbwatch/' + file, contents)
     }
     syncStage(stage, files, next.staged)
@@ -495,4 +540,4 @@ if (require.main === module) run(...process.argv.slice(2)).catch(error => {
   console.error(`[mb] ${error.message}`)
   process.exitCode = 1
 })
-module.exports = { prepare, queue, syncStage, Sources, l10nConfigured, l10nEnv }
+module.exports = { prepare, declaredAssets, queue, syncStage, Sources, l10nConfigured, l10nEnv }

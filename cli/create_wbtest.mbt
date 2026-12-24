@@ -75,9 +75,9 @@ async test "只选桌面时只生成桌面入口和 moonbow.json，不生成移�
   assert_true(
     @fs.read_file("\{dest}/main/moon.pkg").text().contains("\"local/Desk/app\""),
   )
-  assert_true(
-    @fs.read_file("\{dest}/moonbow.json").text().contains("\"1.0.0+1\""),
-  )
+  let config = @json.parse(@fs.read_file("\{dest}/moonbow.json").text())
+  assert_true(config is { "version": "1.0.0+1", "assets": ["assets/"], .. })
+  assert_true(@fs.exists("\{dest}/assets/hint.txt"))
 }
 
 ///|

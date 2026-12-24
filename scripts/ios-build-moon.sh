@@ -14,6 +14,7 @@
 # 产物写入 $BUILT_PRODUCTS_DIR：
 #   libgpui_moon.a    MoonBit 运行时、框架和应用，入口 int gpui_moon_main(int, char **)
 #   gpui_moon.flags   MoonBit 依赖需要的 -framework、-l 等链接参数（响应文件）
+# moonbow.json 声明的应用资源放进当前 target 的包（TARGET_BUILD_DIR、UNLOCALIZED_RESOURCES_FOLDER_PATH）。
 set -eu
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -100,6 +101,12 @@ if ! { [ -f "$out/cc" ] && cmp -s "$here/ios-moon-cc.sh" "$out/cc"; }; then
   mv -f "$out/cc.tmp" "$out/cc"
 fi
 
+# moonbow.json 声明的链接由 mb build ios 写进工程。直接在 Xcode 里构建时声明可能已经改过，不一致就停下。
+if [ -n "${INFOPLIST_FILE:-}" ] && [ -f "$PROJECT_DIR/$INFOPLIST_FILE" ]; then
+  node "$GPUI_ROOT/scripts/lib/links.cjs" ios-check "$app" "$PROJECT_DIR/$INFOPLIST_FILE" \
+    ${CODE_SIGN_ENTITLEMENTS:+"$PROJECT_DIR/$CODE_SIGN_ENTITLEMENTS"} || exit 1
+fi
+
 # 只传必要的环境，避免 Xcode 设置的 CC、LD、SDKROOT 等干扰 moon。
 set -- env -i PATH="$PATH" HOME="$HOME" \
   GPUI_MBT_IOS=1 SDKROOT="$sdkroot" MOON_CC="$out/cc" MOON_AR="$(xcrun --sdk "$platform" --find ar)" \
@@ -134,3 +141,15 @@ for file in "$exe:libgpui_moon.a" "$out/gpui_moon.flags:gpui_moon.flags"; do
     mv -f "$dest.tmp" "$dest"
   fi
 done
+
+# 应用资源（见 docs/assets.md）。这个脚本阶段排在签名之前，但 Xcode 不知道它改了应用包：只改资源的
+# 增量构建不会重新签名，装到真机上会被拒绝。资源有变化时更新静态库的时间，让 Xcode 重新链接和签名。
+if [ -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" ]; then
+  node "$GPUI_ROOT/scripts/lib/assets.cjs" sync --touch "$BUILT_PRODUCTS_DIR/libgpui_moon.a" "$app" \
+    "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/moonbow_assets" > /dev/null
+else
+  assets=$(node "$GPUI_ROOT/scripts/lib/assets.cjs" sync "$app" "$out/moonbow_assets")
+  if [ -n "$assets" ]; then
+    echo "warning: 这个 target 没有资源目录，请自己把 $assets 复制到应用包的根目录"
+  fi
+fi

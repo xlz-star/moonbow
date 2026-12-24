@@ -56,6 +56,8 @@ if [ -d "$app/$package/ohos" ]; then
 elif [ -f "$app/ohos/Services.ets" ]; then
   cp "$app/ohos/Services.ets" "$main/ets/"
 fi
+node "$root/scripts/lib/assets.cjs" sync "$app" "$main/resources/rawfile/moonbow_assets" > /dev/null
+node "$root/scripts/lib/links.cjs" ohos "$app" "$project"
 mode=unsigned
 if [ -n "${OHOS_SIGNING_CONFIG:-}" ]; then
   mode=signed

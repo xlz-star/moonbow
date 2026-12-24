@@ -6,7 +6,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { prepare, l10nConfigured, l10nEnv } = require("./session.cjs");
+const { prepare, declaredAssets, l10nConfigured, l10nEnv } = require("./session.cjs");
 
 const entry = (text) => {
   const bytes = Buffer.from(text);
@@ -55,4 +55,61 @@ test("生成器的环境不带编译钩子变量，其余原样保留", () => {
   const env = { PATH: "/bin", MOONBOW_CLI: "/x/mb", MOONBOW_COMPILER: "a", MOONBOW_RECORD: "b", MOONBOW_MODULE: "c" };
   assert.deepEqual(l10nEnv(env), { PATH: "/bin", MOONBOW_CLI: "/x/mb" });
   assert.equal(env.MOONBOW_COMPILER, "a");
+});
+
+// 把测试用的文件表写到磁盘上，再按声明收集资源，和开发会话的一轮更新相同。
+function round(root, extra) {
+  const map = files(extra);
+  fs.rmSync(root, { recursive: true, force: true });
+  for (const [name, file] of map) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), file.bytes);
+  }
+  const assets = declaredAssets(root, JSON.parse(extra["moonbow.json"]), path.join(__dirname, "../../scripts/lib/assets.cjs"));
+  return prepare(map, "main", "local/app", undefined, assets);
+}
+
+test("声明的资源随数据更新，不触发构建；换字体要重启，资源名和 @mbwatch 的规则一致", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mbassets-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const font = Buffer.from("0001000000", "hex").toString("latin1");
+  const project = {
+    "moonbow.json": '{"version": "1.0.0+1", "assets": ["assets/", "data/list.json"], "fonts": [{"family": "Brand", "files": ["branding/a.ttf"]}]}',
+    "assets/图标/a.txt": "一", "assets/raw.bin": "ok", "data/list.json": "[1]", "data/other.json": "{}", "branding/a.ttf": font,
+  };
+  const base = round(root, project);
+  const files = { "branding/a.ttf": "branding/a.ttf", "data/list.json": "data/list.json", "raw.bin": "raw.bin", "图标/a.txt": "图标/a.txt" };
+  assert.deepEqual(base.values[":assets"].files, files);
+  assert.deepEqual(base.values[":assets"].fonts, [{ family: "Brand", files: ["branding/a.ttf"] }]);
+  assert.equal(base.values["raw:图标/a.txt"], "一");
+  assert.deepEqual(base.values["asset:data/list.json"], [1]);
+  assert.equal(base.values["raw:data/list.json"], "[1]");
+  assert.equal(base.values["asset:branding/a.ttf"], Buffer.from(font).toString("base64"));
+  // 开发副本里没有声明的文件，也就不留声明；没声明的数据文件照旧
+  assert.deepEqual(JSON.parse(base.staged.get("moonbow.json")), { version: "1.0.0+1" });
+  assert.ok(!base.staged.has("data/list.json") && !base.staged.has("branding/a.ttf"));
+  assert.ok(base.staged.has("data/other.json"));
+
+  const edited = round(root, { ...project, "data/list.json": "[1, 2]", "assets/new.txt": "新" });
+  assert.equal(edited.native, base.native);
+  assert.equal(edited.shape, base.shape);
+  assert.notEqual(edited.values[":assets"].content, base.values[":assets"].content);
+  const same = round(root, project);
+  assert.deepEqual(same.values[":assets"], base.values[":assets"]);
+  const swapped = round(root, { ...project, "branding/a.ttf": font + "2" });
+  assert.notEqual(swapped.native, base.native);
+  assert.notEqual(swapped.shape, base.shape);
+  assert.throws(() => round(root, { ...project, "moonbow.json": '{"assets": ["gone/"]}' }), /assets\[0\] "gone\/"：找不到 gone/);
+});
+
+test("二进制资源原样交给应用，不经过文字转换；没有声明时开发数据里没有资源清单", () => {
+  const bytes = Buffer.from([0xff, 0x00, 0xc3, 0x28]);
+  const map = files({});
+  map.set("assets/blob.dat", { bytes, hash: "h", mode: 0o644 });
+  const result = prepare(map, "main", "local/app");
+  assert.equal(result.values["asset:blob.dat"], bytes.toString("base64"));
+  assert.equal(result.values["raw:blob.dat"], undefined);
+  assert.equal(result.values[":assets"], undefined);
+  assert.equal(declaredAssets("/nowhere", {}, undefined), undefined);
+  assert.throws(() => declaredAssets("/nowhere", { assets: [] }, "/nowhere/assets.cjs"), /mb upgrade/);
 });

@@ -5,11 +5,13 @@
 set -eu
 compile=0
 output=0
+moonbit=0
 for arg in "$@"; do
   case "$arg" in
     -c) compile=1 ;;
     -o) output=1 ;;
-    "$GPUI_MOBILE_BUILD"/*.c) set -- -Dmain=gpui_moon_main "$@" ;;
+    "$GPUI_MOBILE_BUILD"/*.c) moonbit=1; set -- -Dmain=gpui_moon_main "$@" ;;
+    */lib/runtime/*.c) moonbit=1 ;;
   esac
 done
 ws=${GPUI_MOBILE_BUILD%/*}/ws/gpui
@@ -30,5 +32,9 @@ if [ "${GPUI_MBT_OHOS:-}" = 1 ]; then
     fi
   fi
   set -- --target="$GPUI_OHOS_TRIPLE" --sysroot="$GPUI_OHOS_SYSROOT" "$@"
+fi
+# MoonBit 自己的 C 代码先为工作线程改写，见 docs/worker.md。
+if [ "$compile$moonbit" = 11 ]; then
+  exec node "$ws/scripts/lib/worker-cc.cjs" "$GPUI_MOBILE_CC" "$@"
 fi
 exec "$GPUI_MOBILE_CC" "$@"

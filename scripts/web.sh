@@ -1,7 +1,7 @@
 #!/bin/sh
 # scripts/web.sh [build|serve] [相对 MoonBit 模块的可执行包路径] [端口]
 #
-# 把应用编译成 wasm-gc，连同 JS 运行时、WGSL 着色器和字体一起放进一个静态目录
+# 把应用编译成 wasm-gc，连同 JS 运行时、WGSL 着色器、字体和应用资源一起放进一个静态目录
 # （`_build/web/<包名>/`），可以直接交给任何静态文件服务器。`serve` 先构建，再在本机
 # 起一个静态服务器（默认端口 8000，0 为随机端口）。
 #
@@ -35,6 +35,7 @@ case "$profile" in
   debug) flag="${MOONBOW_WEB_MOON_FLAGS:-}" ;;
   *) die 'WEB_PROFILE 只能是 release 或 debug' ;;
 esac
+node "$root/scripts/lib/assets.cjs" check "$app"
 name=$(basename "$package")
 out=${MOONBOW_WEB_OUT:-$app/_build/web/$name}
 
@@ -58,6 +59,9 @@ cp "$wasm" "$out/app.wasm"
 cp "$root"/web/runtime/*.js "$out/"
 cp "$root/web/template/index.html" "$out/index.html"
 node "$root/scripts/lib/web-shaders.cjs" "$out/shaders.wgsl"
+
+# 应用资源（见 docs/assets.md）。没有声明时也写一份空清单，页面启动时要读它。
+node "$root/scripts/lib/assets.cjs" sync --always "$app" "$out/moonbow_assets" > /dev/null
 
 # 字体：默认字体用 Noto Sans（SIL OFL 1.1，随 moon_swash 依赖发布，可以再分发）。
 fonts=

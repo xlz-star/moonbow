@@ -11,6 +11,7 @@
 //     旧工程的同步组指向框架的 ios/swift，改成 $(MOONBOW_IOS_HOST)。
 const fs = require("fs");
 const path = require("path");
+const { syncDir } = require("./sync-dir.cjs");
 const { execFileSync } = require("child_process");
 
 class IosError extends Error {}
@@ -67,28 +68,6 @@ function hostFiles(result, frameworkSwift) {
   }
   add(GENERATED, Buffer.from(registrant(result.plugins)), "mb");
   return files;
-}
-
-// 只改动内容变化的文件，删掉多余的，保留 Xcode 的增量编译。
-function syncDir(dir, files) {
-  const keep = new Set();
-  for (const [rel, content] of files) {
-    const file = path.join(dir, rel);
-    keep.add(file);
-    if (fs.existsSync(file) && fs.readFileSync(file).equals(content)) continue;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  }
-  const prune = (folder) => {
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-      const file = path.join(folder, entry.name);
-      if (entry.isDirectory()) {
-        prune(file);
-        if (fs.readdirSync(file).length === 0) fs.rmdirSync(file);
-      } else if (!keep.has(file)) fs.rmSync(file);
-    }
-  };
-  if (fs.existsSync(dir)) prune(dir);
 }
 
 function needsSettings(result) {
@@ -150,15 +129,18 @@ function check(result, project, settings) {
   }
   const hooked = result.plugins.filter((p) => (p.hooks || []).includes("open_url"));
   if (hooked.length) {
-    const forwarded = listSwift(project).some((file) => /\.plugins\.open\(/.test(fs.readFileSync(file, "utf8")));
+    // 新写法经 GPUIEngine 转发（先交给插件，再交给 MoonBit），旧写法直接交给插件
+    const forwarded = listSwift(project).some((file) => /\.plugins\.open\(|GPUIEngine\.shared\.open\(/.test(fs.readFileSync(file, "utf8")));
     if (!forwarded) {
       problems.push(
         `${hooked.map((p) => p.id).join("、")} 要处理应用收到的链接，SceneDelegate 里要转发给插件：\n\n` +
-          "    // scene(_:willConnectTo:options:) 里，冷启动带来的链接\n" +
-          "    GPUIEngine.shared.plugins.open(connectionOptions.urlContexts)\n\n" +
+          "    // scene(_:willConnectTo:options:) 里，创建 GPUIViewController 之前\n" +
+          "    GPUIEngine.shared.connect(session, connectionOptions)\n\n" +
           "    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {\n" +
-          "        let rest = contexts.subtracting(GPUIEngine.shared.plugins.open(contexts))\n" +
-          "        // rest 是插件没有处理的链接\n" +
+          "        GPUIEngine.shared.open(contexts)\n" +
+          "    }\n\n" +
+          "    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {\n" +
+          "        GPUIEngine.shared.open(userActivity)\n" +
           "    }",
       );
     }
@@ -195,7 +177,7 @@ function main(argv) {
   } else fail("用法：plugins-ios.cjs host|needs-settings|check|migrate ...");
 }
 
-module.exports = { registrant, hostFiles, syncDir, check, migrate, IosError };
+module.exports = { registrant, hostFiles, check, migrate, IosError };
 
 if (require.main === module) {
   try {

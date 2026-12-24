@@ -80,6 +80,13 @@ env | sed -n 's/^MOONBOW_XCODE_\([A-Za-z_][A-Za-z0-9_]*=.*\)$/\1/p' > "$passthro
 while IFS= read -r setting; do set -- "$@" "$setting"; done < "$passthrough"
 rm -f "$passthrough"
 
+# moonbow.json 声明的链接写进工程的 Info.plist 和 entitlements（见 docs/links.md）。用哪两个文件由 Xcode 的
+# 构建设置决定；工程没有 entitlements 时用生成的一份，设置接在 Moonbow.xcconfig 后面。
+if [ "$(node "$root/scripts/lib/links.cjs" ios-needed "$app" "$project")" = 1 ]; then
+  xcodebuild "$@" -sdk iphoneos -showBuildSettings -json 2>/dev/null > "$build/link-settings.json"
+  node "$root/scripts/lib/links.cjs" ios "$app" "$project" "$build/link-settings.json" >> "$config" || exit 1
+fi
+
 # 插件要求的 entitlements、Info.plist 键和链接转发：只检查，不改应用的文件。
 check_args=
 if [ "$(node "$root/scripts/lib/plugins-ios.cjs" needs-settings "$MOONBOW_PLUGINS")" = 1 ]; then
