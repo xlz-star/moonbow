@@ -8,7 +8,8 @@
 #      int gpui_moon_main(int, char **)，其它 C（含各包的 stub）不受影响；
 #      MoonBit 自己的 C（应用和运行时）经过 worker-cc.cjs，让 @worker 能用线程，见 docs/worker.md；
 #   2. 链接：不真的链接。把所有 .o/.a 合并成一个静态库写到 -o 指定的路径，
-#      其余链接参数（-framework、-l 等）按原顺序写到同名的 .flags 响应文件；
+#      其余链接参数（-framework、-l 等）按原顺序写到同名的 .flags 响应文件，合并前的
+#      静态库列表写到 .inputs（analyze-size.cjs 用它查 C 代码来自哪个包）；
 #   3. 其余调用（如 -dumpmachine）原样转给 clang。
 #
 # 环境变量：GPUI_IOS_CLANG  GPUI_IOS_LIBTOOL  GPUI_IOS_TARGET  GPUI_IOS_SDKROOT
@@ -87,6 +88,7 @@ while [ "$remaining" -gt 0 ]; do
 done
 
 mkdir -p "$(dirname "$output")"
+printf '%s\n' "$@" > "$output.inputs"
 # 不同包的归档可能含同名成员，libtool 会警告但仍会保留，链接器按符号表取用。
 log=$(mktemp "${TMPDIR:-/tmp}/gpui-libtool.XXXXXX")
 trap 'rm -f "$flags" "$log"' EXIT

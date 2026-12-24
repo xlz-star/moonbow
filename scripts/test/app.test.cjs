@@ -69,7 +69,7 @@ test("平台工程模板：各平台的应用标识合法，已有的平台目�
 });
 
 // 用假的 hvigorw 和编译脚本跑真正的 scripts/app/ohos.sh，不需要鸿蒙 SDK，也不编译 MoonBit。
-test("鸿蒙打包：保留应用自带的 .so，清掉旧的 libgpui.so，库没进包时构建失败", () => {
+test("鸿蒙打包：保留应用自带的 .so，清掉旧的框架库，旧工程改用新库名，库没进包时构建失败", () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ohos-")));
   const repo = path.join(__dirname, "../..");
   const [root, app, tools] = ["root", "app", "tools"].map((name) => path.join(dir, name));
@@ -84,7 +84,7 @@ test("鸿蒙打包：保留应用自带的 .so，清掉旧的 libgpui.so，库�
   fs.mkdirSync(path.join(root, "ohos"));
   fs.symlinkSync(path.join(repo, "ohos/host"), path.join(root, "ohos/host"));
   write(path.join(root, "scripts/ohos.sh"),
-    'out=$GPUI_APP_ROOT/_build/ohos/$OHOS_ABI/$(basename "$2"); mkdir -p "$out"; echo new > "$out/libgpui.so"\n');
+    'out=$GPUI_APP_ROOT/_build/ohos/$OHOS_ABI/$(basename "$2"); mkdir -p "$out"; echo new > "$out/libmoonbow.so"\n');
   fs.mkdirSync(path.join(tools, "sdk/default/openharmony/native"), { recursive: true });
   write(path.join(tools, "bin/ohpm"), "#!/bin/sh\n", 0o755);
   write(path.join(tools, "bin/hvigorw"), `#!/bin/sh
@@ -101,8 +101,18 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
   write(plugins, JSON.stringify({ version: 1, platform: "ohos", plugins: [], ldflags: [], workspace: [] }));
   const libs = path.join(app, "ohos/entry/libs");
   write(path.join(libs, "arm64-v8a/libengine.so"), "engine");
+  write(path.join(libs, "arm64-v8a/libmoonbow.so"), "old");
+  write(path.join(libs, "x86_64/libmoonbow.so"), "old");
+  // 0.11.2 建的工程：库叫 libgpui.so，注释和别的依赖保留
   write(path.join(libs, "arm64-v8a/libgpui.so"), "old");
-  write(path.join(libs, "x86_64/libgpui.so"), "old");
+  const entry = path.join(app, "ohos/entry");
+  const page = path.join(entry, "src/main/ets/pages/Index.ets");
+  write(path.join(entry, "src/main/cpp/types/libgpui/Index.d.ts"), "old");
+  write(path.join(entry, "oh-package.json5"),
+    '{ "dependencies": { // 类型声明\n "libgpui.so": "file:./src/main/cpp/types/libgpui", "libengine.so": "file:./x" } }');
+  write(path.join(app, "ohos/.gitignore"), "/entry/libs/*/libgpui.so\n/entry/src/main/cpp/types/libgpui/\n");
+  const template = fs.readFileSync(page, "utf8");
+  write(page, template.replace("libraryname: 'moonbow'", "libraryname: 'gpui'").replaceAll("libmoonbow", "libgpui"));
   const build = (action, args = "") => {
     const run = spawnSync("sh", [path.join(root, "scripts/app/ohos.sh"), action], {
       encoding: "utf8",
@@ -117,12 +127,21 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
   };
   const hap = build("hap");
   assert.equal(hap.status, 0, hap.output);
+  assert.match(hap.output, /改名为 libmoonbow\.so，已更新 ohos\/ 里的 \.gitignore、entry\/oh-package\.json5、entry\/src\/main\/ets\/pages\/Index\.ets/);
+  assert.equal(fs.readFileSync(page, "utf8"), template);
+  assert.equal(fs.readFileSync(path.join(entry, "oh-package.json5"), "utf8"),
+    '{ "dependencies": { // 类型声明\n "libmoonbow.so": "file:./src/main/cpp/types/libmoonbow", "libengine.so": "file:./x" } }');
+  assert.equal(fs.readFileSync(path.join(app, "ohos/.gitignore"), "utf8"),
+    "/entry/libs/*/libmoonbow.so\n/entry/src/main/cpp/types/libmoonbow/\n");
+  assert.ok(!fs.existsSync(path.join(entry, "src/main/cpp/types/libgpui")));
+  assert.ok(!fs.existsSync(path.join(libs, "arm64-v8a/libgpui.so")));
   assert.equal(fs.readFileSync(path.join(libs, "arm64-v8a/libengine.so"), "utf8"), "engine");
-  assert.equal(fs.readFileSync(path.join(libs, "arm64-v8a/libgpui.so"), "utf8"), "new\n");
+  assert.equal(fs.readFileSync(path.join(libs, "arm64-v8a/libmoonbow.so"), "utf8"), "new\n");
   assert.ok(!fs.existsSync(path.join(libs, "x86_64")));
   assert.doesNotMatch(hap.output, /无法启动/);
   const bundle = build("app");
   assert.equal(bundle.status, 0, bundle.output);
+  assert.doesNotMatch(bundle.output, /改名/);
   for (const action of ["hap", "app"]) {
     const missing = build(action, "-x libs/arm64-v8a/libengine.so");
     assert.notEqual(missing.status, 0);

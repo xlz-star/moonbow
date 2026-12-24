@@ -239,7 +239,7 @@ JNIEXPORT jdouble JNICALL Java_dev_gpui_GPUIActivity_nativeFrame(JNIEnv *env, jc
     host_current = 1;
     __android_log_print(ANDROID_LOG_WARN, "Moonbow",
                         "工程里的 GPUIActivity 是旧版本，应用收不到生命周期和链接，也不能恢复状态。"
-                        "请把宿主文件和 libgpui.so 一起更新，见 docs/lifecycle.md");
+                        "请把宿主文件和 libmoonbow.so 一起更新，见 docs/lifecycle.md");
   }
   return frame((uintptr_t)window, width, height, scale, traits);
 }

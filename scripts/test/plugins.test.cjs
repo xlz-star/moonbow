@@ -202,9 +202,14 @@ test("iOS 拒绝重复的 Swift 文件名和缺少的权限说明，迁移只改
   fs.writeFileSync(proj, old + old);
   assert.throws(() => ios.migrate(proj), /同步组/);
   assert.equal(fs.readFileSync(proj, "utf8"), old + old);
-  fs.writeFileSync(proj, old);
-  assert.equal(ios.migrate(proj), true);
-  assert.equal(ios.migrate(proj), false);
+  fs.writeFileSync(proj, `${old} libgpui_moon.a libgpui_moon.a gpui_moon.flags`);
+  assert.equal(ios.migrate(proj).length, 2);
+  assert.equal(fs.readFileSync(proj, "utf8"), 'path = "$(MOONBOW_IOS_HOST)"; libmoonbow.a libmoonbow.a gpui_moon.flags');
+  assert.deepEqual(ios.migrate(proj), []);
+  // 同步组已经是新的，只剩库名要改
+  fs.writeFileSync(proj, 'path = "$(MOONBOW_IOS_HOST)"; libgpui_moon.a');
+  assert.equal(ios.migrate(proj).length, 1);
+  assert.equal(fs.readFileSync(proj, "utf8"), 'path = "$(MOONBOW_IOS_HOST)"; libmoonbow.a');
 });
 
 test("自带的静态库：路径从包目录算，按目标换占位符，找不到时报错，内容变了才重新链接", () => {

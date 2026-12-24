@@ -200,11 +200,11 @@ scripts/android.sh run examples/android_counter     # 计数器
 
 ## 已有工程迁移
 
-1. 同步整个 `android/host/dev/gpui` 目录（新增 `GPUIAccessibility.java`、`GPUIEditMenu.java`、`GPUIPlatformViews.java`，`GPUIActivity.java` 有改动）和 `libgpui.so`。Gradle 工程用 `mb` 生成的 `:moonbow` 模块时不用手动复制，模块把 `android/host` 整个当源码目录，`dev.gpui.**` 的混淆规则也已经保留新类。
+1. 同步整个 `android/host/dev/gpui` 目录（新增 `GPUIAccessibility.java`、`GPUIEditMenu.java`、`GPUIPlatformViews.java`，`GPUIActivity.java` 有改动）和 `libmoonbow.so`。Gradle 工程用 `mb` 生成的 `:moonbow` 模块时不用手动复制，模块把 `android/host` 整个当源码目录，`dev.gpui.**` 的混淆规则也已经保留新类。
 2. 应用 Manifest 里主 Activity 的 `android:configChanges` 末尾加上 `|locale|fontScale`（模板和 `android/host/AndroidManifest.xml` 已经改了）。不加也能工作，只是系统语言、字体大小变化时 Activity 会重建。`uses-feature` 的 `glEsVersion` 写着 `0x00030001` 的可以改成 `0x00030000`，否则应用商店会挡住只支持 OpenGL ES 3.0 的设备。
 3. `GPUIActivity` 的子类：不要覆写 `getAccessibilityNodeProvider`、`dispatchHoverEvent`（在内部的 `SurfaceView` 上，不在 Activity 上）；覆写 `onConfigurationChanged`、`onResume`、`onDestroy` 时保留对 `super` 的调用，系统语言、读屏开关和原生视图的释放都在那里。
 4. 要用原生视图的应用：在插件的 `onAttach` 里 `GPUIPlatformViews.register(kind, 工厂)`，在 MoonBit 里用 `@ui.platform_view`。视图需要的权限（例如 `INTERNET`）写进插件清单的 `android.permissions`。
-5. 应用自己调用 `nativeEvent` 类 JNI 的不受影响；JNI 方法名没有变，只是 `libgpui.so` 里 `gpui_android_run` 多了几个回调参数，必须和 `GPUIActivity.java` 一起更新。
+5. 应用自己调用 `nativeEvent` 类 JNI 的不受影响；JNI 方法名没有变，只是 `libmoonbow.so` 里 `gpui_android_run` 多了几个回调参数，必须和 `GPUIActivity.java` 一起更新。
 6. 窗口底色：JNI 多了 `setBackground` 出口和 `gpui_mobile_set_background`，`GPUIActivity` 多了 `setBackground(int)`，随第 1、5 步一起同步即可。应用要在运行中换底色（例如跟随深浅色主题）时调用 `Window::set_background`，没调用就一直是 `run` 的 `background`。
 7. 生命周期、链接和状态恢复：`GPUIActivity` 覆写了 `onStart`、`onStop`、`onSaveInstanceState`，子类覆写它们和 `onNewIntent` 时要调用 `super`。用法见[生命周期和状态恢复](lifecycle.md)、[链接](links.md)。
 

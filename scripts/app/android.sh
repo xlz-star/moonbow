@@ -1,5 +1,5 @@
 #!/bin/sh
-# mb build apk、mb build appbundle、mb run -d android：为每个 ABI 编译 libgpui.so，写入
+# mb build apk、mb build appbundle、mb run -d android：为每个 ABI 编译 libmoonbow.so，写入
 # android/moonbow.properties，再用应用自己的 android/ Gradle 工程打包。
 # 用法：android.sh [run|apk|appbundle] [入口包，默认 cmd/android]
 set -eu
@@ -53,7 +53,7 @@ fi
 if [ -n "${JAVA_HOME:-}" ]; then PATH=$JAVA_HOME/bin:$PATH; fi
 command -v java >/dev/null || die '请安装 JDK 17 并设置 JAVA_HOME'
 
-# 每个 ABI 编译一份 libgpui.so，放进 Gradle 读取的 jniLibs 目录。
+# 每个 ABI 编译一份 libmoonbow.so，放进 Gradle 读取的 jniLibs 目录。
 old_ifs=$IFS
 IFS=,
 for abi in $abis; do

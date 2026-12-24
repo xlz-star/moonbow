@@ -43,7 +43,9 @@ mobile_target=android
 out=$app/_build/android
 work=$out/$abi
 version=$(basename "$ndk")
-lib=$out/$name/jniLibs/$abi/libgpui.so
+lib=$out/$name/jniLibs/$abi/libmoonbow.so
+# 0.11.2 和更早的库叫 libgpui.so，留着会一起打进包。
+rm -f "$out/$name"/jniLibs/*/libgpui.so
 # 插件：上层脚本（mb build apk）已经收集过时沿用；系统库由编译器包装在链接时追加。
 . "$root/scripts/lib/plugins.sh"
 plugins_prepare android "$package"
@@ -75,7 +77,7 @@ jars=$stage/jars.txt
 
 cd "$stage"
 mkdir -p classes "lib/$abi" resources
-cp "$lib" "lib/$abi/libgpui.so"
+cp "$lib" "lib/$abi/libmoonbow.so"
 classpath=$sdkjar
 set --
 while IFS= read -r jar; do
@@ -104,7 +106,7 @@ if [ -d assets ]; then set -- -A assets; fi
 "$tools/aapt2" link -I "$sdkjar" --manifest "$manifest" \
   --min-sdk-version 29 --target-sdk-version 36 \
   --rename-manifest-package "$bundle" "$@" -o unsigned.apk
-zip -q -0 unsigned.apk classes*.dex "lib/$abi/libgpui.so"
+zip -q -0 unsigned.apk classes*.dex "lib/$abi/libmoonbow.so"
 if [ -n "$(ls resources)" ]; then (cd resources && zip -q -r ../unsigned.apk .); fi
 "$tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
 # 使用本地生成的测试密钥。发布时由应用自己的 Android 工程负责签名。

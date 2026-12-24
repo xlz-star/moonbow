@@ -61,7 +61,7 @@ import android.widget.OverScroller;
 /** 单窗口宿主。应用可覆写 onCreate 和 onNewIntent 接收启动参数，保留对 super 的调用。 */
 public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         Choreographer.FrameCallback {
-    static { System.loadLibrary("gpui"); }
+    static { System.loadLibrary("moonbow"); }
 
     private static native int nativeStart(GPUIMessenger messenger);
     private native void nativeAttach(Surface surface);

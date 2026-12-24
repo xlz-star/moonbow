@@ -2,7 +2,7 @@ import { AbilityConstant, AbilityLifecycleCallback, common, UIAbility, Want } fr
 import { util } from '@kit.ArkTS'
 import { fileIo } from '@kit.CoreFileKit'
 import { window } from '@kit.ArkUI'
-import native from 'libgpui.so'
+import native from 'libmoonbow.so'
 
 // 和 @ui.Lifecycle 的顺序一致
 enum Lifecycle { Active, Inactive, Background, Terminating }

@@ -12,8 +12,9 @@
 #   PLATFORM_NAME、IPHONEOS_DEPLOYMENT_TARGET（不低于 16）、ARCHS（arm64）、
 #   PROJECT_TEMP_DIR、BUILT_PRODUCTS_DIR、ACTION
 # 产物写入 $BUILT_PRODUCTS_DIR：
-#   libgpui_moon.a    MoonBit 运行时、框架和应用，入口 int gpui_moon_main(int, char **)
+#   libmoonbow.a      MoonBit 运行时、框架和应用，入口 int gpui_moon_main(int, char **)
 #   gpui_moon.flags   MoonBit 依赖需要的 -framework、-l 等链接参数（响应文件）
+#   moonbow.inputs    合并进 libmoonbow.a 的静态库，mb build ios --analyze-size 用
 # moonbow.json 声明的应用资源放进当前 target 的包（TARGET_BUILD_DIR、UNLOCALIZED_RESOURCES_FOLDER_PATH）。
 set -eu
 
@@ -123,11 +124,13 @@ for name in USER TMPDIR LANG DEVELOPER_DIR MOON_HOME http_proxy https_proxy all_
   eval "[ -z \"\${$name+x}\" ] || set -- \"\$@\" $name=\"\${$name}\""
 done
 
-cd "$out/ws"
-"$@" moon build "$profile_flag" --target native --target-dir "$out/_build" "app/$package"
-
 module=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$app/moon.mod" | head -n 1)
 exe=$out/_build/native/$profile/build/$module/$package/$(basename "$package").exe
+# 0.11.2 和更早的包装不写 .inputs，这时删掉旧产物，让 moon 重新链接。
+[ -f "$exe.inputs" ] || rm -f "$exe"
+
+cd "$out/ws"
+"$@" moon build "$profile_flag" --target native --target-dir "$out/_build" "app/$package"
 { [ -f "$exe" ] && [ -f "$exe.flags" ]; } || die "moon 没有产出 $exe 和 $exe.flags"
 # 插件的系统库接在 moon 给出的链接参数后面，每个参数一行。
 cp -f "$exe.flags" "$out/gpui_moon.flags"
@@ -136,7 +139,7 @@ for flag in $plugin_flags; do printf '%s\n' "$flag" >> "$out/gpui_moon.flags"; d
 
 mkdir -p "$BUILT_PRODUCTS_DIR"
 # 内容没变就不动文件，免得 Xcode 无谓地重新链接。
-for file in "$exe:libgpui_moon.a" "$out/gpui_moon.flags:gpui_moon.flags"; do
+for file in "$exe:libmoonbow.a" "$out/gpui_moon.flags:gpui_moon.flags" "$exe.inputs:moonbow.inputs"; do
   dest=$BUILT_PRODUCTS_DIR/${file##*:}
   if [ ! -f "$dest" ] || ! cmp -s "${file%:*}" "$dest"; then
     cp -f "${file%:*}" "$dest.tmp"
@@ -147,7 +150,7 @@ done
 # 应用资源（见 docs/assets.md）。这个脚本阶段排在签名之前，但 Xcode 不知道它改了应用包：只改资源的
 # 增量构建不会重新签名，装到真机上会被拒绝。资源有变化时更新静态库的时间，让 Xcode 重新链接和签名。
 if [ -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" ]; then
-  node "$GPUI_ROOT/scripts/lib/assets.cjs" sync --touch "$BUILT_PRODUCTS_DIR/libgpui_moon.a" "$app" \
+  node "$GPUI_ROOT/scripts/lib/assets.cjs" sync --touch "$BUILT_PRODUCTS_DIR/libmoonbow.a" "$app" \
     "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/moonbow_assets" > /dev/null
 else
   assets=$(node "$GPUI_ROOT/scripts/lib/assets.cjs" sync "$app" "$out/moonbow_assets")

@@ -1,5 +1,5 @@
 {
   "name": "entry",
   "version": "1.0.0",
-  "dependencies": { "libgpui.so": "file:./src/main/cpp/types/libgpui" }
+  "dependencies": { "libmoonbow.so": "file:./src/main/cpp/types/libmoonbow" }
 }

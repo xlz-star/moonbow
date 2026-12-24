@@ -31,7 +31,7 @@ export GPUI_MBT_OHOS=1 GPUI_MOBILE_CC="$bin/clang" GPUI_OHOS_SYSROOT="$ndk/sysro
 mobile_target=ohos
 [ -x "$GPUI_MOBILE_CC" ] || die "找不到鸿蒙 NDK 编译器 $GPUI_MOBILE_CC"
 work=$app/_build/ohos/$abi
-lib=$work/$name/libgpui.so
+lib=$work/$name/libmoonbow.so
 # 插件：上层脚本（mb build hap）已经收集过时沿用；系统库由编译器包装在链接时追加。
 . "$root/scripts/lib/plugins.sh"
 plugins_prepare ohos "$package"
@@ -42,12 +42,12 @@ plugins_prepare ohos "$package"
 template=$root/templates/ohos
 project=$work/$name/project
 main=$project/entry/src/main
-mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui" "$project/entry/libs/$abi"
+mkdir -p "$main/ets/gpui" "$main/cpp/types/libmoonbow" "$project/entry/libs/$abi"
 rsync -a "$template/" "$project/"
 node "$root/scripts/lib/plugins-ohos.cjs" check "$MOONBOW_PLUGINS" "$project"
 rsync -a --delete --exclude='types/' --exclude='/plugins/' "$root/ohos/host/" "$main/ets/gpui/"
 node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
-cp "$root/ohos/host/types/"* "$main/cpp/types/libgpui/"
+cp "$root/ohos/host/types/"* "$main/cpp/types/libmoonbow/"
 cp "$lib" "$project/entry/libs/$abi/"
 # 应用自己的 ArkTS：包目录下的 ohos/ 整个复制到 ets/（Services.ets 在根，工厂、组件按相对路径），
 # 没有时用模块根目录的 ohos/Services.ets

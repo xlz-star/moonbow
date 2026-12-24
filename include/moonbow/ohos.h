@@ -1,4 +1,4 @@
-// 鸿蒙：其他包的 C 代码取得宿主交给 libgpui.so 的对象用，只能在 UI 线程调用。
+// 鸿蒙：其他包的 C 代码取得宿主交给 libmoonbow.so 的对象用，只能在 UI 线程调用。
 #ifndef MOONBOW_OHOS_H
 #define MOONBOW_OHOS_H
 

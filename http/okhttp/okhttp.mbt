@@ -43,7 +43,7 @@ extern "C" fn native_info() -> Bytes = "moonbow_okhttp_info"
 extern "C" fn native_available() -> Bool = "moonbow_okhttp_available"
 
 ///|
-/// 能用 OkHttp 发请求：在 Android 上，libgpui.so 由宿主 Activity 加载，并且应用
+/// 能用 OkHttp 发请求：在 Android 上，libmoonbow.so 由宿主 Activity 加载，并且应用
 /// 里有 OkHttp 4.12（没被 R8 裁掉）。
 pub fn available() -> Bool {
   @host.ANDROID && @jni.ready() && native_available()

@@ -651,5 +651,5 @@ static napi_value init(napi_env env, napi_value exports) {
   }
   return exports;
 }
-NAPI_MODULE(gpui, init)
+NAPI_MODULE(moonbow, init)
 #endif

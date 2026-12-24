@@ -1,5 +1,5 @@
 import { PathShape } from '@kit.ArkUI'
-import native from 'libgpui.so'
+import native from 'libmoonbow.so'
 
 // 原生视图嵌入：协议见 docs/touch-and-platform-views.md。原生视图是 ArkUI 组件，叠在 XComponent
 // 之上（页面里 XComponent 后面放 GPUIPlatformViewLayer）。应用在 registerServices 里按 kind 注册

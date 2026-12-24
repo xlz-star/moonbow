@@ -6,7 +6,7 @@ static JavaVM *vm;
 static jobject loader;
 static jmethodID load_class;
 
-// 宿主的 Activity 加载 libgpui.so 时调用。它和应用的代码在同一个类加载器里。
+// 宿主的 Activity 加载 libmoonbow.so 时调用。它和应用的代码在同一个类加载器里。
 JNIEXPORT jint JNI_OnLoad(JavaVM *java_vm, void *reserved) {
   (void)reserved;
   JNIEnv *env;

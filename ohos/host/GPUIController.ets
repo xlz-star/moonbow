@@ -3,7 +3,7 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { accessibility } from '@kit.AccessibilityKit'
 import { KeyCode } from '@kit.InputKit'
 import { i18n } from '@kit.LocalizationKit'
-import native from 'libgpui.so'
+import native from 'libmoonbow.so'
 import { GPUIAbility } from './GPUIAbility'
 import { GPUIEditor } from './GPUIEditor'
 import { hasPlainText } from './GPUIPaste'
@@ -284,7 +284,7 @@ export class GPUIController extends XComponentController {
   private setAccessibility(enabled: boolean): void {
     const available = native.accessibility(enabled)
     if (enabled && !available) {
-      console.warn('GPUI: XComponent 没有交出无障碍 provider，读屏看不到画布。XComponent 要写 libraryname: \'gpui\'')
+      console.warn('GPUI: XComponent 没有交出无障碍 provider，读屏看不到画布。XComponent 要写 libraryname: \'moonbow\'')
     }
     this.request()
   }

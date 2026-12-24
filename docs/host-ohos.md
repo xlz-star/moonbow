@@ -8,7 +8,7 @@
 
 不依赖模拟器的验证：
 
-- 用鸿蒙 NDK 交叉编译 `libgpui.so`，用 `hvigorw` 打出未签名 HAP；ArkTS 编译器和类型检查通过（往宿主文件里写一行类型错误，`CompileArkTS` 会报 `Type 'string' is not assignable to type 'number'`，说明检查确实在跑）。
+- 用鸿蒙 NDK 交叉编译 `libmoonbow.so`，用 `hvigorw` 打出未签名 HAP；ArkTS 编译器和类型检查通过（往宿主文件里写一行类型错误，`CompileArkTS` 会报 `Type 'string' is not assignable to type 'number'`，说明检查确实在跑）。
 - `ohos/accessibility.c`（节点表、provider 回调、动作队列、事件）在宿主机上用假的 ArkUI 接口驱动，带 ASan/UBSan（`sh ohos/test/run.sh`）：整树和增量更新、根节点约定、裁剪后的可见矩形、层序遍历和聚焦查询、内容事件落点、文字查找、动作排队和 UI 线程交付、读屏聚焦、公告、节点消失后的回收、虚拟列表滚动的事件过滤和读屏焦点换行、画廊第一页整棵语义树的前后顺序。
 - `ohos` 包的纯 MoonBit 翻译函数有白盒测试（字形簇与 UTF-16 偏移、动作映射、节点状态位）。
 
@@ -41,11 +41,11 @@
 读屏走 ArkUI 的 `ArkUI_AccessibilityProvider`（API 13+）。provider 只能从 `OH_NativeXComponent` 取，而声明式的 `XComponent` 只有写了 `libraryname` 才有原生对象，所以模板里是：
 
 ```ts
-XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'gpui', controller: this.controller })
+XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'moonbow', controller: this.controller })
   .id(GPUI_COMPONENT_ID)
 ```
 
-ArkUI 以 XComponent 的身份加载 `libgpui.so` 时，再次调用模块初始化函数，传入的 `exports` 带着 `__NATIVE_XCOMPONENT_OBJ__`。`napi.c` 的 `init` 从中取出 `OH_NativeXComponent`，取 provider 并登记查询和动作回调。
+ArkUI 以 XComponent 的身份加载 `libmoonbow.so` 时，再次调用模块初始化函数，传入的 `exports` 带着 `__NATIVE_XCOMPONENT_OBJ__`。`napi.c` 的 `init` 从中取出 `OH_NativeXComponent`，取 provider 并登记查询和动作回调。
 
 **带来的副作用：**
 
@@ -225,7 +225,7 @@ EGL 上下文丢失、呈现失败、创建渲染器失败都不断开窗口：�
    // build() 里：
    Stack() {
      Stack() {
-       XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'gpui', controller: this.controller })
+       XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'moonbow', controller: this.controller })
          .id(GPUI_COMPONENT_ID)
          .backgroundColor(this.appearance.background)   // 原来是 this.controller.background
          // 尺寸、焦点、onAreaChange 不变；onTouch、onKeyEvent 移到外面这层
@@ -241,7 +241,7 @@ EGL 上下文丢失、呈现失败、创建渲染器失败都不断开窗口：�
    `.backgroundColor(this.controller.background)` 不改也能编译和运行，只是底色不跟随 `Window::set_background`（见“窗口底色”）。
 2. 需要原生视图的应用在自己的 `Services.ets` 里注册工厂（见上）。`scripts/ohos.sh` 现在把 `<包目录>/ohos/` 整个复制到 `entry/src/main/ets/`（`Services.ets` 在根，其余文件保持相对路径，`import` 用 `./gpui/...`）；没有这个目录时仍用模块根的 `ohos/Services.ets`。
 3. `compileSdkVersion` 至少 API 20（`@ohos.accessibility` 的 `isOpenAccessibilitySync` 和 `on('accessibilityStateChange')` 在 20 里标为跨平台；模板用 6.0.1(21)）。
-4. 自管 DevEco 工程：同步 `ohos/host/` 下全部 `.ets` 和 `types/`，`libgpui.so` 重新编译（链接新增了 `libace_ndk.z.so`，`build.js` 已处理）。
+4. 自管 DevEco 工程：同步 `ohos/host/` 下全部 `.ets` 和 `types/`，`libmoonbow.so` 重新编译（链接新增了 `libace_ndk.z.so`，`build.js` 已处理）。
 5. 跟随系统字体大小：复制模板的 [`AppScope/resources/base/profile/configuration.json`](../templates/ohos/AppScope/resources/base/profile/configuration.json)，并在 `AppScope/app.json5` 的 `app` 里加 `"configuration": "$profile:configuration"`。不加时文字大小不变，其他功能不受影响。
 6. 接收链接、恢复状态：`EntryAbility` 在 `onCreate`、`onNewWant`、`onSaveState` 里调用 `GPUIAbility`，代码见[生命周期和状态恢复](lifecycle.md#已有工程迁移)。不改也能运行，只是收不到链接、不能恢复，日志里有一行提示；生命周期不用改。
 
@@ -334,7 +334,7 @@ hdc tconn 127.0.0.1:<端口>
 
 ### 模拟器限制
 
-- **宿主 CPU 过载时模拟器会卡死。** 同一台 Mac 上另有 Android、iOS 模拟器和多路编译，1 分钟负载超过 400 时出现两次（21:08、21:13）：客户机 `SceneBoard exits 4times in 240000ms` 触发重启 panic，模拟器自己的崩溃记录是 `Emulator Freeze / Guest No Response`（00802001）。第一次发生在画廊逐页截图时，桌面进程主线程先于应用卡住，应用随后报 `APP_INPUT_BLOCK`，两份卡死日志里没有 `libgpui` 的栈帧（应用主线程栈没有抓到）；第二次只在按音量键静音，没有启动过 Moonbow 应用。
+- **宿主 CPU 过载时模拟器会卡死。** 同一台 Mac 上另有 Android、iOS 模拟器和多路编译，1 分钟负载超过 400 时出现两次（21:08、21:13）：客户机 `SceneBoard exits 4times in 240000ms` 触发重启 panic，模拟器自己的崩溃记录是 `Emulator Freeze / Guest No Response`（00802001）。第一次发生在画廊逐页截图时，桌面进程主线程先于应用卡住，应用随后报 `APP_INPUT_BLOCK`，两份卡死日志里没有 `libmoonbow` 的栈帧（应用主线程栈没有抓到）；第二次只在按音量键静音，没有启动过 Moonbow 应用。
 - 模拟器的 `qemu.log` 有 `surface framebuffer not complete! gl error 500`（34 次，抽查的时刻与应用启动吻合）。它出自模拟器宿主侧的 `egl_surface.c`，没有和系统应用对照过。Moonbow 自建的帧缓冲在 `internal/native_gpu/gles.c:395` 起，`GL_RGBA8` 在 ES 3.0 下可渲染，`:406` 做了完整性检查。
 - 模拟器工具的 `-osLanguage` 回报成功但系统语言没有变，要在系统设置里切。
 

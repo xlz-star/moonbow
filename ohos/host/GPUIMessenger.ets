@@ -1,4 +1,4 @@
-import native from 'libgpui.so'
+import native from 'libmoonbow.so'
 import { ChannelValue, CodecError, GPUICodec } from './GPUICodec'
 
 // 两个方向分别与 channel/channel.mbt 的 send 和 deliver 对应。

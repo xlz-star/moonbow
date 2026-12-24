@@ -181,7 +181,7 @@ function gradleModule(result, dir, root, app) {
   const generated = path.join(dir, "src", "generated", "java");
   writeIfChanged(path.join(generated, "dev", "gpui", "GeneratedPlugins.java"), registrant(plugins));
   writeIfChanged(path.join(dir, "AndroidManifest.xml"), libraryManifest(plugins, app && links.androidComponent(app)));
-  // 框架宿主的类由 libgpui.so 经 JNI 按名字调用，开启 R8 的应用要保留它们。
+  // 框架宿主的类由 libmoonbow.so 经 JNI 按名字调用，开启 R8 的应用要保留它们。
   writeIfChanged(path.join(dir, "moonbow-rules.pro"), "# 由 mb 生成，不要编辑。\n-keep class dev.gpui.** { *; }\n");
   const sources = [path.join(root, "android", "host"), ...plugins.flatMap((p) => p.sources), generated];
   const proguard = [path.join(dir, "moonbow-rules.pro"), ...plugins.flatMap((p) => p.proguard || [])];

@@ -6,7 +6,7 @@ plugins {
 }
 
 // mb 每次构建前写入 moonbow.properties（不提交）：版本号、构建号、ABI、MoonBit 编译出的
-// libgpui.so 所在目录，以及 :moonbow 模块的位置（框架的 Android 宿主和插件，见
+// libmoonbow.so 所在目录，以及 :moonbow 模块的位置（框架的 Android 宿主和插件，见
 // settings.gradle.kts）。在 Android Studio 里构建时沿用上一次 mb 构建的值。
 val moonbow = Properties().apply {
     val file = rootProject.file("moonbow.properties")

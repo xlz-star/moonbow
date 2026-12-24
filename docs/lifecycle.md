@@ -123,7 +123,7 @@ cx.restorable("home/tab", home => Some(Json::number(home.tab.to_double())))
 
 `mb build` 会更新框架自己的宿主文件。应用自己维护的文件要改下面几处，没有改时应用照常运行，只是收不到链接、不能恢复状态，日志里有一行说明。生命周期不用改。
 
-**Android**：不用改。自己复制了 `GPUIActivity.java` 的工程，把它和 `libgpui.so` 一起更新。子类覆写 `onSaveInstanceState`、`onStart`、`onStop`、`onNewIntent` 时要调用 `super`。
+**Android**：不用改。自己复制了 `GPUIActivity.java` 的工程，把它和 `libmoonbow.so` 一起更新。子类覆写 `onSaveInstanceState`、`onStart`、`onStop`、`onNewIntent` 时要调用 `super`。
 
 **iOS**：`ios/Runner/AppDelegate.swift` 的 `SceneDelegate`：
 

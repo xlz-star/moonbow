@@ -8,7 +8,8 @@
 //   node plugins-ios.cjs check <结果文件> <ios 工程目录> [showBuildSettings 的 JSON]
 //     检查应用是否满足插件的要求（entitlements、Info.plist 键、open_url 转发），只读不写。
 //   node plugins-ios.cjs migrate <project.pbxproj>
-//     旧工程的同步组指向框架的 ios/swift，改成 $(MOONBOW_IOS_HOST)。
+//     旧工程的同步组指向框架的 ios/swift，改成 $(MOONBOW_IOS_HOST)；0.11.2 和更早的静态库叫
+//     libgpui_moon.a，改成 libmoonbow.a。
 const fs = require("fs");
 const path = require("path");
 const { syncDir } = require("./sync-dir.cjs");
@@ -148,10 +149,16 @@ function check(result, project, settings) {
   return problems;
 }
 
-// 返回 true 表示改动了文件。
+// 返回做了哪些修改的说明。
 function migrate(pbxproj) {
   const text = fs.readFileSync(pbxproj, "utf8");
-  if (text.includes(NEW_GROUP)) return false;
+  const done = [];
+  const next = text.replaceAll("libgpui_moon.a", "libmoonbow.a");
+  if (next !== text) done.push("静态库的名字改为 libmoonbow.a");
+  if (next.includes(NEW_GROUP)) {
+    if (done.length) fs.writeFileSync(pbxproj, next);
+    return done;
+  }
   const count = text.split(OLD_GROUP).length - 1;
   if (count !== 1) {
     fail(
@@ -159,8 +166,9 @@ function migrate(pbxproj) {
         `请在 Xcode 里把指向 Moonbow 的 ios/swift 的文件夹换成 $(MOONBOW_IOS_HOST)。`,
     );
   }
-  fs.writeFileSync(pbxproj, text.replace(OLD_GROUP, NEW_GROUP));
-  return true;
+  fs.writeFileSync(pbxproj, next.replace(OLD_GROUP, NEW_GROUP));
+  done.push("框架源码目录改为 $(MOONBOW_IOS_HOST)，以便编入插件");
+  return done;
 }
 
 function main(argv) {
@@ -173,7 +181,7 @@ function main(argv) {
     const problems = check(load(args[0]), path.resolve(args[1]), settings);
     if (problems.length) fail(`应用还不满足插件的要求：\n\n${problems.join("\n\n")}`);
   } else if (command === "migrate") {
-    if (migrate(args[0])) console.log(`已把 ${path.basename(path.dirname(args[0]))} 的框架源码目录改为 $(MOONBOW_IOS_HOST)，以便编入插件`);
+    for (const change of migrate(args[0])) console.log(`已更新 ${path.basename(path.dirname(args[0]))}，请一起提交：${change}`);
   } else fail("用法：plugins-ios.cjs host|needs-settings|check|migrate ...");
 }
 

@@ -288,7 +288,7 @@ moonbow upgrade                # 更新项目中的框架依赖
 - **用链接打开应用**：`moonbow.json` 的 `"links"` 声明自定义协议和域名，构建时写进各平台工程，代码用 `App::on_open_link` 接收，见[链接](docs/links.md)。
 - **iOS**：`build ipa` 做 archive 和 `-exportArchive`，按 `--export-method` 为主程序和每个扩展各找一个描述文件手动签名，或用 `--export-options-plist`；`MOONBOW_XCODE_*` 透传 Xcode 构建设置。
 - **Android**：release 按 Flutter 模板的惯例读 `android/key.properties` 签名，没有时回落到 debug 证书并警告；`--target-platform android-arm64,android-x64`、`--split-per-abi`。
-- **鸿蒙**：应用自带的 `.so` 放在 `ohos/entry/libs/<ABI>/`，构建时只替换框架自己的 `libgpui.so`。打包后核对这个目录里的 `.so` 都进了 HAP，缺少时构建失败。
+- **鸿蒙**：应用自带的 `.so` 放在 `ohos/entry/libs/<ABI>/`，构建时只替换框架自己的 `libmoonbow.so`。打包后核对这个目录里的 `.so` 都进了 HAP，缺少时构建失败。
 - **自定义构建脚本**（`moonbow.json` 的 `mobile_script`）收到和框架流程相同的一组 `MOONBOW_*` 环境变量，把产物路径写进 `$MOONBOW_ARTIFACTS` 后由 mb 统一列出。
 
 MoonBit 代码用 `xlz-star/moonbow/appinfo` 包读取这些值，相当于 Flutter 的 package_info 和 `String.fromEnvironment`：
@@ -367,7 +367,7 @@ moon run examples/todo --target native           # 待办：输入框（支持�
 
 使用 Android 10（API 29）及以上、支持 OpenGL ES 3.0 的设备或模拟器。构建脚本支持 macOS 和 Linux，需要 MoonBit native 工具链、Node.js、JDK 17、`rsync`、`zip` 和 Android SDK。用 Android Studio 的 SDK Manager 安装 Platform 36、Build Tools 36.0.0、Platform Tools 和 NDK r28，设置 `ANDROID_HOME` 指向 SDK 目录。
 
-如果模拟器用 `-gpu host` 画不出画面，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。启动后一直画不出画面时，`GPUIActivity` 显示系统提示并继续重试，恢复后自动关闭提示；点“确定”则关闭当前页面。用 `adb logcat -d | grep 'Moonbow GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libgpui.so`。
+如果模拟器用 `-gpu host` 画不出画面，请关闭模拟器，用 `emulator -avd <名称> -gpu swiftshader -no-snapshot-load` 重新启动。APK 的设备要求不会阻止 `adb` 侧载。启动后一直画不出画面时，`GPUIActivity` 显示系统提示并继续重试，恢复后自动关闭提示；点“确定”则关闭当前页面。用 `adb logcat -d | grep 'Moonbow GLES'` 查看失败步骤和驱动错误码。自行复制 Java 宿主的工程需同时更新 `GPUIActivity.java` 和 `libmoonbow.so`。
 
 在仓库根目录执行以下命令。`run` 使用 `adb` 安装并启动示例，同时连接多台设备时用 `ANDROID_SERIAL` 指定设备。
 
@@ -402,7 +402,7 @@ GPUI_APP_ROOT=../my-app BUNDLE_ID=com.example.myapp scripts/android.sh run main
 GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 ```
 
-`lib` 只生成 `<应用目录>/_build/android/main/jniLibs/<ABI>/libgpui.so`。接入现有 Android Studio 工程时，将该 `jniLibs` 目录加入主源码集，复制 [Java 宿主](android/host/dev/gpui) 到 `src/main/java/dev/gpui/`，参照 [Manifest](android/host/AndroidManifest.xml) 配置设备要求、Activity、窗口和软键盘。保留 `dev.gpui.GPUIActivity` 类名及 JNI 方法名，发布签名和权限由应用工程管理。
+`lib` 只生成 `<应用目录>/_build/android/main/jniLibs/<ABI>/libmoonbow.so`。接入现有 Android Studio 工程时，将该 `jniLibs` 目录加入主源码集，复制 [Java 宿主](android/host/dev/gpui) 到 `src/main/java/dev/gpui/`，参照 [Manifest](android/host/AndroidManifest.xml) 配置设备要求、Activity、窗口和软键盘。保留 `dev.gpui.GPUIActivity` 类名及 JNI 方法名，发布签名和权限由应用工程管理。
 
 应用可以直接继承 `dev.gpui.GPUIActivity`。在应用清单中把示例 Activity 名称换成子类的全限定名，保留 `singleTask` 和启动过滤器，把深链过滤器也放到该 Activity。`scripts/android.sh run` 会启动清单中的桌面入口。不要移动基类里的 JNI 声明。
 
@@ -414,7 +414,7 @@ GPUI_APP_ROOT=../my-app scripts/android.sh lib main
 
 要让整个应用使用 Cupertino 风格的拖动和惯性，在 `@android.run` 中传入 `scroll_physics=Cupertino`。拖动沿起拖方向锁轴，超过 3.5 dp 后开始滚动。抬手时根据最近 100 毫秒的连续采样估速，位移超过 18 dp 且速度超过 100 dp/s 才开始滑行。相邻移动事件的时间戳相差超过 40 毫秒时，从后一个样本重新估速。收到最后一次移动后超过 40 毫秒才收到抬手，视为已停住。轻按可停住滑行，不会点到下面的按钮。
 
-此模式下 `on_scroll_wheel` 在抬手时收到一次 `Ended`。惯性只交给刚才滚动的内容，到边界就停止，不触发下拉刷新和侧滑等手势。自定义滚动容器可在绘制时用 `window.on_content_scroll` 登记，消费位移后调用 `window.stop_propagation()`。边缘回弹仍由 `kit.ScrollBounce` 控制。已有工程需同步更新整个 `android/host/dev/gpui` 目录和 `libgpui.so`。
+此模式下 `on_scroll_wheel` 在抬手时收到一次 `Ended`。惯性只交给刚才滚动的内容，到边界就停止，不触发下拉刷新和侧滑等手势。自定义滚动容器可在绘制时用 `window.on_content_scroll` 登记，消费位移后调用 `window.stop_propagation()`。边缘回弹仍由 `kit.ScrollBounce` 控制。已有工程需同步更新整个 `android/host/dev/gpui` 目录和 `libmoonbow.so`。
 
 Android 当前支持单窗口。使用共享的 `ui`、`scene` 等包，避免导入桌面 `platform`、`gpu`、`process`。业务代码可以通过[平台通道、Direct FFI 和原生缓冲区](#android-原生互操作)接入系统能力。TalkBack、多指手势、长按选择文字、原生视图和系统语言的接入细节，以及已有工程要做的修改，见 [Android 宿主](docs/host-android.md)。
 
@@ -426,10 +426,10 @@ Android 当前支持单窗口。使用共享的 `ui`、`scene` 等包，避免�
 scripts/ohos.sh hap                         # ARM64 触屏待办
 scripts/ohos.sh hap examples/ohos_counter   # ARM64 计数器
 OHOS_ABI=x86_64 scripts/ohos.sh hap         # x86_64 模拟器
-scripts/ohos.sh lib                         # 仅编译 libgpui.so
+scripts/ohos.sh lib                         # 仅编译 libmoonbow.so
 ```
 
-每个包的产物都在 `_build/ohos/<ABI>/<包目录名>/`。`project/` 是生成的 DevEco 工程，`libgpui.so` 是用鸿蒙 NDK 编译的原生库。`hap` 默认输出 `*-unsigned.hap`。需要签名时，用 DevEco 打开生成的工程配置签名，或将 `OHOS_SIGNING_CONFIG` 指向一个私有 JSON 文件，内容是 DevEco `signingConfigs` 数组中的一个完整对象，证书、Profile 和密钥库使用绝对路径。`BUNDLE_ID` 必须匹配 Profile。签名材料请放在工程之外。
+每个包的产物都在 `_build/ohos/<ABI>/<包目录名>/`。`project/` 是生成的 DevEco 工程，`libmoonbow.so` 是用鸿蒙 NDK 编译的原生库。`hap` 默认输出 `*-unsigned.hap`。需要签名时，用 DevEco 打开生成的工程配置签名，或将 `OHOS_SIGNING_CONFIG` 指向一个私有 JSON 文件，内容是 DevEco `signingConfigs` 数组中的一个完整对象，证书、Profile 和密钥库使用绝对路径。`BUNDLE_ID` 必须匹配 Profile。签名材料请放在工程之外。
 
 ```bash
 hdc list targets
@@ -449,7 +449,7 @@ GPUI_APP_ROOT=../my-app BUNDLE_ID=com.example.myapp scripts/ohos.sh hap main
 GPUI_APP_ROOT=../my-app scripts/ohos.sh lib main
 ```
 
-自行管理 DevEco 工程时，将 `libgpui.so` 放入 `entry/libs/<ABI>/`，将 [ArkTS 宿主](ohos/host)的 `.ets` 文件放入 `entry/src/main/ets/gpui/`，将 [types](ohos/host/types) 放入 `entry/src/main/cpp/types/libgpui/`。参照 [entry 模板](templates/ohos/entry)配置本地依赖、能力、页面及所需权限。在自己的源码中保存定制，脚本会重新生成 `project/` 下的模板文件。
+自行管理 DevEco 工程时，将 `libmoonbow.so` 放入 `entry/libs/<ABI>/`，将 [ArkTS 宿主](ohos/host)的 `.ets` 文件放入 `entry/src/main/ets/gpui/`，将 [types](ohos/host/types) 放入 `entry/src/main/cpp/types/libmoonbow/`。参照 [entry 模板](templates/ohos/entry)配置本地依赖、能力、页面及所需权限。在自己的源码中保存定制，脚本会重新生成 `project/` 下的模板文件。
 
 当前每个进程使用一个窗口。ArkUI 按系统安全区和键盘实际高度调整 XComponent，`window.viewport_size()` 的单位是 vp。视图销毁时释放 EGL 和原生窗口，重建视图保留实体。静止页面停止请求帧，定时器、触摸或后台任务可唤醒。进程被系统回收后，用 `restorable` 登记过的状态会恢复，需要 API 14，见[生命周期](docs/lifecycle.md)。使用 `ui`、`scene` 和 `channel` 等共享包，避免引入桌面 `platform`、`gpu`、`process`。读屏、多指手势、原生视图和系统语言见[鸿蒙宿主](docs/host-ohos.md)，这几项还没有在设备上运行过。
 
@@ -487,7 +487,7 @@ open ../my-ios-app/ios/Runner.xcodeproj
 
 提交应用源码和 Xcode 工程时，保留生成器写入的忽略规则。`ios/Config/Local.xcconfig` 中的 `GPUI_ROOT` 是本机框架源码的绝对路径。换机器时重新配置这个文件，命令行单独传 `GPUI_ROOT` 不能让 Xcode 正确枚举 Swift 文件。命令行和编辑器还需要本机的 `moon.work`，内容为 `members = [".", "/path/to/moonbow"]`。升级框架时更新这份源码和 `moon.mod` 依赖版本，应用的原生文件和签名配置继续留在自己的工程里。
 
-`main/` 是应用的 MoonBit 可执行包。Xcode 的 `Build MoonBit` 阶段把它和运行时编译成 `libgpui_moon.a`，再和 Swift 源码一起链接进 Runner。Swift 负责应用和场景入口，MoonBit 入口仍调用 `@ios.run`，根视图在第一次显示时初始化。每个进程启动一次 MoonBit，保留根视图状态，同一时间显示一个 GPUI 页面。原有 `scripts/ios.sh` 独立入口仍可用，调用 Swift 通道时会得到 `unavailable`。
+`main/` 是应用的 MoonBit 可执行包。Xcode 的 `Build MoonBit` 阶段把它和运行时编译成 `libmoonbow.a`，再和 Swift 源码一起链接进 Runner。Swift 负责应用和场景入口，MoonBit 入口仍调用 `@ios.run`，根视图在第一次显示时初始化。每个进程启动一次 MoonBit，保留根视图状态，同一时间显示一个 GPUI 页面。原有 `scripts/ios.sh` 独立入口仍可用，调用 Swift 通道时会得到 `unavailable`。
 
 要和 UIKit 页面混用，可以在原生导航栈中打开 GPUI 页面。下面的 `registerNativeServices` 来自示例的 `ios/Runner/Native.swift`。
 
@@ -2854,7 +2854,7 @@ fn read_version() -> Unit {
 }
 ```
 
-`scripts/android.sh run` 会同时编译上述 Java 目录和框架宿主。脚本只处理 Java 17 和无需额外资源的 Manifest。使用 Kotlin、AndroidX 或自定义资源时，按[接入说明](#在自己的应用中使用)在 Android Studio 工程中引入 `libgpui.so` 和宿主源码，用 Gradle 构建。开启 R8 时保留两个 JNI 类及其成员，规则为 `-keep class dev.gpui.GPUIActivity { *; }` 和 `-keep class dev.gpui.GPUIMessenger { *; }`。
+`scripts/android.sh run` 会同时编译上述 Java 目录和框架宿主。脚本只处理 Java 17 和无需额外资源的 Manifest。使用 Kotlin、AndroidX 或自定义资源时，按[接入说明](#在自己的应用中使用)在 Android Studio 工程中引入 `libmoonbow.so` 和宿主源码，用 Gradle 构建。开启 R8 时保留两个 JNI 类及其成员，规则为 `-keep class dev.gpui.GPUIActivity { *; }` 和 `-keep class dev.gpui.GPUIMessenger { *; }`。
 
 | MoonBit 调用 | Java / Kotlin 对应接口 | 生命周期 |
 |---|---|---|
@@ -2937,7 +2937,7 @@ export function registerServices(bus: GPUIMessenger): void {
 
 ### 输入与剪贴板
 
-鸿蒙触屏单指按住 500 毫秒会在按下位置触发一次右键按下和松开。可用 `.on_mouse_down(Right, ...)` 或 `@kit.context_menu` 打开自绘菜单，抬手不会再点击菜单项。移动超过 8 vp 时改为滚动。取消触摸、增加触点、切到后台或按下停止惯性滚动时不会触发长按。自管工程需要同时更新 ArkTS 宿主和 `libgpui.so`。
+鸿蒙触屏单指按住 500 毫秒会在按下位置触发一次右键按下和松开。可用 `.on_mouse_down(Right, ...)` 或 `@kit.context_menu` 打开自绘菜单，抬手不会再点击菜单项。移动超过 8 vp 时改为滚动。取消触摸、增加触点、切到后台或按下停止惯性滚动时不会触发长按。自管工程需要同时更新 ArkTS 宿主和 `libmoonbow.so`。
 
 自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。[鸿蒙待办示例](examples/ohos_todo/main.mbt)在输入框旁提供“粘贴”入口。点开后，用户再点一次系统 `PasteButton`，宿主在授权成功的点击回调内读取文本。此路径不需要 `ohos.permission.READ_PASTEBOARD`，也不会发起常驻读取授权申请。
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# mb build hap、mb build app、mb run -d ohos：为每个 ABI 编译 libgpui.so，连同框架的
+# mb build hap、mb build app、mb run -d ohos：为每个 ABI 编译 libmoonbow.so，连同框架的
 # ArkTS 宿主放进应用自己的 ohos/ 工程，写入版本号，再用 hvigor 打包。
 # 用法：ohos.sh [run|hap|app] [入口包，默认 cmd/ohos]
 # 签名用 ohos/build-profile.json5 里的 signingConfigs（DevEco 的签名配置写在这里）；设置
@@ -18,11 +18,12 @@ abis=${MOONBOW_OHOS_ABIS:-arm64-v8a}
 . "$root/scripts/lib/plugins.sh"
 plugins_prepare ohos "$entry"
 node "$root/scripts/lib/plugins-ohos.cjs" check "$MOONBOW_PLUGINS" "$project" || exit 1
+node "$root/scripts/lib/plugins-ohos.cjs" migrate "$project" || exit 1
 main=$project/entry/src/main
-mkdir -p "$main/ets/gpui" "$main/cpp/types/libgpui"
+mkdir -p "$main/ets/gpui" "$main/cpp/types/libmoonbow"
 rsync -a --delete --exclude='/types/' --exclude='/plugins/' "$root/ohos/host/" "$main/ets/gpui/"
 node "$root/scripts/lib/plugins-ohos.cjs" host "$MOONBOW_PLUGINS" "$main/ets/gpui"
-rsync -a --delete "$root/ohos/host/types/" "$main/cpp/types/libgpui/"
+rsync -a --delete "$root/ohos/host/types/" "$main/cpp/types/libmoonbow/"
 # moonbow.json 声明的链接写进 module.json5（见 docs/links.md）。
 node "$root/scripts/lib/links.cjs" ohos "$app" "$project" || exit 1
 [ "$action" != plugins ] || exit 0
@@ -51,10 +52,10 @@ for tool in node ohpm hvigorw; do
 done
 command -v unzip >/dev/null 2>&1 || die '找不到 unzip，打包后要用它核对包里的 .so'
 
-# 每个 ABI 编译一份 libgpui.so，和框架的宿主一起放进工程（这些文件不提交，见 ohos/.gitignore）。
-# 应用自带的 .so 也在 entry/libs/<ABI>/ 里，只清掉上次放进去的 libgpui.so，包括这次不编译的 ABI。
+# 每个 ABI 编译一份 libmoonbow.so，和框架的宿主一起放进工程（这些文件不提交，见 ohos/.gitignore）。
+# 应用自带的 .so 也在 entry/libs/<ABI>/ 里，只清掉上次放进去的 libmoonbow.so，包括这次不编译的 ABI。
 lib_name=$(basename "$entry")
-rm -f "$project"/entry/libs/*/libgpui.so
+rm -f "$project"/entry/libs/*/libmoonbow.so
 rmdir "$project"/entry/libs/* 2>/dev/null || :
 old_ifs=$IFS
 IFS=,
@@ -63,7 +64,7 @@ for abi in $abis; do
   case "$abi" in arm64-v8a|x86_64) ;; *) die "不支持的 ABI ${abi}，可选 arm64-v8a 或 x86_64" ;; esac
   OHOS_ABI=$abi sh "$root/scripts/ohos.sh" lib "$entry"
   mkdir -p "$project/entry/libs/$abi"
-  cp -f "$app/_build/ohos/$abi/$lib_name/libgpui.so" "$project/entry/libs/$abi/"
+  cp -f "$app/_build/ohos/$abi/$lib_name/libmoonbow.so" "$project/entry/libs/$abi/"
   IFS=,
 done
 IFS=$old_ifs
@@ -137,8 +138,8 @@ fi
 for lib in "$project"/entry/libs/*/*.so; do
   lib=${lib#"$project/entry/"}
   printf '%s\n' "$packed" | grep -Fxq "$lib" || die "$(basename "$built") 里缺少 ${lib}，请检查 build-profile.json5 的 abiFilters 和打包选项"
-  [ -f "$project/entry/${lib%/*}/libgpui.so" ] \
-    || warn "包里有 ${lib}，但这次没有编译这个 ABI 的 libgpui.so，在这种设备上无法启动。用 MOONBOW_OHOS_ABIS 加上这个 ABI，或者移走这个文件。"
+  [ -f "$project/entry/${lib%/*}/libmoonbow.so" ] \
+    || warn "包里有 ${lib}，但这次没有编译这个 ABI 的 libmoonbow.so，在这种设备上无法启动。用 MOONBOW_OHOS_ABIS 加上这个 ABI，或者移走这个文件。"
 done
 case "$built" in *-unsigned.*) suffix=-unsigned ;; *) suffix= ;; esac
 mkdir -p "$dest"

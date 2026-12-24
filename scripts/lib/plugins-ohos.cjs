@@ -6,6 +6,8 @@
 //   node plugins-ohos.cjs check <结果文件> <ohos 工程目录>
 //     检查 module.json5 声明了插件需要的权限、EntryAbility 调用了 GPUIPlugins.attach。只读，
 //     不改应用的 JSON5（回写会丢掉注释）。
+//   node plugins-ohos.cjs migrate <ohos 工程目录>
+//     0.11.2 和更早的库叫 libgpui.so，把工程里的引用改成 libmoonbow.so，清掉旧文件。
 const fs = require("fs");
 const path = require("path");
 const { syncDir } = require("./sync-dir.cjs");
@@ -109,6 +111,36 @@ function check(result, project) {
   return problems;
 }
 
+// 返回改过的文件，相对工程目录。旧库留在 entry/libs 里会和新的一起打进包。
+function migrate(project) {
+  const main = path.join(project, "entry/src/main");
+  fs.rmSync(path.join(main, "cpp/types/libgpui"), { recursive: true, force: true });
+  const libs = path.join(project, "entry/libs");
+  for (const abi of fs.existsSync(libs) ? fs.readdirSync(libs) : []) {
+    fs.rmSync(path.join(libs, abi, "libgpui.so"), { force: true });
+  }
+  const sources = [];
+  const walk = (dir) => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, item.name);
+      // ets/gpui 是每次复制进来的宿主
+      if (item.isDirectory()) {
+        if (file !== path.join(main, "ets/gpui")) walk(file);
+      } else if (item.name.endsWith(".ets")) sources.push(file);
+    }
+  };
+  if (fs.existsSync(path.join(main, "ets"))) walk(path.join(main, "ets"));
+  const files = [path.join(project, ".gitignore"), path.join(project, "entry/oh-package.json5"), ...sources];
+  return files.filter((file) => {
+    if (!fs.existsSync(file)) return false;
+    const text = fs.readFileSync(file, "utf8");
+    const next = text.replace(/\blibgpui\b/g, "libmoonbow").replace(/(\blibraryname\s*:\s*)(['"])gpui\2/g, "$1$2moonbow$2");
+    if (next === text) return false;
+    fs.writeFileSync(file, next);
+    return true;
+  }).map((file) => path.relative(project, file));
+}
+
 function main(argv) {
   const [command, ...args] = argv;
   const load = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -116,10 +148,13 @@ function main(argv) {
   else if (command === "check") {
     const problems = check(load(args[0]), path.resolve(args[1]));
     if (problems.length) fail(`鸿蒙工程还不满足插件的要求：\n\n${problems.join("\n\n")}`);
-  } else fail("用法：plugins-ohos.cjs host|check ...");
+  } else if (command === "migrate") {
+    const files = migrate(path.resolve(args[0]));
+    if (files.length) console.log(`框架的库改名为 libmoonbow.so，已更新 ohos/ 里的 ${files.join("、")}，请一起提交`);
+  } else fail("用法：plugins-ohos.cjs host|check|migrate ...");
 }
 
-module.exports = { registrant, hostFiles, check, OhosError };
+module.exports = { registrant, hostFiles, check, migrate, OhosError };
 
 if (require.main === module) {
   try {

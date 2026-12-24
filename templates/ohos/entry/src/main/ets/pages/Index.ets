@@ -20,9 +20,9 @@ struct Index {
       // 触摸和按键事件挂在包住画布的容器上：XComponent 带 libraryname 时，它自己的 onTouch、
       // onKeyEvent 不会触发，事件冒泡到容器仍然照常，坐标和画布一致
       Stack() {
-        // libraryname 让 ArkUI 以 XComponent 的身份加载 libgpui.so，模块初始化时拿到读屏要用的
+        // libraryname 让 ArkUI 以 XComponent 的身份加载 libmoonbow.so，模块初始化时拿到读屏要用的
         // 无障碍 provider；去掉它画面照常，但读屏看不到画布
-        XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'gpui',
+        XComponent({ id: GPUI_COMPONENT_ID, type: XComponentType.SURFACE, libraryname: 'moonbow',
           controller: this.controller })
           .id(GPUI_COMPONENT_ID)
           .width('100%')

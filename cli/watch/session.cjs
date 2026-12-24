@@ -55,7 +55,7 @@ class Sources {
         if (rel === 'ios/Config/Paths.xcconfig' || rel === 'ios/Config/Moonbow.xcconfig' ||
             rel === 'android/moonbow.properties' || rel === 'ohos/entry/libs' ||
             rel === 'ohos/entry/src/main/resources/rawfile/moonbow_assets' ||
-            rel === 'ohos/entry/src/main/ets/gpui' || rel === 'ohos/entry/src/main/cpp/types/libgpui') continue
+            rel === 'ohos/entry/src/main/ets/gpui' || /^ohos\/entry\/src\/main\/cpp\/types\/lib(moonbow|gpui)$/.test(rel)) continue
         if (entry.isDirectory()) {
           if (external && /\.(xcframework|framework)$/.test(rel)) continue
           walk(base, rel, external, member)

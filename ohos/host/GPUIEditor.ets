@@ -2,7 +2,7 @@ import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
 import { UIContext, window } from '@kit.ArkUI'
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit'
 import { inputMethod } from '@kit.IMEKit'
-import native from 'libgpui.so'
+import native from 'libmoonbow.so'
 import { Cancellation } from './GPUIMessenger'
 import { PasteDialog, readPlainText } from './GPUIPaste'
 

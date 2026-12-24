@@ -27,7 +27,7 @@ elif [ "$output" = 1 ]; then
     unset IFS
   fi
   # shellcheck disable=SC2086 # 清单里的库名和框架名不含空白，按词拆开
-  set -- -shared -Wl,-soname,libgpui.so -Wl,-z,defs -Wl,-z,max-page-size=16384 \
+  set -- -shared -Wl,-soname,libmoonbow.so -Wl,-z,defs -Wl,-z,max-page-size=16384 \
     -Wl,--gc-sections "$@" ${MOONBOW_PLUGIN_LDFLAGS:-} -lm
 fi
 if [ "${GPUI_MBT_OHOS:-}" = 1 ]; then

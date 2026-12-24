@@ -1,5 +1,5 @@
 // Android：其他包的 C 代码从任意线程调用 Java 用。JavaVM 和应用的类加载器在
-// libgpui.so 被加载时（JNI_OnLoad）记下。
+// libmoonbow.so 被加载时（JNI_OnLoad）记下。
 #ifndef MOONBOW_JNI_H
 #define MOONBOW_JNI_H
 
