@@ -81,6 +81,27 @@ async test "只选桌面时只生成桌面入口和 moonbow.json，不生成移�
 }
 
 ///|
+test "新项目依赖的框架版本：同一个 minor 里最新的，跳过撤回的、预发布的和其他 minor" {
+  let index =
+    #|{"name":"xlz-star/moonbow","version":"0.10.9","yanked":false}
+    #|{"name":"xlz-star/moonbow","version":"0.11.3","yanked":false}
+    #|{"name":"xlz-star/moonbow","version":"0.11.10","yanked":false}
+    #|{"name":"xlz-star/moonbow","version":"0.11.2","yanked":false}
+    #|{"name":"xlz-star/moonbow","version":"0.11.12-rc.1","yanked":false}
+    #|{"name":"xlz-star/moonbow","version":"0.11.11","yanked":true}
+    #|{"name":"xlz-star/moonbow","version":"0.12.0","yanked":false}
+    #|不是 JSON 的一行
+    #|
+  assert_eq(newest_patch(index, "0.11.1"), "0.11.10")
+  // 索引比 CLI 旧
+  assert_eq(newest_patch(index, "0.11.30"), "0.11.30")
+  assert_eq(newest_patch("", "0.11.1"), "0.11.1")
+  assert_true(
+    starter_manifest("demo", "0.11.10").contains("xlz-star/moonbow@0.11.10"),
+  )
+}
+
+///|
 async test "web 平台：补加时生成 wasm-gc 入口，共享界面改为支持 wasm-gc，不生成原生工程" {
   let base = @fs.tmpdir(prefix="moonbow")
   defer @fs.rmdir(base, recursive=true)

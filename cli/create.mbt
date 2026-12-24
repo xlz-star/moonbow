@@ -157,7 +157,7 @@ async fn create_project(
     file.write(source)
   }
 
-  write("moon.mod", starter_manifest(name))
+  write("moon.mod", starter_manifest(name, framework_version()))
   write("moonbow.json", starter_config)
   write(".gitignore", "moon.work\n.mooncakes/\n.moonbow/\n_build/\n")
   @fs.mkdir("\{root}/app")
@@ -272,10 +272,63 @@ let starter_config : String =
   #|
 
 ///|
-const FRAMEWORK_VERSION : String = "0.11.0"
+/// 起始代码按这个版本写成。新项目用同一个 minor 里最新的补丁版，见 `newest_patch`。
+const FRAMEWORK_VERSION : String = "0.11.2"
 
 ///|
-fn starter_manifest(name : StringView) -> String {
+/// `x.y.z` 拆成 `x.y` 和 `z`，预发布版本等其他写法返回 `None`。
+fn split_patch(version : String) -> (String, Int32)? {
+  guard version.rev_find(".") is Some(i) else { return None }
+  let patch = version[i + 1:]
+  guard !patch.is_empty() && patch.iter().all(c => c.is_ascii_digit()) else {
+    return None
+  }
+  let patch = @string.parse_int(patch) catch { _ => return None }
+  Some((version[:i].to_owned(), patch))
+}
+
+///|
+/// 注册表索引（每行一个版本的 JSON）里和 `base` 同一个 minor、没有撤回的最新版本；没有
+/// 更新的就是 `base`。
+fn newest_patch(index : String, base : String) -> String {
+  guard split_patch(base) is Some((minor, base_patch)) else { return base }
+  let mut best = base
+  let mut best_patch = base_patch
+  for line in index.split("\n") {
+    let entry = @json.parse(line) catch { _ => continue }
+    guard entry is { "version": String(version), "yanked"? : yanked, .. } &&
+      !(yanked is Some(True)) &&
+      split_patch(version) is Some((same, patch)) &&
+      same == minor &&
+      patch > best_patch else {
+      continue
+    }
+    best = version
+    best_patch = patch
+  }
+  best
+}
+
+///|
+/// 只看本机已有的索引，不联网；安装或更新过 mooncakes 上的包时 moon 会更新它。
+async fn framework_version() -> String {
+  let home = match @env.get_env_var("MOON_HOME") {
+    Some(home) => home
+    None => {
+      let user = if host_os() == "windows" { "USERPROFILE" } else { "HOME" }
+      guard @env.get_env_var(user) is Some(home) else {
+        return FRAMEWORK_VERSION
+      }
+      "\{home}/.moon"
+    }
+  }
+  let index = "\{home}/registry/index/user/xlz-star/moonbow.index"
+  guard @fs.exists(index) else { return FRAMEWORK_VERSION }
+  newest_patch(@fs.read_file(index).text(), FRAMEWORK_VERSION)
+}
+
+///|
+fn starter_manifest(name : StringView, framework : String) -> String {
   (
     $|name = "local/\{name}"
     $|
@@ -284,7 +337,7 @@ fn starter_manifest(name : StringView) -> String {
     $|preferred_target = "native"
     $|
     $|import {
-    $|  "xlz-star/moonbow@\{FRAMEWORK_VERSION}",
+    $|  "xlz-star/moonbow@\{framework}",
     $|}
     $|
   )
