@@ -206,3 +206,58 @@ test("iOS 拒绝重复的 Swift 文件名和缺少的权限说明，迁移只改
   assert.equal(ios.migrate(proj), true);
   assert.equal(ios.migrate(proj), false);
 });
+
+test("自带的静态库：路径从包目录算，按目标换占位符，找不到时报错，内容变了才重新链接", () => {
+  const { app, framework, tree } = fixture();
+  const dir = path.join(app, "app");
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(app, rel)), { recursive: true });
+    fs.writeFileSync(path.join(app, rel), text);
+  };
+  // 应用自己的包不必写 moonbow 版本范围
+  put("app/moonbow-plugin.json", JSON.stringify({
+    android: { static_libs: ["../native/android/{target}/libx.a"], libs: ["z"] },
+    macos: { static_libs: ["../native/macos/libx.a"] },
+  }));
+  const { result } = plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false });
+  const own = result.plugins.find((p) => p.id === "local/app/app");
+  assert.equal(own.dir, dir);
+  assert.throws(() => plugins.staticLibs(result.plugins, "x86_64"), /找不到 .*native\/android\/x86_64\/libx\.a，请先编译/);
+  put("native/android/x86_64/libx.a", "one");
+  const lib = path.join(app, "native/android/x86_64/libx.a");
+  const libs = plugins.staticLibs(result.plugins, "x86_64");
+  assert.deepEqual(libs, [lib]);
+
+  const build = path.join(app, "_build/android");
+  const exe = path.join(build, "native/release/build/main/main.exe");
+  const link = () => put(path.relative(app, exe), "linked");
+  link();
+  plugins.relinkIfChanged(build, libs);
+  assert.equal(fs.existsSync(exe), false);
+  link();
+  plugins.relinkIfChanged(build, libs);
+  assert.equal(fs.existsSync(exe), true);
+  fs.writeFileSync(lib, "two!");
+  plugins.relinkIfChanged(build, libs);
+  assert.equal(fs.existsSync(exe), false);
+  link();
+  plugins.relinkIfChanged(build, []);
+  assert.equal(fs.existsSync(exe), false);
+  // 没有静态库的应用不留记录、不动产物
+  const other = path.join(app, "_build/other");
+  put("_build/other/main.exe", "linked");
+  plugins.relinkIfChanged(other, []);
+  assert.deepEqual(fs.readdirSync(other), ["main.exe"]);
+});
+
+test("自带的静态库：清单校验", () => {
+  const parse = (section, own) => plugins.parseManifest({ ...(own ? {} : { moonbow: ">=0.8.0" }), ...section }, "x", own);
+  assert.throws(() => parse({ macos: { static_libs: ["libx.dylib"] } }), /只能写 \.a 或 \.lib/);
+  assert.throws(() => parse({ macos: { static_libs: ["{target}/libx.a"] } }), /能用 \{target\}/);
+  assert.doesNotThrow(() => parse({ windows: { static_libs: ["x.lib"] } }, true));
+  assert.throws(() => plugins.parseManifest({ macos: {} }, "x"), /moonbow 字段必填/);
+  const { app, framework, tree } = fixture();
+  fs.mkdirSync(path.join(app, "app"), { recursive: true });
+  fs.writeFileSync(path.join(app, "app/moonbow-plugin.json"), JSON.stringify({ android: { static_libs: ["../../libx.a"] } }));
+  assert.throws(() => plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false }), /不在模块目录里/);
+});

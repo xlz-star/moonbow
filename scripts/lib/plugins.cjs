@@ -6,6 +6,7 @@
 //   node plugins.cjs prepare <平台> <入口包|*> [应用目录]   输出结果文件的路径
 //   node plugins.cjs desktop <平台> <入口包|*> [应用目录]   输出桌面编译器环境
 //   node plugins.cjs ldflags <结果文件>                      输出链接参数
+//   node plugins.cjs static <结果文件> <目标> <构建目录>     输出自带的静态库，每行一个绝对路径
 //   node plugins.cjs members <结果文件>                      输出 moon.work 要加的本地模块
 //   node plugins.cjs report [--check] [应用目录]             列出插件，并更新锁文件
 //
@@ -25,14 +26,17 @@ const FRAMEWORK_MODULE = "xlz-star/moonbow";
 const bundled = (plugin) => plugin.module === FRAMEWORK_MODULE;
 const PLATFORMS = ["android", "ios", "ohos", "macos", "linux", "windows"];
 const FIELDS = {
-  android: ["plugin", "sources", "maven", "proguard", "permissions", "manifest", "libs"],
-  ios: ["plugin", "sources", "frameworks", "libs", "entitlements", "info_plist", "hooks"],
-  ohos: ["plugin", "sources", "libs", "permissions", "sdk"],
-  macos: ["frameworks", "libs"],
-  linux: ["libs"],
+  android: ["plugin", "sources", "maven", "proguard", "permissions", "manifest", "libs", "static_libs"],
+  ios: ["plugin", "sources", "frameworks", "libs", "static_libs", "entitlements", "info_plist", "hooks"],
+  ohos: ["plugin", "sources", "libs", "static_libs", "permissions", "sdk"],
+  macos: ["frameworks", "libs", "static_libs"],
+  linux: ["libs", "static_libs"],
   // Windows 桌面用 MSVC，mb 没有编译器包装，系统库在 C 里写 #pragma comment(lib, ...)。
-  windows: [],
+  windows: ["static_libs"],
 };
+// static_libs 路径里的占位符，换成正在编译的目标：Android 和鸿蒙是 ABI，iOS 是 SDK 名。
+const TARGET = "{target}";
+const TARGETED = ["android", "ios", "ohos"];
 const SOURCE_EXTENSIONS = { android: [".java"], ios: [".swift", ".m", ".h"], ohos: [".ets"] };
 const IOS_HOOKS = ["open_url"];
 
@@ -80,13 +84,14 @@ function satisfies(version, range) {
 
 const isStringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
 
-// 校验并规范化一份清单。路径保持相对包目录，由调用方解析。
-function parseManifest(data, where) {
+// 校验并规范化一份清单。路径保持相对包目录，由调用方解析。`own` 是应用自己的包：随应用一起
+// 改，不必写兼容的框架版本。
+function parseManifest(data, where, own = false) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) fail(`${where} 应当是 JSON 对象`);
   for (const key of Object.keys(data)) {
     if (key !== "moonbow" && !PLATFORMS.includes(key)) fail(`${where}：未知字段 ${key}`);
   }
-  if (typeof data.moonbow !== "string" || !parseRange(data.moonbow)) {
+  if (!(own && data.moonbow === undefined) && (typeof data.moonbow !== "string" || !parseRange(data.moonbow))) {
     fail(`${where}：moonbow 字段必填，写兼容的框架版本范围，例如 ">=0.11.0 <0.12.0"`);
   }
   const manifest = { moonbow: data.moonbow, platforms: {} };
@@ -98,7 +103,7 @@ function parseManifest(data, where) {
     for (const key of Object.keys(section)) {
       if (!FIELDS[platform].includes(key)) fail(`${at}：未知字段 ${key}`);
     }
-    for (const key of ["sources", "proguard", "permissions", "libs", "frameworks", "entitlements", "info_plist", "hooks"]) {
+    for (const key of ["sources", "proguard", "permissions", "libs", "static_libs", "frameworks", "entitlements", "info_plist", "hooks"]) {
       if (section[key] !== undefined && !isStringArray(section[key])) fail(`${at}.${key} 应当是字符串数组`);
     }
     for (const key of ["plugin", "manifest"]) {
@@ -108,6 +113,12 @@ function parseManifest(data, where) {
     for (const key of ["libs", "frameworks"]) {
       for (const value of section[key] || []) {
         if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(value)) fail(`${at}.${key} 里的库名无效：${value}`);
+      }
+    }
+    for (const file of section.static_libs || []) {
+      if (!/\.(?:a|lib)$/.test(file) || /[\r\n]/.test(file)) fail(`${at}.static_libs 只能写 .a 或 .lib 文件：${file}`);
+      if (file.includes(TARGET) && !TARGETED.includes(platform)) {
+        fail(`${at}.static_libs：只有 ${TARGETED.join("、")} 能用 ${TARGET}：${file}`);
       }
     }
     if (section.plugin !== undefined && !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(section.plugin)) fail(`${at}.plugin 类名无效`);
@@ -228,8 +239,8 @@ function digestFiles(base, files) {
 }
 
 // 读出一个插件包：清单、各平台的宿主源码文件和摘要。主类只检查 `check` 平台（null 时
-// 检查全部），某个平台的宿主代码有问题时不挡住其他平台的构建。
-function loadPlugin(id, dir, module, version, check) {
+// 检查全部），某个平台的宿主代码有问题时不挡住其他平台的构建。`root` 是包所在模块的目录。
+function loadPlugin(id, dir, module, version, check, root = dir, own = false) {
   const file = path.join(dir, MANIFEST);
   let data;
   try {
@@ -237,10 +248,14 @@ function loadPlugin(id, dir, module, version, check) {
   } catch (error) {
     fail(`${id} 的 ${MANIFEST} 不是有效的 JSON：${error.message}`);
   }
-  const manifest = parseManifest(data, `${id} 的 ${MANIFEST}`);
+  const manifest = parseManifest(data, `${id} 的 ${MANIFEST}`, own);
   const sources = {};
   const files = {};
   for (const [platform, section] of Object.entries(manifest.platforms)) {
+    // 库可能还没编译出来，这里只看路径，链接前才检查文件
+    for (const rel of section.static_libs || []) {
+      if (!path.resolve(dir, rel).startsWith(root + path.sep)) fail(`${id}：${platform}.static_libs 里的 ${rel} 不在模块目录里`);
+    }
     const list = [];
     for (const rel of section.sources || []) {
       const src = path.resolve(dir, rel);
@@ -305,10 +320,11 @@ function discover(tree, appDir, appModule, entry, check = null) {
   const plugins = [];
   for (const index of closure(tree, appModule, entry)) {
     const node = tree.nodes[index];
-    const dir = path.join(moduleDir(node, appDir), node.rel || "");
+    const root = moduleDir(node, appDir);
+    const dir = path.join(root, node.rel || "");
     if (!fs.existsSync(path.join(dir, MANIFEST))) continue;
     const id = node.rel ? `${node.module}/${node.rel}` : node.module;
-    plugins.push(loadPlugin(id, dir, node.module, moduleVersion(moduleDir(node, appDir)), check));
+    plugins.push(loadPlugin(id, dir, node.module, moduleVersion(root), check, root, node.module === appModule));
   }
   return plugins.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -317,7 +333,8 @@ function discover(tree, appDir, appModule, entry, check = null) {
 function checkConflicts(plugins, frameworkVersion) {
   const problems = [];
   for (const plugin of plugins) {
-    if (!bundled(plugin) && !satisfies(frameworkVersion, plugin.manifest.moonbow)) {
+    const range = plugin.manifest.moonbow;
+    if (!bundled(plugin) && range !== undefined && !satisfies(frameworkVersion, range)) {
       problems.push(`${plugin.id} 要求 Moonbow ${plugin.manifest.moonbow}，当前是 ${frameworkVersion}`);
     }
   }
@@ -408,7 +425,7 @@ function summarize(requires) {
   const parts = [];
   for (const [platform, section] of Object.entries(requires || {})) {
     const items = [];
-    for (const key of ["permissions", "manifest_permissions", "entitlements", "info_plist", "frameworks", "libs"]) {
+    for (const key of ["permissions", "manifest_permissions", "entitlements", "info_plist", "frameworks", "libs", "static_libs"]) {
       if ((section[key] || []).length) items.push(`${key} ${section[key].join(" ")}`);
     }
     for (const item of section.maven || []) items.push(`maven ${item.coordinate}`);
@@ -462,6 +479,38 @@ function linkFlags(platform, plugins) {
     for (const name of section.libs || []) flags.push(`-l${name}`);
   }
   return flags;
+}
+
+// 自带的静态库，绝对路径。`target` 替换路径里的占位符。
+function staticLibs(plugins, target) {
+  const libs = [];
+  for (const plugin of plugins) {
+    for (const rel of plugin.static_libs || []) {
+      const file = path.resolve(plugin.dir, rel.replaceAll(TARGET, target));
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        fail(`${plugin.id} 的 static_libs：找不到 ${file}，请先编译这个库`);
+      }
+      if (!libs.includes(file)) libs.push(file);
+    }
+  }
+  return libs;
+}
+
+// moon 只看链接参数，静态库的内容变了不会重新链接。库的列表、大小或修改时间和上次不同时删掉
+// `build` 里链接好的可执行文件，moon 发现缺了就只重做链接。
+function relinkIfChanged(build, libs) {
+  const stamp = path.join(build, "moonbow-static-libs.json");
+  const text = JSON.stringify(libs.map((file) => {
+    const { size, mtimeMs } = fs.statSync(file);
+    return [file, size, mtimeMs];
+  }));
+  const before = fs.existsSync(stamp) ? fs.readFileSync(stamp, "utf8") : "[]";
+  if (before === text) return;
+  if (fs.existsSync(build)) {
+    for (const file of listFiles(build)) if (file.endsWith(".exe")) fs.unlinkSync(file);
+  }
+  fs.mkdirSync(build, { recursive: true });
+  fs.writeFileSync(stamp, text);
 }
 
 // 平台脚本读的内容：路径都解析成绝对路径。
@@ -541,9 +590,14 @@ function prepare(platform, entry, app, options = {}) {
 // 依赖解压后脚本可能没有可执行位。把包装放进应用的构建目录，链接选项变化时切换路径，
 // 让 moon 重新链接。清单中的库名已在 parseManifest 校验。
 function desktopEnv(result) {
+  const libs = staticLibs(result.plugins, "");
+  relinkIfChanged(path.join(result.app, "_build/native"), libs);
   if (!result.plugins.length) return {};
   if (result.platform === "windows") {
-    return { INCLUDE: [path.join(frameworkRoot(), "include"), process.env.INCLUDE].filter(Boolean).join(";") };
+    const env = { INCLUDE: [path.join(frameworkRoot(), "include"), process.env.INCLUDE].filter(Boolean).join(";") };
+    // link.exe 把环境变量 _LINK_ 的内容接在命令行后面
+    if (libs.length) env._LINK_ = [process.env._LINK_, ...libs.map((file) => `"${file}"`)].filter(Boolean).join(" ");
+    return env;
   }
   const root = frameworkRoot();
   const cc = process.env.MOONBOW_DESKTOP_CC || process.env.MOON_CC || "cc";
@@ -555,7 +609,10 @@ function desktopEnv(result) {
   // 新版 moon 默认在 MOON_CC 同目录查找 ar。这里的包装器位于应用的构建目录。
   const ar = process.env.MOON_AR || "ar";
   const archive = path.isAbsolute(ar) ? ar : execFileSync("sh", ["-c", 'command -v "$1"', "sh", ar], { encoding: "utf8" }).trim();
-  return { MOON_CC: file, MOON_AR: archive, MOONBOW_DESKTOP_CC: cc, MOONBOW_ROOT: root, MOONBOW_PLUGIN_LDFLAGS: flags };
+  return {
+    MOON_CC: file, MOON_AR: archive, MOONBOW_DESKTOP_CC: cc, MOONBOW_ROOT: root, MOONBOW_PLUGIN_LDFLAGS: flags,
+    MOONBOW_PLUGIN_STATIC_LIBS: libs.join("\n"),
+  };
 }
 
 // 复用平台脚本的生成步骤，不要求本机安装移动 SDK 或编译应用。
@@ -587,12 +644,14 @@ function report(app, check) {
   const lines = [];
   if (!plugins.length) lines.push("没有用到插件。");
   for (const plugin of plugins) {
-    lines.push(`${plugin.id} ${plugin.version}（${bundled(plugin) ? "框架自带" : `要求 Moonbow ${plugin.manifest.moonbow}`}）`);
+    const range = plugin.manifest.moonbow;
+    const from = bundled(plugin) ? "框架自带" : range === undefined ? "应用自己的包" : `要求 Moonbow ${range}`;
+    lines.push(`${plugin.id} ${plugin.version}（${from}）`);
     for (const [platform, section] of Object.entries(plugin.manifest.platforms)) {
       const items = [];
       if (section.plugin) items.push(`宿主代码 ${section.plugin}`);
       if (section.sdk) items.push(`SDK ${section.sdk}`);
-      for (const key of ["permissions", "manifest_permissions", "entitlements", "info_plist", "hooks", "frameworks", "libs"]) {
+      for (const key of ["permissions", "manifest_permissions", "entitlements", "info_plist", "hooks", "frameworks", "libs", "static_libs"]) {
         if ((section[key] || []).length) items.push(`${key} ${section[key].join(" ")}`);
       }
       for (const item of section.maven || []) items.push(`maven ${item.coordinate}`);
@@ -627,6 +686,11 @@ function main(argv) {
   } else if (command === "ldflags") {
     const result = JSON.parse(fs.readFileSync(args[0], "utf8"));
     console.log(result.ldflags.join(" "));
+  } else if (command === "static") {
+    const [file, target, build] = args;
+    const libs = staticLibs(JSON.parse(fs.readFileSync(file, "utf8")).plugins, target);
+    relinkIfChanged(build, libs);
+    if (libs.length) console.log(libs.join("\n"));
   } else if (command === "members") {
     const result = JSON.parse(fs.readFileSync(args[0], "utf8"));
     console.log(result.workspace.map((dir) => JSON.stringify(dir)).join(", "));
@@ -638,13 +702,13 @@ function main(argv) {
     if (changes.length) console.log(`\n已更新 ${LOCK}：\n  ${changes.join("\n  ")}`);
     if (!check) generateHosts(app, tree);
   } else {
-    fail("用法：plugins.cjs prepare|desktop|ldflags|members|hms|report ...");
+    fail("用法：plugins.cjs prepare|desktop|ldflags|static|members|hms|report ...");
   }
 }
 
 module.exports = {
   PluginError, satisfies, parseManifest, closure, discover, checkConflicts, lockRecord,
-  describeChange, syncLock, linkFlags, resultFor, prepare, readLock,
+  describeChange, syncLock, linkFlags, staticLibs, relinkIfChanged, resultFor, prepare, readLock,
 };
 
 if (require.main === module) {

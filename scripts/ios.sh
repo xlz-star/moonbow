@@ -62,6 +62,12 @@ if [ "${compile:-0}" = 1 ]; then
       "$GPUI_CLANG" -target "$GPUI_IOS_TARGET" -isysroot "$SDKROOT" "$@"
   fi
 else
+  if [ -n "${MOONBOW_PLUGIN_STATIC_LIBS:-}" ]; then
+    IFS='
+'
+    set -- "$@" $MOONBOW_PLUGIN_STATIC_LIBS
+    unset IFS
+  fi
   set -- "$@" ${MOONBOW_PLUGIN_LDFLAGS:-}
 fi
 exec "$GPUI_CLANG" -target "$GPUI_IOS_TARGET" -isysroot "$SDKROOT" "$@"
@@ -87,6 +93,8 @@ else
   entry=app/$package
   artifact=$module/$package
 fi
+MOONBOW_PLUGIN_STATIC_LIBS=$(node "$root/scripts/lib/plugins.cjs" static "$MOONBOW_PLUGINS" "$sdk" "$out/_build")
+export MOONBOW_PLUGIN_STATIC_LIBS
 (cd "$work" && PATH="$out/bin:$PATH" moon build --release --target native --target-dir "$out/_build" "$entry")
 exe=$out/_build/native/release/build/$artifact/$name.exe
 

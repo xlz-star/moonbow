@@ -10,6 +10,8 @@
   export MOON_CC=mobile-moon-cc.sh MOON_AR="$bin/llvm-ar"
   chmod +x "$work/ws/gpui/scripts/$MOON_CC"
   export GPUI_MOBILE_BUILD="$work/build-$version"
+  MOONBOW_PLUGIN_STATIC_LIBS=$(node "$root/scripts/lib/plugins.cjs" static "$MOONBOW_PLUGINS" "$abi" "$GPUI_MOBILE_BUILD")
+  export MOONBOW_PLUGIN_STATIC_LIBS
   cd "$work/ws"
   if [ "$app" = "$root" ]; then
     rm -f moon.work

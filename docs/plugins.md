@@ -125,13 +125,14 @@ store.read("token", result => {
 
 | 字段 | 含义 |
 |---|---|
-| `moonbow` | 必填。兼容的框架版本范围，语法同 npm 的子集（`>=`、`<`、空格表示“且”）。框架自带的插件（`http/*`）不做比较，见 §9。 |
+| `moonbow` | 必填，应用自己的包可以省略。兼容的框架版本范围，语法同 npm 的子集（`>=`、`<`、空格表示“且”）。框架自带的插件（`http/*`）不做比较，见 §9。 |
 | `<平台>.plugin` | 宿主插件的主类。没有这个字段就只参与原生构建，不进注册代码（相当于 Flutter 的 `ffiPlugin`）。Android 写完整类名；Swift、ArkTS 写类名，ArkTS 要求文件名是 `<类名>.ets`。 |
 | `<平台>.sources` | 宿主源码目录。Android 收 `.java`，iOS 收 `.swift`、`.m`、`.h`，鸿蒙收 `.ets`。 |
 | `android.maven` | Gradle 工程用 `coordinate`，传递依赖由 Gradle 解析。独立 APK 模式只用 `jars`，每个 jar 都要写完整 SHA-256。可参考 [OkHttp 清单](../http/okhttp/moonbow-plugin.json)。 |
 | `android.manifest` | 可选的 Manifest 片段，只允许 `<uses-permission>`、`<queries>` 和 `<application>` 里的 `<activity>`、`<service>`、`<receiver>`、`<provider>`。 |
 | `android.permissions` | 普通权限的简写，等于写进 Manifest 片段。 |
 | `libs`、`frameworks` | 链接参数：`-l<lib>`、`-framework <name>`。 |
+| `static_libs` | 自带的静态库，路径相对包目录，可以指到同一模块的其他目录，`{target}` 换成 ABI 或 iOS 的 SDK 名。每个平台都能用，见[接入 C 库](native-libs.md)。 |
 | `ios.entitlements`、`ios.info_plist` | 插件需要的 entitlement 键和 Info.plist 键。mb 只检查，不写入（见 §5.4）。 |
 | `ios.hooks` | 插件需要应用转发的场景回调，例如 `open_url`。mb 检查 SceneDelegate 是否已经转发。 |
 | `ohos.permissions` | 插件需要的权限。mb 检查 `module.json5` 里有没有声明，不写入。 |
@@ -345,7 +346,7 @@ secure_storage/android/…     宿主源码（只有需要时才有）
 
 ## 9. 版本兼容
 
-- 清单的 `moonbow` 字段必填。mb 用应用实际解析到的框架版本去比对，不满足时报错，并列出插件名、要求的范围和实际版本。
+- 清单的 `moonbow` 字段必填，应用自己的包除外。mb 用应用实际解析到的框架版本去比对，不满足时报错，并列出插件名、要求的范围和实际版本。
 - 1.0 之前，minor 版本变化就算破坏性变更：宿主插件接口改动时同步提升框架的 minor 版本。第三方插件一般写 `>=0.11.0 <0.12.0`，框架升到下一个 minor 时由插件作者确认兼容后再放宽。
 - 框架自带的插件（本仓库 `http/*`，插件包属于 `xlz-star/moonbow` 模块本身）和框架同包发布，装进应用的版本必然就是应用解析到的框架版本，所以 mb 不比较它们的范围，升版时也不会因此报错；`mb plugins` 对它们显示“框架自带”。它们的清单仍要写一个合法范围，约定写成 `>=<首次随框架发布的 minor> <1.0.0`（当前是 `>=0.9.0 <1.0.0`），只是说明起始版本，不参与判断。
 - 宿主模板升级不影响插件：插件只依赖 `dev.gpui.*`、`GPUIPluginRegistrar` 和 `GPUIPluginBinding` 这几个接口，生成的部分每次都重新生成。需要应用工程配合的地方（Gradle 模块、同步组路径、EntryAbility 转发、open_url 转发）由 mb 检测，缺了就报错并给出要加的代码。

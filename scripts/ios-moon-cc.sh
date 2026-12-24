@@ -14,7 +14,8 @@
 # 环境变量：GPUI_IOS_CLANG  GPUI_IOS_LIBTOOL  GPUI_IOS_TARGET  GPUI_IOS_SDKROOT
 #   GPUI_IOS_RUNTIME_INC（scripts/ios-runtime）  GPUI_IOS_GENERATED（moon 的 target 目录，规范化路径）
 #   GPUI_IOS_ENTRY（默认 gpui_moon_main）  GPUI_IOS_INCLUDE（框架的公开头文件目录 include）
-set -eu
+#   MOONBOW_PLUGIN_STATIC_LIBS（插件自带的静态库，每行一个路径，一起并进合并后的静态库）
+set -efu
 
 cc() {
   exec "$GPUI_IOS_CLANG" -target "$GPUI_IOS_TARGET" -isysroot "$GPUI_IOS_SDKROOT" "$@"
@@ -60,6 +61,13 @@ if [ "$compile" = 1 ]; then
 fi
 [ -n "$output" ] || cc "$@"
 
+if [ -n "${MOONBOW_PLUGIN_STATIC_LIBS:-}" ]; then
+  IFS='
+'
+  # shellcheck disable=SC2086
+  set -- "$@" $MOONBOW_PLUGIN_STATIC_LIBS
+  unset IFS
+fi
 # 链接。轮转参数：输入文件留在 "$@" 末尾，其余写入 flags，-o 及其值丢弃。
 flags=$(mktemp "${TMPDIR:-/tmp}/gpui-flags.XXXXXX")
 trap 'rm -f "$flags"' EXIT

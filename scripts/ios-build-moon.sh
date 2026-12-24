@@ -83,9 +83,11 @@ rsync -a --delete \
 # 模块和插件要链接的系统库。没有用 mb 构建过时两者都为空。
 members=
 plugin_flags=
+static_libs=
 if [ -n "${MOONBOW_PLUGINS:-}" ] && [ -f "$MOONBOW_PLUGINS" ]; then
   members=$(node "$GPUI_ROOT/scripts/lib/plugins.cjs" members "$MOONBOW_PLUGINS")
   plugin_flags=$(node "$GPUI_ROOT/scripts/lib/plugins.cjs" ldflags "$MOONBOW_PLUGINS")
+  static_libs=$(node "$GPUI_ROOT/scripts/lib/plugins.cjs" static "$MOONBOW_PLUGINS" "$platform" "$out/_build")
 fi
 printf 'members = [\n  "app",\n  "gpui",%s\n]\n' "${members:+
   $members,}" > "$out/ws/moon.work.tmp"
@@ -114,7 +116,7 @@ set -- env -i PATH="$PATH" HOME="$HOME" \
   GPUI_IOS_LIBTOOL="$(xcrun --sdk "$platform" --find libtool)" \
   GPUI_IOS_TARGET="$target" GPUI_IOS_SDKROOT="$sdkroot" \
   GPUI_IOS_RUNTIME_INC="$GPUI_ROOT/scripts/ios-runtime" GPUI_IOS_GENERATED="$out/_build" \
-  GPUI_IOS_INCLUDE="$out/ws/gpui/include"
+  GPUI_IOS_INCLUDE="$out/ws/gpui/include" MOONBOW_PLUGIN_STATIC_LIBS="$static_libs"
 for name in USER TMPDIR LANG DEVELOPER_DIR MOON_HOME http_proxy https_proxy all_proxy no_proxy \
   HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY \
   MOONBOW_BUILD_MODE MOONBOW_BUILD_NAME MOONBOW_BUILD_NUMBER MOONBOW_DEFINES_FILE; do
