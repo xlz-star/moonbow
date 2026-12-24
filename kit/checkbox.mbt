@@ -265,7 +265,9 @@ pub impl @ui.RenderOnce for Checkbox with fn render(self, window, app) {
     .border(1.0)
     .rounded(theme.radius.min(4.0))
   if has_content {
-    indicator.mt(box_size * 0.125) |> ignore
+    // 和第一行文字对齐
+    let shift = text_line_shift(window, text_size * 1.25)
+    indicator.mt((box_size * 0.125 + shift).max(0.0)) |> ignore
   }
   if self.disabled {
     let faded = if filled {

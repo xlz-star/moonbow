@@ -196,6 +196,12 @@ pub(all) struct KitStrings {
   carousel_next : String
   carousel_pause : String
   carousel_play : String
+  // ---- 下拉刷新 ----
+  /// 读屏里触发刷新的动作
+  pull_refresh : String
+  /// 开始刷新、刷新完成时的公告
+  pull_refreshing : String
+  pull_refreshed : String
   // ---- 表单 ----
   form_required : String
   /// 字符数不够，`{0}` 下限
@@ -365,6 +371,9 @@ pub fn KitStrings::en() -> KitStrings {
     carousel_next: "Next slide",
     carousel_pause: "Pause auto-play",
     carousel_play: "Resume auto-play",
+    pull_refresh: "Refresh",
+    pull_refreshing: "Refreshing",
+    pull_refreshed: "Refreshed",
     form_required: "This field is required",
     form_min_length: KitPlural::new(
       "Enter at least {0} characters",
@@ -508,6 +517,9 @@ pub fn KitStrings::zh() -> KitStrings {
     carousel_next: "下一张",
     carousel_pause: "暂停自动播放",
     carousel_play: "继续自动播放",
+    pull_refresh: "刷新",
+    pull_refreshing: "正在刷新",
+    pull_refreshed: "刷新完成",
     form_required: "此项必填",
     form_min_length: KitPlural::new("至少需要 {0} 个字符"),
     form_max_length: KitPlural::new("最多 {0} 个字符"),
@@ -641,6 +653,9 @@ pub fn KitStrings::zh_hant() -> KitStrings {
     carousel_next: "下一張",
     carousel_pause: "暫停自動播放",
     carousel_play: "繼續自動播放",
+    pull_refresh: "重新整理",
+    pull_refreshing: "正在重新整理",
+    pull_refreshed: "已重新整理",
     form_required: "此欄位必填",
     form_min_length: KitPlural::new("至少需要 {0} 個字元"),
     form_max_length: KitPlural::new("最多 {0} 個字元"),

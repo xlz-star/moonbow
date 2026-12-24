@@ -1397,6 +1397,7 @@ impl[D : TableDelegate] @ui.Render for TableState[D] with fn render(
   let entity = cx.entity()
   let rows_count = self.delegate.rows_count(app)
   let loading = self.delegate.loading(app)
+  self.update_text_growth(window)
   // 表格量出大小之后才能执行的滚动
   if self.bounds.height > 0.0 &&
     self.pending_scroll_to_row is Some((row, strategy)) {

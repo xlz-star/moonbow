@@ -443,6 +443,8 @@ fn tab_stop_index(
 priv struct TabContext {
   variant : TabVariant
   size : Size
+  /// 标签栏随文字放大长高多少，见 `TabBar::text_growth`
+  growth : Float
   selected : Bool
   /// 标签栏用滑动指示器表示选中
   indicator_active : Bool
@@ -528,8 +530,9 @@ fn Tab::build(
   }
   let radius = variant.radius(size)
   let inner_radius = variant.inner_radius(size)
-  let inner_height = variant.inner_height(size)
-  let height = variant.height(size)
+  let icon_width = variant.inner_height(size) * 1.25
+  let inner_height = variant.inner_height(size) + ctx.growth
+  let height = variant.height(size) + ctx.growth
   let folder = variant is Folder
   let metrics = FolderTabMetrics::new(size)
   let text_size = tab_text_size(size)
@@ -619,8 +622,8 @@ fn Tab::build(
   if icon_only {
     // `flex_1` 把基准宽度清零，光有 `w` 会缩成图标那么宽；`min_w` 守住要的宽度
     inner
-    .w(inner_height * 1.25)
-    .min_w(inner_height * 1.25)
+    .w(icon_width)
+    .min_w(icon_width)
     .child(
       @icons.icon(self.icon.unwrap()).size(tab_icon_size(size)).decorative(),
     )
@@ -1016,6 +1019,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
   let menu_metas : Array[TabMenuMeta] = []
   let menu_names : Array[String?] = []
   let strip_items : Array[@ui.AnyElement] = []
+  let growth = self.text_growth(window)
   for ix, tab in self.tabs {
     let is_selected = ix == selected
     // 标签栏的点击处理取代标签自己的；点击先把标签滚进可见范围
@@ -1046,6 +1050,7 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
     let ctx : TabContext = {
       variant,
       size,
+      growth,
       selected: is_selected,
       indicator_active: has_indicator,
       indicator_ready,
@@ -1285,6 +1290,16 @@ pub impl @ui.RenderOnce for TabBar with fn render(self, window, app) {
 }
 
 ///|
+/// 标签栏随文字放大长高多少；所有标签都只有图标时是 0。
+fn TabBar::text_growth(self : TabBar, window : @ui.Window) -> Float {
+  if self.tabs.any(tab => tab.label is Some(_) || !tab.children.is_empty()) {
+    text_growth(window, tab_text_size(self.size) * 1.25)
+  } else {
+    0.0
+  }
+}
+
+///|
 /// 滑动指示器：选中的标记，切换时用弹簧滑到新标签（宽度也跟着变）。返回元素和
 /// 当前的切换次数。上一帧还没量出标签的位置时返回 `None`。弹簧记着指示器自己的
 /// 位置和速度，所以滑到一半又切换，是从它现在的位置转向，而不是重来。
@@ -1315,7 +1330,7 @@ fn TabBar::indicator(
     Segmented => {
       let pill = @ui.div()
         .w_full()
-        .h(variant.inner_height(size))
+        .h(variant.inner_height(size) + self.text_growth(window))
         .bg(theme.tokens.background)
         .rounded(variant.inner_radius(size))
       raised_shadow(pill) |> ignore

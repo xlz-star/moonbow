@@ -281,6 +281,10 @@ pub impl @ui.RenderOnce for Pagination with fn render(self, window, app) {
   let total = self.total_pages
   let current = self.current_page.clamp(min=1, max=total)
   let root = h_flex().id(self.id).flex_row_dir(app).px(8.0).py(8.0).gap(4.0)
+  if window.text_scale() > 1.0 {
+    // 文字放大后一行可能放不下：换行，不伸到外面去
+    root.flex_wrap() |> ignore
+  }
   let text = if window.accessibility_recording() {
     Some(KitStrings::of(window))
   } else {

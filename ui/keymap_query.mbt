@@ -73,9 +73,11 @@ pub fn Action::unbound_action(self : Action) -> Action? {
 /// 绑定 `binding` 的按键序列和输入 `typed`（已按下的按键）的关系：序列比输入短或者
 /// 前面几个按键对不上时为 `None`；对得上时 `Some(true)` 表示输入只是序列的前缀（还要
 /// 继续按），`Some(false)` 表示输入就是整个序列（与 GPUI 的 `match_keystrokes` 相同）。
+/// `by_position` 为真时，非拉丁布局的按键也按 `Keystroke::latin_position` 比。
 fn KeyBinding::match_keystrokes(
   self : KeyBinding,
   typed : Array[Keystroke],
+  by_position~ : Bool = false,
 ) -> Bool? {
   let total = 1 + self.follow_up.length()
   if total < typed.length() {
@@ -83,7 +85,11 @@ fn KeyBinding::match_keystrokes(
   }
   for i, event in typed {
     let target = if i == 0 { self.keystroke } else { self.follow_up[i - 1] }
-    if !target.matches(event) {
+    if !target.matches(event) &&
+      !(by_position &&
+      target.code is None &&
+      event.latin_position() == Some(target.key) &&
+      target.modifiers == event.modifiers) {
       return None
     }
   }
@@ -123,6 +129,9 @@ fn unbinds(unbinder : KeyBinding, binding : KeyBinding) -> Bool {
 /// - `pending`：还有更长的、生效的绑定以 `input` 为前缀。比 `bindings` 里第一个绑定
 ///   优先级低的前缀不算（后登记的短绑定盖过先登记的长序列）；`no_action()` 或 `unbind(..)`
 ///   取消了的序列也不算。
+///
+/// 没有绑定按实际字符对得上时，非拉丁布局的按键再按它在美式键盘上的位置试一次，见
+/// `Keystroke::latin_position`。
 fn resolve_input(
   bindings : Array[KeyBinding],
   input : Array[Keystroke],
@@ -130,17 +139,27 @@ fn resolve_input(
 ) -> Resolution {
   let matched : Array[(Int32, Int32, Int32, KeyBinding)] = []
   let partial : Array[(Int32, Int32, KeyBinding)] = []
-  for i, binding in bindings {
-    guard binding.match_keystrokes(input) is Some(is_partial) else { continue }
-    let depth = score_of(binding)
-    if depth < 0 {
-      continue
+  let collect = (by_position : Bool) => {
+    for i, binding in bindings {
+      guard binding.match_keystrokes(input, by_position~) is Some(is_partial) else {
+        continue
+      }
+      let depth = score_of(binding)
+      if depth < 0 {
+        continue
+      }
+      if is_partial {
+        partial.push((binding.source.rank(), i, binding))
+      } else {
+        matched.push((depth, binding.source.rank(), i, binding))
+      }
     }
-    if is_partial {
-      partial.push((binding.source.rank(), i, binding))
-    } else {
-      matched.push((depth, binding.source.rank(), i, binding))
-    }
+  }
+  collect(false)
+  if matched.is_empty() &&
+    partial.is_empty() &&
+    input.iter().any(stroke => stroke.latin_position() is Some(_)) {
+    collect(true)
   }
   matched.sort_by((a, b) => {
     if a.0 != b.0 {

@@ -767,9 +767,11 @@ fn SettingItem::title_id(self : SettingItem) -> String {
 }
 
 ///|
-/// 一个设置项：左边标题说明，右边控件；`vertical` 时控件在下面。
+/// 一个设置项：左边标题说明，右边控件；`vertical` 或 `stacked`（一行放不下）时控件在
+/// 下面。
 fn SettingItem::build(
   self : SettingItem,
+  stacked : Bool,
   window : @ui.Window,
   app : @ui.App,
   text : KitStrings,
@@ -799,14 +801,15 @@ fn SettingItem::build(
     heading.child(note) |> ignore
   }
   let controls = dir_row(app).gap(8.0).flex_none()
-  if self.vertical {
+  let vertical = self.vertical || stacked
+  if vertical {
     controls.w_full() |> ignore
   }
   if self.dirty && self.on_reset is Some(reset) {
     let button = @ui.div()
       .flex_none()
       .px(8.0)
-      .h(24.0)
+      .h(fit_text_height(window, 24.0, 12.0 * 1.4))
       .flex()
       .items_center()
       .gap(4.0)
@@ -830,7 +833,7 @@ fn SettingItem::build(
     controls.child(button) |> ignore
   }
   controls.child(self.control(window, app)) |> ignore
-  let row = if self.vertical {
+  let row = if vertical {
     v_flex().gap(8.0).child(heading).child(controls)
   } else {
     dir_row(app).gap(16.0).child(heading).child(controls)
@@ -1144,6 +1147,8 @@ fn SettingsState::build_content(
     ),
   )
   |> ignore
+  // 窄窗口里大号文字和控件排在一行会把标题挤成一字一行
+  let stacked = compact && window.text_scale() >= 1.5
   for hit in page.filter(self.query).unwrap_or([]) {
     let group = page.groups[hit.group]
     let box = v_flex()
@@ -1153,7 +1158,7 @@ fn SettingsState::build_content(
       .bg(c.background)
     for k in 0..<hit.items.length() {
       let item = group.items[hit.items[k]]
-      let row = item.build(window, app, text)
+      let row = item.build(stacked, window, app, text)
       if k > 0 {
         row.border_t(1.0).border_color(c.border) |> ignore
       }
@@ -1209,9 +1214,9 @@ pub impl @ui.Render for SettingsState with fn render(self, window, cx) {
   } else {
     window.viewport_size().0
   }
-  let narrow = (width : Float) => {
-    width < self.sidebar_width + setting_min_content
-  }
+  // 文字放大后内容要的宽度跟着变大
+  let min_content = setting_min_content * window.text_scale().max(1.0)
+  let narrow = (width : Float) => width < self.sidebar_width + min_content
   let compact = narrow(width)
   let layout = if compact {
     v_flex().id("\{self.id}-body").overflow_y_scroll(self.scroll)

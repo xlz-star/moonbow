@@ -61,13 +61,44 @@ impl Element for UniformList with fn request_layout(self, window) {
 }
 
 ///|
+/// 行高变了（文字倍数变化、切换紧凑排列）时，顶上的行和它滚出去的比例不变。滚动位置
+/// 在两帧之间被改过就不换算：用户滚过，或者调用方已经按新行高算好了（表格、树）。
 impl Element for UniformList with fn prepaint(self, bounds, window) {
+  guard self.container.scroll is Some(scroll) else {
+    return Element::prepaint(self.container, bounds, window)
+  }
+  if scroll.row_height > 0.0 &&
+    scroll.row_height != self.item_height &&
+    scroll.offset == scroll.row_offset {
+    let inset = self.container.style.padding.top
+    if scroll.offset > inset {
+      scroll.offset = inset +
+        (scroll.offset - inset) * self.item_height / scroll.row_height
+    }
+  }
   Element::prepaint(self.container, bounds, window)
+  scroll.row_height = self.item_height
+  scroll.row_offset = scroll.offset
 }
 
 ///|
 impl Element for UniformList with fn paint(self, bounds, window) {
   Element::paint(self.container, bounds, window)
+}
+
+///|
+/// 一行按 `width` x `height` 单独布局，放到 (`x`, `y`)。
+fn prepaint_row(
+  row : AnyElement,
+  root : LayoutRoot,
+  x : Float,
+  y : Float,
+  width : Float,
+  height : Float,
+  window : Window,
+) -> Unit {
+  row.layout_as_root(root, Definite(width), Definite(height), window) |> ignore
+  row.prepaint_at(x, y, window)
 }
 
 ///|
@@ -80,6 +111,9 @@ impl Element for UniformList with fn paint(self, bounds, window) {
 /// 每行单独布局在宽为内容宽度（容器去掉边框和内边距）、高为 `item_height` 的
 /// 块里，行之间没有间距（需要的话算进行高）。
 ///
+/// `sticky_headers` 是分组标题的行号，升序：滚动时当前分组的标题停在顶边，被下一组的
+/// 标题推走，和 `list` 的相同。标题也占一行，高 `item_height`。
+///
 /// 例：`div().flex_1() |> uniform_list(scroll, 10000, 32.0, (start, end) => Array::makei(end - start, i => row(start + i)))`
 pub fn[E : IntoElement] uniform_list(
   container : Div,
@@ -87,6 +121,7 @@ pub fn[E : IntoElement] uniform_list(
   item_count : Int32,
   item_height : Float,
   render : (Int32, Int32) -> Array[E],
+  sticky_headers~ : Array[Int32] = no_sticky_headers,
 ) -> AnyElement {
   guard item_height > 0.0 else { abort("uniform_list 的行高必须大于 0") }
   let container = container.overflow_y_scroll(scroll)
@@ -126,23 +161,95 @@ pub fn[E : IntoElement] uniform_list(
         }
       }
       let rows = []
-      for i, row in render(start, end) {
-        let index = start + i
-        let row = row.into_any()
-        row.layout_as_root(
-          roots.root(index, window),
-          Definite(width),
-          Definite(item_height),
-          window,
-        )
-        |> ignore
-        row.prepaint_at(
-          left,
-          top + Float::from_int(index) * item_height,
-          window,
-        )
-        rows.push(row)
+      let (pinned, pinned_y) = if sticky_headers.is_empty() {
+        (-1, 0.0F)
+      } else {
+        pinned_row(sticky_headers, bounds.y + border.top, top, item_height)
       }
+      if pinned < 0 {
+        for i, row in render(start, end) {
+          let index = start + i
+          let row = sticky_heading(
+            row.into_any(),
+            index,
+            sticky_headers,
+            window,
+          )
+          prepaint_row(
+            row,
+            roots.root(index, window),
+            left,
+            top + Float::from_int(index) * item_height,
+            width,
+            item_height,
+            window,
+          )
+          rows.push(row)
+        }
+        return rows
+      }
+      let mut header : AnyElement? = None
+      // 标题盖住的那一条不能点到下面的行：命中区域按标题以下的部分裁剪
+      let covered = @scene.Bounds::new(
+        bounds.x,
+        visible.y,
+        bounds.width,
+        (pinned_y + item_height - visible.y).max(0.0),
+      )
+      let below = @scene.Bounds::new(
+        visible.x,
+        covered.bottom(),
+        visible.width,
+        (visible.bottom() - covered.bottom()).max(0.0),
+      )
+      window.with_content_mask(below, () => {
+        for i, row in render(start, end) {
+          let index = start + i
+          let row = sticky_heading(
+            row.into_any(),
+            index,
+            sticky_headers,
+            window,
+          )
+          if index == pinned {
+            header = Some(row)
+            continue
+          }
+          prepaint_row(
+            row,
+            roots.root(index, window),
+            left,
+            top + Float::from_int(index) * item_height,
+            width,
+            item_height,
+            window,
+          )
+          rows.push(row)
+        }
+      })
+      let header = match header {
+        Some(header) => header
+        None =>
+          sticky_heading(
+            render(pinned, pinned + 1)[0].into_any(),
+            pinned,
+            sticky_headers,
+            window,
+          )
+      }
+      if window.a11y_on {
+        window.a11y_occluder(covered)
+      }
+      prepaint_row(
+        header,
+        roots.root(pinned, window),
+        left,
+        pinned_y,
+        width,
+        item_height,
+        window,
+      )
+      rows.push(header)
       rows
     },
   )

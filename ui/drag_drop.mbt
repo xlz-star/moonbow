@@ -68,6 +68,8 @@ priv struct AnyDrag {
   mut cursor_style : CursorStyle?
   /// 拖动结束时清理：清掉钥匙里的值、释放预览视图
   clear : () -> Unit
+  /// 能拖到别的应用时的内容，见 `drag_out.mbt`；交出去过或不支持时换成 `None`
+  mut out : DragOutSource?
 }
 
 ///|
@@ -116,6 +118,8 @@ priv struct CanDrop {
 /// 一个元素上的拖放设置。没有拖放监听者的元素这个字段是 `None`。
 priv struct DragDrop {
   mut source : DragSource?
+  /// 拖到别的应用时的内容，见 `Div::drag_out`
+  mut out : DragOutSource?
   moves : Array[DragMoveListener]
   overs : Array[DragOverStyle]
   group_overs : Array[GroupDragOver]
@@ -127,6 +131,7 @@ priv struct DragDrop {
 fn DragDrop::new() -> DragDrop {
   {
     source: None,
+    out: None,
     moves: [],
     overs: [],
     group_overs: [],
@@ -207,6 +212,7 @@ pub fn[T, V : Render] Div::on_drag(
           kind.value = None
           app.release(preview)
         },
+        out: None,
       }
     },
   })
@@ -400,11 +406,15 @@ fn DragDrop::register(
               }
               let drag = (source.begin)(offset, window, app)
               drag.cursor_style = cursor
+              if self.out is Some(out) && out.key == drag.key {
+                drag.out = Some(out)
+              }
               app.active_drag = Some(drag)
               // 按下的元素不再算按住（也不会在松开时点击）
               window.release_presses()
               window.refresh()
               window.stop_propagation()
+              window.update_drag_out(e.position, starting=true)
             }
           }
         _ => ()
@@ -497,6 +507,8 @@ fn App::end_active_drag(self : App) -> Bool {
 /// 窗口左上角，预绘制时再挪到鼠标旁边。
 fn Window::request_drag_preview(self : Window) -> (AnyElement, LayoutId)? {
   guard self.app.active_drag is Some(drag) else { return None }
+  // 交给系统之后预览由系统画，拖回来也一样
+  guard self.app.drag_out is None else { return None }
   guard self.mouse_position is Some(_) else { return None }
   let element = (drag.preview)()
   let id = element.request_layout(self)
@@ -560,6 +572,7 @@ fn App::begin_external_drag(self : App, paths : Array[String]) -> Unit {
     cursor_offset: { x: 0.0, y: 0.0, },
     cursor_style: None,
     clear: () => external_paths.value = None,
+    out: None,
   })
 }
 

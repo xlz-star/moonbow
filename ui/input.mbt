@@ -136,17 +136,27 @@ pub(all) enum DispatchPhase {
 ///|
 /// 一次按键。`key` 是不受 Shift 影响的键名（小写字母、符号或 `enter`、`tab`、
 /// `escape`、`backspace`、`delete`、`space`、`left`、`right`、`up`、`down`、
-/// `home`、`end`、`pageup`、`pagedown`），`key_char` 是这次按键实际输入的字符。
+/// `home`、`end`、`pageup`、`pagedown`），按当前键盘布局取：法语键盘上美式 Q 的位置是
+/// `a`。`key_char` 是这次按键实际输入的字符。
+///
+/// `code` 是物理键位，写法同网页的 `KeyboardEvent.code`（`KeyZ`、`BracketLeft`），和布局
+/// 无关；宿主不知道时（软键盘）为 `None`。绑定里有 `code` 时按键位匹配，见
+/// `Keystroke::parse`。
 #derive(Eq, Debug)
 pub(all) struct Keystroke {
   modifiers : Modifiers
   key : String
   key_char : String?
+  code : String?
 }
 
 ///|
 /// 解析 `cmd-shift-a` 这样的按键描述。修饰键写法：`ctrl` / `control`、
 /// `alt` / `option`、`shift`、`cmd` / `super` / `platform`。
+///
+/// 按键写在方括号里表示物理键位：`cmd-[KeyZ]` 是美式键盘上 Z 的位置，不管当前布局在那里
+/// 是什么字符；`key` 取它在美式键盘上的键名。
+///
 /// 绑定是写在代码里的常量，写错属于程序缺陷，直接中止。
 pub fn Keystroke::parse(source : String) -> Keystroke {
   let parts = source.split("-").map(p => p.to_owned()).to_array()
@@ -159,6 +169,17 @@ pub fn Keystroke::parse(source : String) -> Keystroke {
     parts.pop().unwrap_or("")
   }
   guard !key.is_empty() else { abort("按键描述缺少按键：\{source}") }
+  let (key, code) = if key.length() > 2 &&
+    key.has_prefix("[") &&
+    key.has_suffix("]") {
+    let code = key[1:key.length() - 1].to_owned()
+    guard us_key(code) is Some(key) else {
+      abort("按键描述里有不认识的物理键位 `\{code}`：\{source}")
+    }
+    (key, Some(code))
+  } else {
+    (key, None)
+  }
   let mut control = false
   let mut alt = false
   let mut shift = false
@@ -173,28 +194,54 @@ pub fn Keystroke::parse(source : String) -> Keystroke {
         abort("按键描述里有不认识的修饰键 `\{part}`：\{source}")
     }
   }
-  { modifiers: { control, alt, shift, platform, }, key, key_char: None, }
+  { modifiers: { control, alt, shift, platform, }, key, key_char: None, code, }
 }
 
 ///|
 /// 绑定 `self` 是否匹配实际按键 `event`：键名和修饰键都相同，
-/// 或者绑定写的就是输入出来的字符（如 `+`），此时忽略 Shift。
+/// 或者绑定写的就是输入出来的字符（如 `+`），此时忽略 Shift。绑定写的是物理键位时只比
+/// 键位和修饰键；`event` 没有键位（软键盘）时退回按键名比较。
 pub fn Keystroke::matches(self : Keystroke, event : Keystroke) -> Bool {
+  if self.code is Some(code) && event.code is Some(pressed) {
+    return code == pressed && self.modifiers == event.modifiers
+  }
   if self.key == event.key && self.modifiers == event.modifiers {
     return true
   }
   // 按输入字符匹配只用于 Shift 打出来的符号（`=` 键打出 `+`），此时忽略 Shift；
   // 字符就是按键本身时（`cmd-z` 的 `z`）必须连 Shift 一起精确匹配，否则
-  // `cmd-z` 会被 `cmd-shift-z` 的绑定截走
+  // `cmd-z` 会被 `cmd-shift-z` 的绑定截走。俄语等布局按着 Cmd 时 macOS 给出拉丁字母（`я` 键
+  // 打出 `z`），那是字母，也要比 Shift
   match event.key_char {
     Some(ch) =>
       ch != event.key &&
       ch == self.key &&
+      (!is_latin_letter(ch) || self.modifiers.shift == event.modifiers.shift) &&
       self.modifiers.control == event.modifiers.control &&
       self.modifiers.alt == event.modifiers.alt &&
       self.modifiers.platform == event.modifiers.platform
     None => false
   }
+}
+
+///|
+fn is_latin_letter(key : String) -> Bool {
+  key.length() == 1 && key.get_char(0) is Some('a'..<='z')
+}
+
+///|
+/// 键盘布局打不出拉丁字母（俄语、希腊语、希伯来语……）时，带修饰键的按键按它在美式键盘上的
+/// 位置当作哪个字母：`cmd-я` 是 `cmd-z`。只换字母键：德语的 `ö` 在美式分号的位置，但分号在
+/// 德语键盘上另有按法。没按修饰键是在打字，不换；Ctrl 和 Alt 一起按可能是 AltGr，也不换。
+fn Keystroke::latin_position(self : Keystroke) -> String? {
+  let m = self.modifiers
+  guard (m.control != m.alt || m.platform) &&
+    self.code is Some(code) &&
+    self.key.get_char(0) is Some(c) &&
+    c.to_int() >= 0x80 else {
+    return None
+  }
+  us_key(code).bind(key => if is_latin_letter(key) { Some(key) } else { None })
 }
 
 ///|

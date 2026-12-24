@@ -185,6 +185,29 @@ pub fn Div::tab_index(self : Div, index : Int32) -> Div {
 }
 
 ///|
+/// 自绘标题栏的空白处：按住能拖动窗口。Wayland 只在按下的那一刻允许应用发起拖动，宿主要提前
+/// 知道哪里能拖（`Window::is_drag_area`）；其余平台由 `WindowChrome::start_move` 发起，不看它。
+/// `kit` 的 `TitleBar` 已经加上。
+pub fn Div::window_drag_area(self : Div) -> Div {
+  self.ia().window_drag = true
+  self
+}
+
+///|
+/// 窗口坐标 `position` 处最上层的元素是不是 `Div::window_drag_area`，按最近一帧算。
+pub fn Window::is_drag_area(self : Window, position : Point) -> Bool {
+  if self.is_blocked() {
+    return false
+  }
+  for i = self.hitboxes.length() - 1; i >= 0; i = i - 1 {
+    if self.hitboxes[i].contains(position) {
+      return self.hitboxes[i].window_drag
+    }
+  }
+  false
+}
+
+///|
 /// 元素是不是 Tab 停靠点（与 GPUI 的 `tab_stop` 相同）。设为假时元素仍留在 Tab
 /// 顺序里，只是 Tab 不会停在它上面：可以聚焦这个容器再 `Window::focus_next`，
 /// 焦点进到它里面的第一个停靠点。只对自建焦点句柄的元素有效，要和 `Div::tab_index`

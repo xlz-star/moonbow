@@ -25,6 +25,8 @@ priv struct Hitbox {
   mut focus : Int32
   /// 元素能点，见 `Window::clickable_contains`
   mut clickable : Bool
+  /// 按住能拖动窗口，见 `Div::window_drag_area`
+  mut window_drag : Bool
 }
 
 ///|
@@ -38,6 +40,8 @@ priv struct DispatchNode {
   focus_id : Int32?
   context : KeyContext?
   key_down : Array[(KeyDownEvent, Window, App) -> Unit]
+  /// 捕获阶段的按下，和两个阶段的松开，见 `key_up.mbt`
+  keys : KeyListeners?
   actions : Array[(Action, (Window, App) -> Unit)]
   capture_actions : Array[(Action, (Window, App) -> Unit)]
   /// 节点的焦点句柄，`focus_id` 就是它的编号
@@ -56,6 +60,7 @@ fn root_dispatch_node() -> DispatchNode {
     focus_id: None,
     context: None,
     key_down: [],
+    keys: None,
     actions: [],
     capture_actions: [],
     focus: None,
@@ -240,7 +245,7 @@ fn Window::is_pressed(self : Window, global_id : String) -> Bool {
 ///|
 /// 元素进入按下样式生效的状态，和 `press` 分开：按下的默认动作被阻止时元素照样
 /// 算按下（点击照常），只是不画按下样式。
-fn Window::activate(self : Window, global_id : String, view : Int32) -> Unit {
+fn Window::show_active(self : Window, global_id : String, view : Int32) -> Unit {
   self.activated.set(global_id, view)
   self.redraw_view(view)
 }
@@ -295,6 +300,7 @@ pub fn Window::insert_hitbox(
     view: self.painting_view,
     focus: -1,
     clickable: false,
+    window_drag: false,
   })
   HitboxId(id)
 }
@@ -445,6 +451,13 @@ pub fn Window::mouse_position(self : Window) -> Point? {
 /// 松开之前先投递按下引起的焦点变化：触屏轻点和很快的点击在同一帧里按下又松开，
 /// 等到帧末再投递，失去焦点的回调会晚于按钮的点击。
 pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
+  if self.is_blocked() {
+    // 按在被模态子窗口挡住的窗口上：提醒用户先处理子窗口
+    if event is Down(_) {
+      self.activate()
+    }
+    return
+  }
   if event is Up(_) {
     self.app.update(() => {
       self.update_focus_traps()
@@ -485,14 +498,16 @@ pub fn Window::dispatch_mouse_event(self : Window, event : MouseEvent) -> Unit {
       // 没起动的拖动作废：之后移动再远也不会开始
       if e.button is Left {
         self.pending_drag.clear()
+        self.app.release_drag_out()
       }
       self.release_presses()
     }
     // 拖动期间：移动让窗口重绘，预览跟着鼠标；松开结束拖动（放下的元素在冒泡阶段
     // 已经取走了载荷）
     if self.app.has_active_drag() {
-      if event is Move(_) {
+      if event is Move(e) {
         self.refresh()
+        self.update_drag_out(e.position)
       } else if event is Up(_) {
         self.app.end_active_drag() |> ignore
         self.refresh()
@@ -544,8 +559,16 @@ fn Window::release_presses(self : Window) -> Unit {
 /// - `Submit`：按一次左键松开分发；文件拖动正在进行时，载荷换成平台这时送来
 ///   的路径（与 GPUI 不同：那里放下事件不带路径）。没有元素接收时载荷也随之作废
 /// - `Exited`：拖动作废。鼠标留在窗口外，所以悬停也一并清掉
+///
+/// 从这个应用拖出去的东西（`Div::drag_out`）回到窗口里时也走这里，恢复原来的拖动。
 pub fn Window::dispatch_file_drop(self : Window, event : FileDropEvent) -> Unit {
+  if self.is_blocked() {
+    return
+  }
   self.app.update(() => {
+    if self.return_drag_out(event) {
+      return
+    }
     match event {
       Entered(paths~, position~) => {
         if !self.app.has_active_drag() {
@@ -601,6 +624,9 @@ pub fn Window::set_active(self : Window, active : Bool) -> Unit {
       self.cancel_pointers()
       self.end_touch_selection()
       self.cancel_gestures(self.gestures.target)
+      // 系统只把松开送给有键盘焦点的窗口
+      self.release_keys()
+      self.dismiss_popups()
     }
     self.active = active
     self.focus_revision += 1
@@ -715,6 +741,7 @@ fn Window::push_dispatch_node(
   actions : Array[(Action, (Window, App) -> Unit)],
   capture_actions : Array[(Action, (Window, App) -> Unit)],
   focus_listeners : Array[FocusNodeListener],
+  keys? : KeyListeners,
   trap? : FocusTrap,
 ) -> Unit {
   self.next_dispatch_nodes.push({
@@ -724,6 +751,7 @@ fn Window::push_dispatch_node(
     focus_listeners,
     context,
     key_down,
+    keys,
     actions,
     capture_actions,
     trap,
@@ -851,10 +879,17 @@ pub fn Window::dispatch_action(self : Window, action : Action) -> Bool {
 /// 分发按键：先把它和挂起的按键序列一起匹配（`key_sequence.mbt`），序列还没走完就
 /// 挂起、吃掉这次按键；整体匹配到绑定时按优先级依次分发它们的动作，有人处理就停
 /// （与 GPUI 一致：优先的动作没人注册时轮到下一个）；都没人处理时，从焦点元素向外
-/// 调用 `on_key_down` 监听者。随后 Tab 切换焦点，单按 Escape 交给顶层返回处理器。
-/// 返回事件是否被处理。
+/// 调用 `capture_key_down`、`on_key_down` 监听者。随后 Tab 切换焦点，单按 Escape 交给顶层
+/// 返回处理器。返回事件是否被处理。
+///
+/// 宿主之后要用 `Window::dispatch_key_up` 送松开；软键盘这类没有松开的用
+/// `Window::dispatch_soft_key`。
 pub fn Window::dispatch_key_down(self : Window, event : KeyDownEvent) -> Bool {
+  if self.is_blocked() {
+    return false
+  }
   self.app.update(() => {
+    self.hold_key(event)
     self.default_prevented = false
     self.set_input_modality(true)
     let m = event.keystroke.modifiers

@@ -302,7 +302,7 @@ pub impl @ui.RenderOnce for TimeField with fn render(self, window, app) {
     .border(1.0)
     .border_color(if self.invalid { c.danger } else { c.input })
     .rounded(radius)
-    .h(self.size.input_height())
+    .h(self.size.fit_input_height(window))
     .text_size(text_size)
     .px(4.0)
   if self.width is Some(width) {
@@ -447,8 +447,10 @@ pub impl @ui.RenderOnce for TimeField with fn render(self, window, app) {
 // ---- 弹出的选择面板 ----
 
 ///|
-/// 面板里一列的一格高度。
-let time_picker_row_height : Float = 28.0
+/// 面板里一列的一格高度，文字放大时跟着长。
+fn time_picker_row_height(window : @ui.Window) -> Float {
+  fit_text_height(window, 28.0, rem(0.875) * 1.4)
+}
 
 ///|
 /// 一列能看到几格。
@@ -587,14 +589,23 @@ fn time_picker_column(
   apply : (TimeSegment, Int32, @ui.Window, @ui.App) -> Unit,
   am_pm : Array[String],
   text : KitStrings?,
+  window : @ui.Window,
 ) -> @ui.Div {
   let theme = Theme::global()
   let c = theme.colors
   let (min, max) = editor.bounds(segment)
   let current = editor.value(segment)
+  let row_height = time_picker_row_height(window)
+  let mut list_height = row_height * time_picker_visible_rows
+  if window.text_scale() > 1.0 {
+    // 格子变高后少露几格，面板不超出窗口
+    let room = window.overlay_area(@scene.Bounds::new(0.0, 0.0, 0.0, 0.0)).height *
+      0.6
+    list_height = list_height.min(room.max(row_height * 2.0))
+  }
   let list = v_flex()
     .id("\{picker.id}-\{segment.name()}-list")
-    .h(time_picker_row_height * time_picker_visible_rows)
+    .h(list_height)
     .overflow_y_scroll(scroll)
     .p(2.0)
     .gap(2.0)
@@ -609,8 +620,8 @@ fn time_picker_column(
     }
     let cell = h_flex()
       .id("\{picker.id}-\{segment.name()}-\{value}")
-      .h(time_picker_row_height - 2.0)
-      .w(44.0)
+      .h(row_height - 2.0)
+      .w(44.0 + text_growth(window, 28.0))
       .flex_none()
       .justify_center()
       .rounded(theme.radius)
@@ -695,7 +706,9 @@ pub impl @ui.RenderOnce for TimePicker with fn render(self, window, app) {
           let (min, _) = editor.bounds(segment)
           let at = Float::from_int((editor.value(segment) - min).to_int())
           if scroll.max_offset() > 0.0 {
-            scroll.scroll_to((at - 2.0).max(0.0) * time_picker_row_height)
+            scroll.scroll_to(
+              (at - 2.0).max(0.0) * time_picker_row_height(window),
+            )
           }
         }
         row.child(
@@ -707,6 +720,7 @@ pub impl @ui.RenderOnce for TimePicker with fn render(self, window, app) {
             apply,
             KitStrings::of(window).am_pm,
             text,
+            window,
           ),
         )
         |> ignore

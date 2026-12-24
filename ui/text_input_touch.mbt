@@ -17,13 +17,14 @@ fn TextInput::touch_select(
   cx : Context[TextInput],
 ) -> Unit {
   window.focus(self.focus.id)
+  let index = position.map(point => self.index_for_mouse(point))
   if self.marked is Some(_) {
-    self.marked = None
+    self.accept_composition(cx)
     self.last_edit = None
     window.reset_ime()
   }
-  if position is Some(point) {
-    let index = self.index_for_mouse(point)
+  if position is Some(point) && index is Some(index) {
+    let index = index.min(self.content.length())
     let length = self.content.length()
     // 点在行尾的空白处（文字之外）：只放光标
     let beyond = self.layout is Some(_) &&

@@ -22,14 +22,77 @@ pub type MeasureFn = (Float?, Float?, AvailableSpace, AvailableSpace) -> (
 /// 继承到当前元素的文字样式和颜色。
 #derive(Eq, Debug)
 pub(all) struct ResolvedText {
+  /// 生效的样式：字号和行高已经乘过 `scale`，直接交给文本系统排版
   style : @text.TextStyle
   color : @scene.Rgba
   /// 不换行：文字排成一行（`Div::whitespace_nowrap`）
   nowrap : Bool
   /// 超出宽度时截短并加省略号，否则只裁剪（`Div::text_ellipsis`）
   ellipsis : Bool
+  /// 截短时省略号放在哪里（`Div::text_ellipsis_middle` 等）
+  ellipsis_at : @text.EllipsisAt
+  /// 最多几行，0 表示不限（`Div::line_clamp`）
+  max_lines : Int32
+  /// 代替 `color` 给文字着色的渐变（`Div::text_gradient`）
+  fill : @scene.Background?
   /// 每一行在文字元素宽度里的水平对齐
   align : @text.TextAlign
+  /// 文字缩放倍数，见 `Window::text_scale`
+  scale : Float
+  /// 没乘倍数的字号和行高：子元素从它们继承，倍数因此只乘一次
+  font_size : Float
+  line_height : Float
+}
+
+///|
+/// 排版时最多几行，超出的截短并加省略号；0 表示不截短。不换行又要省略号时是一行，
+/// `line_clamp` 比单独的 `text_ellipsis` 优先。
+fn ResolvedText::line_limit(self : ResolvedText) -> Int32 {
+  if self.nowrap && self.ellipsis {
+    1
+  } else if self.max_lines > 0 {
+    self.max_lines
+  } else if self.ellipsis {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+/// 省略号的位置：只有要求了省略号的单行文字才能不在末尾。
+fn ResolvedText::ellipsis_place(self : ResolvedText) -> @text.EllipsisAt {
+  if self.ellipsis {
+    self.ellipsis_at
+  } else {
+    End
+  }
+}
+
+///|
+/// 截短的方式相同，换行方式也相同。
+fn ResolvedText::same_lines(self : ResolvedText, other : ResolvedText) -> Bool {
+  let limit = self.line_limit()
+  limit == other.line_limit() &&
+  self.nowrap == other.nowrap &&
+  (limit != 1 || self.ellipsis_place() == other.ellipsis_place())
+}
+
+///|
+/// 换成 `scale` 倍，从没乘倍数的字号和行高重新算。
+fn ResolvedText::scaled_to(self : ResolvedText, scale : Float) -> ResolvedText {
+  if scale == self.scale {
+    return self
+  }
+  {
+    ..self,
+    style: {
+      ..self.style,
+      font_size: self.font_size * scale,
+      line_height: self.line_height * scale,
+    },
+    scale,
+  }
 }
 
 ///|
@@ -56,8 +119,8 @@ struct Window {
   atlas : @scene.Atlas
   /// 矢量图形（路径、SVG 图标）的光栅化缓存，图块放在 `atlas` 里
   vectors : @vector.VectorCache
-  /// 图片的加载状态（按 `ImageSource::cache_key`），见 `image.mbt`
-  images : @hashmap.HashMap[String, ImageState]
+  /// 图片的加载状态和像素，见 `image_cache.mbt`
+  images : WindowImages
   scene : @scene.Scene
   mut scale : Float
   /// 当前登记布局节点的布局树：平时是元素树的那棵，缓存视图重画内容时换成
@@ -96,6 +159,12 @@ struct Window {
   platform_views : PlatformViews
   /// 触屏文字选择：手柄、编辑菜单和放大镜，见 `touch_selection.mbt`
   touch_sel : TouchSelection
+  /// 超出窗口的弹层，见 `popup_surface.mbt`
+  popups : PopupSurfaces
+  /// 位置、大小和状态，见 `window_placement.mbt`
+  placement_state : WindowPlacementState
+  /// 种类、父子窗口和排队的命令，见 `window_control.mbt`
+  relations : WindowRelations
   // 首次录制转场页时，子树只输出图元。
   mut inert : Bool
   /// 上一次画出来的键盘分发树：两帧之间的按键、动作分发，以及渲染、预绘制、
@@ -159,6 +228,10 @@ struct Window {
   focus_events : FocusEvents
   /// 多键序列的挂起状态和观察者，见 `key_sequence.mbt`
   key_sequence : KeySequenceState
+  /// 送到过按下、还没松开的键，按按下的顺序，见 `key_up.mbt`
+  held_keys : Array[Keystroke]
+  /// 开着的文件对话框，见 `Window::prompt_files`
+  file_prompts : Array[FilePrompt]
   mut propagate : Bool
   /// 正在分发的按下只用来关闭弹层，见 `Window::consume_press`；每个事件开始分发时清掉
   mut press_consumed : Bool
@@ -216,13 +289,22 @@ struct Window {
 }
 
 ///|
-/// 元素树外层默认的文字样式。
+/// 元素树外层默认的文字样式，倍数为 1；每一帧从它乘上 `App::text_scale` 开始。
 pub let default_text : ResolvedText = {
-  style: @text.TextStyle::new(),
-  color: @scene.rgb(0x000000U),
-  nowrap: false,
-  ellipsis: false,
-  align: Left,
+  let style = @text.TextStyle::new()
+  {
+    style,
+    color: @scene.rgb(0x000000U),
+    nowrap: false,
+    ellipsis: false,
+    ellipsis_at: End,
+    max_lines: 0,
+    fill: None,
+    align: Left,
+    scale: 1.0,
+    font_size: style.font_size,
+    line_height: style.line_height,
+  }
 }
 
 ///|
@@ -234,7 +316,7 @@ pub fn Window::new(app : App) -> Window {
     frame_count: 0,
     atlas: @scene.Atlas::new(),
     vectors: @vector.VectorCache::new(),
-    images: @hashmap.HashMap([]),
+    images: WindowImages::new(),
     scene: @scene.Scene::new(),
     scale: 1.0,
     layout_state: LayoutState::new(),
@@ -257,6 +339,9 @@ pub fn Window::new(app : App) -> Window {
     multi: MultiTouchState::new(),
     platform_views: PlatformViews::new(),
     touch_sel: TouchSelection::new(),
+    popups: PopupSurfaces::new(),
+    placement_state: WindowPlacementState::new(),
+    relations: WindowRelations::new(),
     inert: false,
     dispatch_nodes: [root_dispatch_node()],
     next_dispatch_nodes: [],
@@ -289,6 +374,8 @@ pub fn Window::new(app : App) -> Window {
     focus_traps: @hashmap.HashMap([]),
     focus_events: FocusEvents::new(),
     key_sequence: KeySequenceState::new(),
+    held_keys: [],
+    file_prompts: [],
     propagate: true,
     press_consumed: false,
     default_prevented: false,
@@ -585,6 +672,7 @@ fn Window::draw_frame(
   self.last_mask = @scene.unmasked
   self.scaled_mask = @scene.unmasked.scale(scale)
   self.begin_layout_frame()
+  self.begin_image_frame()
   self.a11y_begin_frame()
   self.content_masks.clear()
   self.content_masks.push(
@@ -594,13 +682,14 @@ fn Window::draw_frame(
   self.locale_stack.clear()
   self.paint_text_colors.clear()
   self.groups.clear()
-  self.text_styles.push(default_text)
+  self.text_styles.push(default_text.scaled_to(self.app.text_scale))
   self.begin_interaction_frame()
   self.platform_views.entries.clear()
   self.begin_selection_frame()
   let previous = self.gestures.target
   self.gestures.target = None
   self.deferred_draws.clear()
+  self.popups.begin_frame()
   let child = root.request_layout(self)
   // 正在拖动的东西的预览：布局和根元素一起算，预绘制、绘制在推迟的元素之后
   let preview = self.request_drag_preview()
@@ -645,6 +734,7 @@ fn Window::draw_frame(
     }
   }
   self.app.text_system.finish_frame()
+  self.end_image_frame()
   self.a11y_end_frame()
 }
 
@@ -696,20 +786,36 @@ fn available_space(space : @layout_geometry.AvailableSpace) -> AvailableSpace {
 }
 
 ///|
-/// 当前继承到的文字样式。
+/// 当前继承到的文字样式，字号和行高已经乘过文字缩放倍数。
 pub fn Window::text_style(self : Window) -> ResolvedText {
   self.text_styles[self.text_styles.length() - 1]
 }
 
 ///|
-/// 在 `refinement` 覆盖后的文字样式下执行 `f`。
+/// 文字缩放倍数。布局、预绘制和绘制期间是当前子树的生效倍数：`App::text_scale`，
+/// 不超过祖先设的 `Div::max_text_scale`；其余时候是 `App::text_scale`。
+///
+/// `text_size`、`line_height` 和 `text_style` 已经算上它。自己构造 `TextStyle` 排版的
+/// 控件要把字号和行高乘上它，放文字又固定高度的控件要按它长高。
+pub fn Window::text_scale(self : Window) -> Float {
+  // 帧外栈底是上一帧的倍数，可能已经过时
+  if self.text_styles.length() > 1 {
+    self.text_style().scale
+  } else {
+    self.app.text_scale
+  }
+}
+
+///|
+/// 在 `refinement` 覆盖后的文字样式下执行 `f`。`refinement` 里的字号和行高是没乘
+/// 文字缩放倍数的值。
 pub fn Window::with_text_style(
   self : Window,
   refinement : TextRefinement,
   f : () -> Unit,
 ) -> Unit {
   let base = self.text_style()
-  let font_size = refinement.font_size.unwrap_or(base.style.font_size)
+  let font_size = refinement.font_size.unwrap_or(base.font_size)
   let line_height = match refinement.line_height {
     Some(h) => h
     // 只改字号时行高跟着按比例变
@@ -717,13 +823,17 @@ pub fn Window::with_text_style(
       if refinement.font_size is Some(_) {
         font_size * 1.4
       } else {
-        base.style.line_height
+        base.line_height
       }
+  }
+  let scale = match refinement.max_scale {
+    Some(max) => base.scale.min(max)
+    None => base.scale
   }
   self.text_styles.push({
     style: {
-      font_size,
-      line_height,
+      font_size: font_size * scale,
+      line_height: line_height * scale,
       letter_spacing: match refinement.letter_spacing {
         None => base.style.letter_spacing
         spacing => spacing
@@ -739,7 +849,18 @@ pub fn Window::with_text_style(
     color: refinement.color.unwrap_or(base.color),
     nowrap: refinement.nowrap.unwrap_or(base.nowrap),
     ellipsis: refinement.ellipsis.unwrap_or(base.ellipsis),
+    ellipsis_at: refinement.ellipsis_at.unwrap_or(base.ellipsis_at),
+    max_lines: refinement.max_lines.unwrap_or(base.max_lines),
+    // 另设了颜色的子树不再用祖先的渐变
+    fill: if refinement.fill is None && refinement.color is None {
+      base.fill
+    } else {
+      refinement.fill
+    },
     align: refinement.align.unwrap_or(base.align),
+    scale,
+    font_size,
+    line_height,
   })
   f()
   self.text_styles.pop() |> ignore
@@ -985,8 +1106,8 @@ pub fn Window::set_text_baseline_rounding(
 ///|
 /// 画排好版的文字，(`x`, `y`) 是文本块左上角（逻辑像素），受当前裁剪区域限制。
 /// 富文本的各部分按 `run_colors` 着色；`align` 让每一行在宽 `box_width` 的
-/// 容器里靠左、居中或靠右（宽度比行窄时从左边溢出，与 GPUI 相同），见
-/// `@text.TextSystem::paint`。
+/// 容器里靠左、居中或靠右（宽度比行窄时从左边溢出，与 GPUI 相同）；`fill` 用渐变代替
+/// `color`。见 `@text.TextSystem::paint`。
 pub fn Window::paint_text(
   self : Window,
   layout : @text.TextLayout,
@@ -996,6 +1117,7 @@ pub fn Window::paint_text(
   run_colors~ : Array[@scene.Rgba] = [],
   align~ : @text.TextAlign = Left,
   box_width~ : Float = 0.0,
+  fill? : @scene.Background,
 ) -> Unit {
   self.app.text_system.paint(
     layout,
@@ -1010,5 +1132,6 @@ pub fn Window::paint_text(
     align~,
     box_width~,
     round_baseline=self.round_text_baseline,
+    fill?,
   )
 }

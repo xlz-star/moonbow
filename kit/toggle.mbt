@@ -35,6 +35,8 @@ pub struct Toggle {
   priv mut variant : ToggleVariant
   priv mut disabled : Bool
   priv mut shape : GroupShape
+  /// 和带文字的切换按钮排成一组：只有图标时高度也跟着文字放大
+  priv mut beside_text : Bool
   priv children : Array[ToggleChild]
   priv mut tooltip : String?
   priv mut tooltip_show_delay : Double?
@@ -54,6 +56,7 @@ pub fn Toggle::new(id : String) -> Toggle {
     variant: Ghost,
     disabled: false,
     shape: alone_shape,
+    beside_text: false,
     children: [],
     tooltip: None,
     tooltip_show_delay: None,
@@ -166,6 +169,12 @@ pub fn Toggle::refine(self : Toggle, f : (@ui.Div) -> @ui.Div) -> Toggle {
 }
 
 ///|
+/// 不是只有图标。
+fn Toggle::has_text(self : Toggle) -> Bool {
+  self.children.any(child => !(child is Icon(_)))
+}
+
+///|
 pub impl @ui.IntoElement for Toggle with fn into_any(self) {
   @ui.component(self)
 }
@@ -220,7 +229,13 @@ pub impl @ui.RenderOnce for Toggle with fn render(self, window, app) {
     .items_center()
     .justify_center()
     .min_w(min_size)
-    .h(min_size)
+    .h(
+      if self.beside_text || self.has_text() {
+        fit_text_height(window, min_size, text_size * 1.25)
+      } else {
+        min_size
+      },
+    )
     .px(px)
     .text_size(text_size)
     .line_height(text_size * 1.25)
@@ -473,6 +488,8 @@ pub impl @ui.RenderOnce for ToggleGroup with fn render(self, window, app) {
   if self.refine is Some(f) {
     f(row) |> ignore
   }
+  // 有带文字的项时，只有图标的项和它们一样高
+  let has_text = self.items.any(Toggle::has_text)
   for ix, item in self.items {
     // 分段控件：第一项只有左边的角圆，最后一项只有右边的，中间的都是方的；
     // 除第一项外都不画左边框，相邻的边框并成一条
@@ -516,6 +533,7 @@ pub impl @ui.RenderOnce for ToggleGroup with fn render(self, window, app) {
     item.size = self.size
     item.variant = self.variant
     item.on_click = Some((_, _, _) => clicked.val = Some(ix))
+    item.beside_text = has_text
     row.child(item) |> ignore
   }
   let outer = @ui.div().id(self.id).child(row)

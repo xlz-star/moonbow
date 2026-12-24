@@ -157,10 +157,12 @@ pub fn PlatformViewSync::to_json(self : PlatformViewSync) -> Json {
 /// 场景里各类图元已经有多少个：之后插入的图元就是画在它后面的。
 priv struct SceneCounts {
   quads : Int32
+  gradient_quads : Int32
   shadows : Int32
   backdrops : Int32
   sprites : Int32
   path_sprites : Int32
+  gradient_sprites : Int32
   polychrome_sprites : Int32
   images : Int32
 }
@@ -169,10 +171,12 @@ priv struct SceneCounts {
 fn SceneCounts::of(scene : @scene.Scene) -> SceneCounts {
   {
     quads: scene.quads().length(),
+    gradient_quads: scene.gradient_quads().length(),
     shadows: scene.shadows().length(),
     backdrops: scene.backdrops().length(),
     sprites: scene.sprites().length(),
     path_sprites: scene.path_sprites().length(),
+    gradient_sprites: scene.gradient_sprites().length(),
     polychrome_sprites: scene.polychrome_sprites().length(),
     images: scene.images().length(),
   }
@@ -187,10 +191,12 @@ fn SceneCounts::shift(
 ) -> SceneCounts {
   {
     quads: self.quads + sign * by.quads,
+    gradient_quads: self.gradient_quads + sign * by.gradient_quads,
     shadows: self.shadows + sign * by.shadows,
     backdrops: self.backdrops + sign * by.backdrops,
     sprites: self.sprites + sign * by.sprites,
     path_sprites: self.path_sprites + sign * by.path_sprites,
+    gradient_sprites: self.gradient_sprites + sign * by.gradient_sprites,
     polychrome_sprites: self.polychrome_sprites + sign * by.polychrome_sprites,
     images: self.images + sign * by.images,
   }
@@ -365,14 +371,6 @@ fn visible_rect(
 let cover_min_alpha : Float = 0.04
 
 ///|
-fn background_alpha(background : @scene.Background) -> Float {
-  match background {
-    Solid(c) => c.a
-    LinearGradient(from=start, to=stop, ..) => start.color.a.max(stop.color.a)
-  }
-}
-
-///|
 /// 矩形只有边框可见时（背景透明），只挖边框那一圈的四条边，里面仍是下面的原生
 /// 视图。`widths` 是四边的边框宽度，从 `bounds` 的外沿向里算，都在局部坐标里。
 fn border_strips(
@@ -431,11 +429,9 @@ fn Window::collect_covers(
       rects.push(logical)
     }
   }
-  let quads = scene.quads()
-  for i in after.quads..<quads.length() {
-    let q = quads[i]
+  let add_quad = (q : @scene.Quad) => {
     let widths = q.border_widths
-    if background_alpha(q.background) >= cover_min_alpha {
+    if q.background.max_alpha() >= cover_min_alpha {
       add(visible_rect(q.bounds, q.content_mask, q.transform, q.clip))
     } else if q.border_color.a >= cover_min_alpha &&
       (
@@ -448,6 +444,12 @@ fn Window::collect_covers(
         add(visible_rect(strip, q.content_mask, q.transform, q.clip))
       }
     }
+  }
+  for quad in scene.quads()[after.quads:] {
+    add_quad(quad)
+  }
+  for gradient in scene.gradient_quads()[after.gradient_quads:] {
+    add_quad(gradient.quad)
   }
   let backdrops = scene.backdrops()
   for i in after.backdrops..<backdrops.length() {
@@ -463,11 +465,15 @@ fn Window::collect_covers(
       add(visible_rect(s.bounds, s.content_mask, s.transform, s.clip))
     }
   }
-  let path_sprites = scene.path_sprites()
-  for i in after.path_sprites..<path_sprites.length() {
-    let s = path_sprites[i]
-    if background_alpha(s.background) >= cover_min_alpha {
-      add(visible_rect(s.bounds, s.content_mask, s.transform, s.clip))
+  for
+    group in [
+      scene.path_sprites()[after.path_sprites:],
+      scene.gradient_sprites()[after.gradient_sprites:],
+    ] {
+    for s in group {
+      if s.background.max_alpha() >= cover_min_alpha {
+        add(visible_rect(s.bounds, s.content_mask, s.transform, s.clip))
+      }
     }
   }
   let polychrome = scene.polychrome_sprites()

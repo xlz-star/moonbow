@@ -534,36 +534,45 @@ fn ChartState::shown(self : ChartState) -> Int32 {
 }
 
 ///|
-/// 在绘制阶段画一段 12 像素的文字（行高 16，继承其余设置），`x` 是文字盒的左边，`y` 是
-/// 顶边，返回文字宽度。
+/// 图表文字的行高，字号是 12；和元素里的文字一样再乘文字倍数。
+let chart_line : Float = 16.0
+
+///|
+/// 在绘制阶段排一段图表文字：放大 `scale` 倍（默认是当前的文字倍数），其余设置继承。
+fn chart_layout(
+  window : @ui.Window,
+  content : String,
+  scale~ : Float = window.text_scale(),
+  size~ : Float = 12.0,
+  line~ : Float = chart_line,
+  weight? : Int32,
+) -> @text.TextLayout {
+  let base = window.text_style().style
+  window
+  .text_system()
+  .layout(content, {
+    ..base,
+    font_size: size * scale,
+    line_height: line * scale,
+    weight: weight.unwrap_or(base.weight),
+  })
+}
+
+///|
+/// 在绘制阶段画一段图表文字，`x` 是文字盒的左边，`y` 是顶边。
 fn chart_paint_text(
   window : @ui.Window,
   content : String,
   x : Float,
   y : Float,
   color : @scene.Rgba,
-) -> Float {
-  let layout = window
-    .text_system()
-    .layout(content, {
-      ..window.text_style().style,
-      font_size: 12.0,
-      line_height: 16.0,
-    })
-  window.paint_text(layout, x, y, color)
-  layout.width()
+) -> Unit {
+  window.paint_text(chart_layout(window, content), x, y, color)
 }
 
 ///|
 fn chart_text_width(window : @ui.Window, content : String) -> Float {
-  window
-  .text_system()
-  .layout(content, {
-    ..window.text_style().style,
-    font_size: 12.0,
-    line_height: 16.0,
-  })
-  .width()
+  chart_layout(window, content).width()
 }
 
 ///|
@@ -664,7 +673,7 @@ fn chart_legend(
 /// 提示气泡：标题加若干行（色块、名字、值）。行高固定，气泡高度可以预先算出。
 fn chart_tooltip_bubble(
   id : String,
-  title : String,
+  title : String?,
   rows : Array[(@scene.Rgba, String, String)],
 ) -> @ui.Div {
   let theme = Theme::global()
@@ -680,7 +689,7 @@ fn chart_tooltip_bubble(
     .text_size(12.0)
     .line_height(16.0)
   popover_shadow(bubble) |> ignore
-  if !title.is_empty() {
+  if title is Some(title) && !title.is_empty() {
     bubble.child(@ui.div().font_weight(600).whitespace_nowrap().child(title))
     |> ignore
   }
@@ -709,29 +718,69 @@ fn chart_tooltip_bubble(
 }
 
 ///|
-/// 提示气泡的预估高度（行高固定，加上内边距和行距）。
-fn chart_tooltip_height(title : Bool, rows : Int32) -> Float {
+/// 提示气泡在当前文字倍数下的宽度，和 `chart_tooltip_bubble` 的排法一致。
+fn chart_tooltip_width(
+  window : @ui.Window,
+  title : String?,
+  rows : Array[(@scene.Rgba, String, String)],
+) -> Float {
+  let bold = (content : String) => {
+    chart_layout(window, content, weight=600).width()
+  }
+  let mut content = bold(title.unwrap_or(""))
+  for row in rows {
+    let (_, name, value) = row
+    content = content.max(
+      8.0 + 6.0 + chart_text_width(window, name) + 8.0 + bold(value),
+    )
+  }
+  (content + 20.0).ceil().max(96.0)
+}
+
+///|
+/// 提示气泡在当前文字倍数下的高度：行高固定，加上内边距和行距。
+fn chart_tooltip_height(
+  window : @ui.Window,
+  title : Bool,
+  rows : Int32,
+) -> Float {
   let lines = rows + (if title { 1 } else { 0 })
-  16.0 * Float::from_int(lines) +
+  chart_line * window.text_scale() * Float::from_int(lines) +
   2.0 * Float::from_int((lines - 1).max(0)) +
   16.0
 }
 
 ///|
-/// 把提示气泡放进 `plot_box`（图表区域，相对坐标）：锚点 `ax` 在中线的左边就放在锚点
-/// 右边，否则放左边；`ay` 是希望的顶边，夹在区域里。
-fn chart_place_tooltip(
-  bubble : @ui.Div,
+/// 做好提示气泡并放进图表区域（宽 `width`、高 `height`，相对坐标）：锚点 `ax` 在中线的
+/// 左边就放在锚点右边，否则放左边；`ay` 是希望的顶边，夹在区域里。文字放大后一侧可能
+/// 放不下，往锚点挪到放得下为止。
+fn chart_tooltip(
+  window : @ui.Window,
+  id : String,
+  title : String?,
+  rows : Array[(@scene.Rgba, String, String)],
   ax : Float,
   ay : Float,
   width : Float,
   height : Float,
-  bubble_height : Float,
 ) -> @ui.Div {
+  let bubble = chart_tooltip_bubble(id, title, rows)
+  let bubble_height = chart_tooltip_height(
+    window,
+    title is Some(_),
+    rows.length(),
+  )
   let top = ay.clamp(min=4.0, max=(height - bubble_height - 4.0).max(4.0))
-  if ax < width / 2.0 {
-    bubble.absolute().left(ax + 12.0).top(top)
+  let before = ax < width / 2.0
+  let mut side = (if before { ax } else { width - ax }) + 12.0
+  if window.text_scale() > 1.0 {
+    let room = width - chart_tooltip_width(window, title, rows)
+    side = side.min(room.max(0.0))
+  }
+  bubble.absolute().top(top) |> ignore
+  if before {
+    bubble.left(side)
   } else {
-    bubble.absolute().right(width - ax + 12.0).top(top)
+    bubble.right(side)
   }
 }

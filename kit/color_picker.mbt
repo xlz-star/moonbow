@@ -859,7 +859,13 @@ pub impl @ui.RenderOnce for ColorPicker with fn render(self, window, app) {
     .flex_row_dir(app)
     .items_center()
     .gap(8.0)
-    .h(self.size.input_height())
+    .h(
+      if self.label is Some(_) {
+        self.size.fit_input_height(window)
+      } else {
+        self.size.input_height()
+      },
+    )
     .px(6.0)
     .rounded(theme.radius)
     .border(1.0)

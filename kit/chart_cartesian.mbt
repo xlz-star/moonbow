@@ -288,9 +288,12 @@ fn chart_cartesian_plot(
   let axis = if draw.y_axis { label_width.to_double() + 12.0 } else { 8.0 }
   let left = bounds.x.to_double() + (if draw.rtl { 8.0 } else { axis })
   let right = bounds.right().to_double() - (if draw.rtl { axis } else { 8.0 })
-  let top = bounds.y.to_double() + 12.0
+  // 最上面的刻度文字有半行伸到绘图区上面；x 轴文字上面留半行，不碰到最下面的刻度文字，
+  // 下面留 4
+  let line = (chart_line * window.text_scale().max(1.0)).to_double()
+  let top = bounds.y.to_double() + 4.0 + line / 2.0
   let bottom = bounds.bottom().to_double() -
-    (if draw.x_axis { 28.0 } else { 8.0 })
+    (if draw.x_axis { line * 1.5 + 4.0 } else { 8.0 })
   ChartPlot::new(
     left,
     top,
@@ -335,13 +338,23 @@ fn chart_paint_cartesian(
   state.plot = Some(plot)
   let n = draw.values.length()
   // ---- 网格和 y 轴 ----
-  for i in 0..<draw.ticks.values.length() {
+  let ticks = draw.ticks.values
+  let line = chart_line * window.text_scale()
+  // 文字放大后相邻刻度的文字会叠在一起：隔几个写一个，零刻度总是写
+  let zero = ticks.search(0.0).unwrap_or(0)
+  let label_every = if window.text_scale() > 1.0 && ticks.length() >= 2 {
+    let pitch = (plot.y_of(ticks[0]) - plot.y_of(ticks[1])).abs()
+    (line.to_double() / pitch.max(1.0)).ceil().to_int().max(1)
+  } else {
+    1
+  }
+  for i in 0..<ticks.length() {
     let value = draw.ticks.values[i]
     let y = plot.y_of(value)
     if draw.grid {
       chart_hline(window, plot.left, plot.right, y, colors.chart_grid)
     }
-    if draw.y_axis {
+    if draw.y_axis && (i - zero) % label_every == 0 {
       let label = draw.tick_labels[i]
       let width = chart_text_width(window, label)
       let x = if draw.rtl {
@@ -349,8 +362,13 @@ fn chart_paint_cartesian(
       } else {
         f(plot.left) - 8.0 - width
       }
-      chart_paint_text(window, label, x, f(y) - 8.0, colors.muted_foreground)
-      |> ignore
+      chart_paint_text(
+        window,
+        label,
+        x,
+        f(y) - line / 2.0,
+        colors.muted_foreground,
+      )
     }
   }
   // 基线，值域跨过零时零线也画
@@ -387,10 +405,9 @@ fn chart_paint_cartesian(
         window,
         label,
         x,
-        f(plot.bottom) + 8.0,
+        f(plot.bottom) + line / 2.0,
         colors.muted_foreground,
       )
-      |> ignore
     }
   }
   if n == 0 || draw.count == 0 {
@@ -850,18 +867,17 @@ pub impl @ui.RenderOnce for Chart with fn render(self, window, app) {
           rows.push((colors[s], names[s], format(v)))
         }
       }
-      let bubble = chart_tooltip_bubble(self.id, self.categories[shown], rows)
       let b = state.bounds
-      let ax = Float::from_double(plot.category_x(shown)) - b.x
-      let height = chart_tooltip_height(true, rows.length())
       plot_box.child(
-        chart_place_tooltip(
-          bubble,
-          ax,
+        chart_tooltip(
+          window,
+          self.id,
+          Some(self.categories[shown]),
+          rows,
+          Float::from_double(plot.category_x(shown)) - b.x,
           Float::from_double(plot.top) - b.y,
           b.width,
           b.height,
-          height,
         ),
       )
       |> ignore

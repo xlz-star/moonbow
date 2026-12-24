@@ -25,7 +25,7 @@ pub fn App::after(
   callback : (App) -> Unit,
 ) -> Timer {
   let id = self.next_id()
-  self.timers.push({ id, at: self.now() + delay, callback, })
+  self.timers.set(id, { id, at: self.now() + delay, callback, })
   { app: self, id, }
 }
 
@@ -47,20 +47,24 @@ pub fn[T] Context::after(
 ///|
 /// 取消定时器；已经调用过的不受影响。
 pub fn Timer::cancel(self : Timer) -> Unit {
-  self.app.timers.retain(timer => timer.id != self.id)
+  self.app.timers.remove(self.id)
 }
 
 ///|
 /// 还没到点（或到点了还没交付）。
 pub fn Timer::is_pending(self : Timer) -> Bool {
-  self.app.timers.iter().any(timer => timer.id == self.id)
+  self.app.timers.contains(self.id)
 }
 
 ///|
-/// 最早的定时器到点的时间；没有定时器时是 `None`。
+/// 最早的定时器到点的时间；没有定时器时是 `None`。有 `App::spawn` 的任务等着执行时
+/// 是现在，平台层据此马上再跑一轮。
 pub fn App::next_timer_at(self : App) -> Double? {
+  if self.has_task_work() {
+    return Some(self.now())
+  }
   let mut next : Double? = None
-  for timer in self.timers {
+  for _, timer in self.timers {
     if !(next is Some(at) && at <= timer.at) {
       next = Some(timer.at)
     }
@@ -74,23 +78,28 @@ pub fn App::next_timer_at(self : App) -> Double? {
 fn App::fire_timers(self : App) -> Int32 {
   guard !self.timers.is_empty() else { return 0 }
   let now = self.now()
-  let limit = self.next_id
+  let due = []
+  for _, timer in self.timers {
+    if timer.at <= now {
+      due.push(timer)
+    }
+  }
+  // 时间相同的按登记的顺序
+  due.sort_by((a, b) => {
+    let order = a.at.compare(b.at)
+    if order == 0 {
+      a.id.compare(b.id)
+    } else {
+      order
+    }
+  })
   let mut fired = 0
-  while true {
-    let mut index = -1
-    for i, timer in self.timers {
-      if timer.at <= now &&
-        timer.id <= limit &&
-        (index < 0 || timer.at < self.timers[index].at) {
-        index = i
-      }
+  for timer in due {
+    if self.timers.contains(timer.id) {
+      self.timers.remove(timer.id)
+      fired += 1
+      self.update(() => (timer.callback)(self))
     }
-    if index < 0 {
-      break
-    }
-    let timer = self.timers.remove(index)
-    fired += 1
-    self.update(() => (timer.callback)(self))
   }
   fired
 }

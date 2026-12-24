@@ -29,6 +29,10 @@
 pub let title_bar_height : Float = 34.0
 
 ///|
+/// 标题栏里文字缩放的上限：栏高跟系统的窗口按钮配套，不能跟着长，再大小号按钮就放不下。
+let title_bar_max_text_scale : Float = 1.4
+
+///|
 /// 非 macOS 平台标题栏起点边的内边距。
 let title_bar_start_padding : Float = 12.0
 
@@ -300,6 +304,7 @@ pub impl @ui.RenderOnce for TitleBar with fn render(self, window, app) {
   let root = h_flex()
     .id("title-bar")
     .h(title_bar_height)
+    .max_text_scale(title_bar_max_text_scale)
     .justify_between()
     .border_b(1.0)
     .border_color(theme.colors.title_bar_border)
@@ -340,6 +345,7 @@ pub impl @ui.RenderOnce for TitleBar with fn render(self, window, app) {
     .left(0.0)
     .right(0.0)
     .bottom(0.0)
+    .window_drag_area()
     .on_mouse_down(Left, (event, window, app) => {
       if window.click_count() >= 2 {
         drag.down = None

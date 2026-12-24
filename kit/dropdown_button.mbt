@@ -278,6 +278,7 @@ pub impl @ui.RenderOnce for DropdownButton with fn render(self, window, app) {
     }
     caret.size = size
     caret.variant = variant
+    caret.beside_text = self.button is Some(button) && button.has_content()
     if is_ghost {
       caret.hover_group = Some(dropdown_button_group)
     }

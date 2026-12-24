@@ -1,6 +1,8 @@
 ///|
 pub(all) struct Style {
   font : String
+  /// 字号，再乘上文字缩放倍数（`@ui.Window::text_scale`）。单行输入的行高是元素的高度，
+  /// 外面给的高度要放得下放大后的字
   size : Float
   wrap : Bool
   numbers : Bool
@@ -42,13 +44,14 @@ fn Editor::paint(
   let doc = self.doc
   let field = self.placeholder is Some(_)
   let numbers = !field && s.numbers
+  let size = s.size * w.text_scale()
   let lh = if field {
     bounds.height.max(1)
   } else {
-    (s.size * 1.45).round().max(12)
+    (size * 1.45).round().max(12)
   }
   let style = @text.TextStyle::new(
-    font_size=s.size,
+    font_size=size,
     line_height=lh,
     family=s.font,
   )
@@ -135,7 +138,7 @@ fn Editor::paint(
             if selection.1 > end {
               let (ex, ey) = layout.position_for_index(end - start)
               w.paint_quad(
-                @scene.Bounds::new(x + ex, y + ey, s.size * 0.5, lh),
+                @scene.Bounds::new(x + ex, y + ey, size * 0.5, lh),
                 background=s.selection,
               )
             }

@@ -15,6 +15,8 @@ pub(all) suberror TesterError {
   Unsettled(pending~ : String)
   /// 测试结束时还有没完成的工作
   PendingAtEnd(pending~ : String)
+  /// 有异步任务出错，没有任务在等它，测试也没有用 `Tester::take_task_errors` 取走
+  TaskFailed(errors~ : Array[String])
   /// `run` 的某一轮失败：带上重现用的种子
   SeedFailed(seed~ : UInt64, message~ : String)
   /// 变体运行时某个组合失败
@@ -41,6 +43,8 @@ pub impl Show for TesterError with fn output(self, logger) {
     Unsettled(pending~) => "界面一直没有停下来：\{pending}"
     PendingAtEnd(pending~) =>
       "测试结束时还有没完成的工作：\{pending}。确实需要时调用 Tester::allow_pending"
+    TaskFailed(errors~) =>
+      "异步任务出错，没有接住：\n  " + errors.join("\n  ")
     SeedFailed(seed~, message~) =>
       "种子 \{seed} 失败（设置环境变量 SEED=\{seed} 重现）：\{message}"
     VariantFailed(variant~, message~) => "变体 \{variant} 失败：\{message}"

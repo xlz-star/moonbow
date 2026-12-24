@@ -114,6 +114,27 @@ pub fn Div::self_center(self : Div) -> Div {
 }
 
 ///|
+pub fn Div::self_start(self : Div) -> Div {
+  let s = self.style
+  s.align_self = Some(Start)
+  self
+}
+
+///|
+pub fn Div::self_end(self : Div) -> Div {
+  let s = self.style
+  s.align_self = Some(End)
+  self
+}
+
+///|
+pub fn Div::self_stretch(self : Div) -> Div {
+  let s = self.style
+  s.align_self = Some(Stretch)
+  self
+}
+
+///|
 pub fn Div::justify_start(self : Div) -> Div {
   let s = self.style
   s.justify_content = Some(Start)
@@ -145,6 +166,62 @@ pub fn Div::justify_between(self : Div) -> Div {
 pub fn Div::justify_around(self : Div) -> Div {
   let s = self.style
   s.justify_content = Some(SpaceAround)
+  self
+}
+
+///|
+/// 子元素之间和两头的空隙都相等。
+pub fn Div::justify_evenly(self : Div) -> Div {
+  let s = self.style
+  s.justify_content = Some(SpaceEvenly)
+  self
+}
+
+///|
+/// 折出来的各行（`flex_wrap`）或网格的各行靠上，不拉伸。
+pub fn Div::content_start(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(FlexStart)
+  self
+}
+
+///|
+/// 各行整体在纵向居中。
+pub fn Div::content_center(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(Center)
+  self
+}
+
+///|
+/// 各行整体靠下。
+pub fn Div::content_end(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(FlexEnd)
+  self
+}
+
+///|
+/// 首尾两行贴边，中间的空隙相等。
+pub fn Div::content_between(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(SpaceBetween)
+  self
+}
+
+///|
+/// 每一行上下的空隙相等。
+pub fn Div::content_around(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(SpaceAround)
+  self
+}
+
+///|
+/// 行之间和上下两头的空隙都相等。
+pub fn Div::content_evenly(self : Div) -> Div {
+  let s = self.style
+  s.align_content = Some(SpaceEvenly)
   self
 }
 
@@ -259,6 +336,20 @@ pub fn Div::max_h(self : Div, height : Float) -> Div {
   let s = self.style
   s.max_height = Px(height)
   self
+}
+
+///|
+/// 宽除以高。只给了宽或高的一边时算出另一边：`w_full().aspect_ratio(16.0 / 9.0)`。两边
+/// 都给了时不起作用；内容比算出来的高时不保证撑开，要裁剪时加 `overflow_hidden`。
+pub fn Div::aspect_ratio(self : Div, ratio : Float) -> Div {
+  self.style.aspect_ratio = Some(ratio)
+  self
+}
+
+///|
+/// 正方形：只给宽或高的一边。
+pub fn Div::aspect_square(self : Div) -> Div {
+  self.aspect_ratio(1.0)
 }
 
 // ---- 内边距 ----
@@ -653,11 +744,13 @@ pub fn Div::overflow_hidden(self : Div) -> Div {
 ///|
 /// 文字只排一行，超出宽度时截短并在末尾加省略号（由子孙的文字元素和富文本
 /// 继承，与 GPUI 的 `truncate` 相同：不换行加省略号），同时裁剪超出边框的
-/// 内容。在横排的 flex 容器里要能缩窄时配合 `min_w(0.0)`。
+/// 内容。在横排的 flex 容器里要能缩窄时配合 `min_w(0.0)`。省略号要放在开头或中间时
+/// 后面接 `text_ellipsis_start`、`text_ellipsis_middle`。
 pub fn Div::truncate(self : Div) -> Div {
   let s = self.style
   s.text.nowrap = Some(true)
   s.text.ellipsis = Some(true)
+  s.text.ellipsis_at = Some(End)
   s.overflow_x = Hidden
   s.overflow_y = Hidden
   self
@@ -687,6 +780,7 @@ pub fn Div::whitespace_normal(self : Div) -> Div {
 pub fn Div::text_ellipsis(self : Div) -> Div {
   let s = self.style
   s.text.ellipsis = Some(true)
+  s.text.ellipsis_at = Some(End)
   self
 }
 
@@ -695,6 +789,43 @@ pub fn Div::text_ellipsis(self : Div) -> Div {
 pub fn Div::text_clip(self : Div) -> Div {
   let s = self.style
   s.text.ellipsis = Some(false)
+  self
+}
+
+///|
+/// 同 `text_ellipsis`，但藏起开头，露出末尾。只用于单行的文字。
+pub fn Div::text_ellipsis_start(self : Div) -> Div {
+  let s = self.style
+  s.text.ellipsis = Some(true)
+  s.text.ellipsis_at = Some(Start)
+  self
+}
+
+///|
+/// 同 `text_ellipsis`，但藏起中间，两头都看得到：长路径、哈希值。只用于单行的文字。
+pub fn Div::text_ellipsis_middle(self : Div) -> Div {
+  let s = self.style
+  s.text.ellipsis = Some(true)
+  s.text.ellipsis_at = Some(Middle)
+  self
+}
+
+///|
+/// 文字折行，最多 `lines` 行，超出时最后一行末尾加省略号（由子孙的文字元素和富文本
+/// 继承），同时裁剪超出边框的内容。`lines` 不大于 0 时取消祖先的限制。每个文字元素
+/// 各自数行；读屏仍然读完整的文字。
+pub fn Div::line_clamp(self : Div, lines : Int32) -> Div {
+  let s = self.style
+  s.text.max_lines = Some(lines.max(0))
+  s.text.nowrap = Some(false)
+  // 不沿用祖先的 `truncate`
+  if s.text.ellipsis is None {
+    s.text.ellipsis = Some(false)
+  }
+  if lines > 0 {
+    s.overflow_x = Hidden
+    s.overflow_y = Hidden
+  }
   self
 }
 
@@ -767,10 +898,34 @@ pub fn Div::hide_scrollbars(self : Div) -> Div {
 pub fn Div::text_color(self : Div, color : @scene.Rgba) -> Div {
   let s = self.style
   s.text.color = Some(color)
+  s.text.fill = None
   self
 }
 
 ///|
+/// 用渐变给文字和它的下划线、删除线着色（由子孙元素继承，里面再设 `text_color` 的部分
+/// 除外）。渐变相对每个文字元素里整段文字的外框计算。富文本里另设了颜色的区间和 emoji
+/// 不变；图标用第一个色标的颜色。
+pub fn[B : @scene.IntoBackground] Div::text_gradient(
+  self : Div,
+  background : B,
+) -> Div {
+  let s = self.style
+  let background = background.into_background()
+  let (color, fill) : (@scene.Rgba, @scene.Background?) = match background {
+    Solid(color) => (color, None)
+    LinearGradient(from~, ..) => (from.color, Some(background))
+    Gradient(gradient) =>
+      (gradient.stops[0].color.opacity(gradient.opacity), Some(background))
+  }
+  s.text.color = Some(color)
+  s.text.fill = fill
+  self
+}
+
+///|
+/// 字号（逻辑像素），由子孙元素继承；没有单独设行高时行高是字号的 1.4 倍。实际画出来
+/// 的大小再乘上文字缩放倍数，见 `Window::text_scale`。
 pub fn Div::text_size(self : Div, size : Float) -> Div {
   let s = self.style
   s.text.font_size = Some(size)
@@ -778,9 +933,20 @@ pub fn Div::text_size(self : Div, size : Float) -> Div {
 }
 
 ///|
+/// 行高（逻辑像素），由子孙元素继承，和字号一样再乘上文字缩放倍数。
 pub fn Div::line_height(self : Div, height : Float) -> Div {
   let s = self.style
   s.text.line_height = Some(height)
+  self
+}
+
+///|
+/// 限制子树的文字缩放倍数：系统字号再大，里面的文字也不超过 `max` 倍，传 1 表示这块
+/// 不放大。嵌套时取更小的上限；不大于 0 的值忽略。
+pub fn Div::max_text_scale(self : Div, max : Float) -> Div {
+  if max > 0.0 {
+    self.style.text.max_scale = Some(max)
+  }
   self
 }
 

@@ -379,6 +379,7 @@ pub impl @ui.RenderOnce for HoverCard with fn render(self, window, app) {
       state.trigger_bounds = position.anchor
       state.side = Some(position.side())
     })
+    .popup_window((window, _) => state.dismiss(window))
     .refine(root => {
       root
       .key_context("KitHoverCard")

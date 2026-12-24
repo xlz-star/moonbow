@@ -682,12 +682,22 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
   // 头部、标题、内容、正文都裁剪自己的内容。对称的内边距和负外边距给控件
   // 画在边框外面的焦点环留出地方，又不挪动任何东西
   let inner = v_flex().flex_1().overflow_hidden().py(ring).my(-ring).gap(8.0)
+  let close_right = (pad_right - 10.0).max(8.0)
+  // 文字放大后标题更容易排到右端：给右上角 24 像素的关闭按钮让出位置
+  let heading_right = if props.close_button && window.text_scale() > 1.0 {
+    pad_right.max(close_right + 24.0 + 4.0)
+  } else {
+    pad_right
+  }
   if self.header is Some(header) {
-    inner.child(@ui.div().pl(pad_left).pr(pad_right).child(header)) |> ignore
+    inner.child(@ui.div().pl(pad_left).pr(heading_right).child(header))
+    |> ignore
   }
   if self.title is Some(title) {
     inner.child(
-      DialogTitle::new().refine(d => d.pl(pad_left).pr(pad_right)).child(title),
+      DialogTitle::new()
+      .refine(d => d.pl(pad_left).pr(heading_right))
+      .child(title),
     )
     |> ignore
   }
@@ -755,11 +765,10 @@ pub impl @ui.RenderOnce for Dialog with fn render(self, window, app) {
   }
   if props.close_button {
     let top = (pad_top - 10.0).max(8.0)
-    let right = (pad_right - 10.0).max(8.0)
     surface.child(
       DialogClose::new(id="dialog-x")
       // 关闭按钮在终点边：从右往左时在左上角
-      .refine(d => d.absolute().top(top).inset_e(right, app))
+      .refine(d => d.absolute().top(top).inset_e(close_right, app))
       .trigger(button => button.small().ghost().icon(X)),
     )
     |> ignore

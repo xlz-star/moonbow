@@ -219,13 +219,24 @@ pub fn Size::table_cell_padding(self : Size) -> @scene.Edges {
 }
 
 ///|
+/// 表格单元格文字的行高。
+fn Size::table_line_height(self : Size) -> Float {
+  match self {
+    XSmall => rem(1.0)
+    Large => rem(1.5)
+    _ => rem(1.25)
+  }
+}
+
+///|
 /// 给元素套上表格单元格的字号和内边距。
 fn table_cell_size(element : @ui.Div, size : Size) -> @ui.Div {
   let padding = size.table_cell_padding()
+  let line = size.table_line_height()
   let element = match size {
-    XSmall => element.text_size(rem(0.75)).line_height(rem(1.0))
-    Small | Medium => element.text_size(rem(0.875)).line_height(rem(1.25))
-    Large => element.text_size(rem(1.0)).line_height(rem(1.5))
+    XSmall => element.text_size(rem(0.75)).line_height(line)
+    Small | Medium => element.text_size(rem(0.875)).line_height(line)
+    Large => element.text_size(rem(1.0)).line_height(line)
     Px(_) => element
   }
   element.pl(padding.left).pr(padding.right).pt(padding.top).pb(padding.bottom)

@@ -6,12 +6,15 @@ import {
   "moonbitlang/core/debug",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
+  "xlz-star/moonbow/worker",
 }
 
 // Values
 pub const FRAME_MS : Double = 16.6666666667
 
 pub const TEST_FONT_FAMILY : String = "Moonbow Test"
+
+pub const TITLE_BAR : Float = 28.0
 
 pub fn by_id(String) -> Finder
 
@@ -33,13 +36,15 @@ pub fn[V] by_view(@ui.Entity[V]) -> Finder
 
 pub fn contrast_ratio(@scene.Rgba, @scene.Rgba) -> Double
 
+pub fn fake_display(String, Float, Float, Float, Float, scale? : Float, unit? : Float, top_bar? : Float, primary? : Bool) -> @ui.DisplayInfo
+
 pub fn focused() -> Finder
 
 pub fn image_descriptions() -> SemanticsGuideline
 
 pub fn labeled_controls() -> SemanticsGuideline
 
-pub fn run((Tester) -> Unit raise, iterations? : Int32, width? : Float, height? : Float, scale? : Float, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, setup? : (@ui.App) -> Unit) -> Unit raise
+pub fn run((Tester) -> Unit raise, iterations? : Int32, width? : Float, height? : Float, scale? : Float, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, text_scale? : Float, setup? : (@ui.App) -> Unit) -> Unit raise
 
 pub fn semantic_focused() -> SemanticsFinder
 
@@ -49,7 +54,7 @@ pub fn test_font() -> Bytes
 
 pub fn text_contrast(min_ratio? : Double, window? : @scene.Rgba) -> Guideline
 
-pub fn[T] variants((Tester) -> T raise, appearance? : Array[@ui.WindowAppearance], direction? : Array[@ui.LayoutDirection], input? : Array[InputMode], width? : Float, height? : Float, scale? : Float, fonts? : Fonts, setup? : (@ui.App) -> Unit) -> Array[(Variant, T)] raise
+pub fn[T] variants((Tester) -> T raise, appearance? : Array[@ui.WindowAppearance], direction? : Array[@ui.LayoutDirection], input? : Array[InputMode], width? : Float, height? : Float, scale? : Float, fonts? : Fonts, text_scale? : Float, setup? : (@ui.App) -> Unit) -> Array[(Variant, T)] raise
 
 // Errors
 #derive(@debug.Debug)
@@ -60,6 +65,7 @@ pub(all) suberror TesterError {
   WouldNotHit(finder~ : String, blocked_by~ : String)
   Unsettled(pending~ : String)
   PendingAtEnd(pending~ : String)
+  TaskFailed(errors~ : Array[String])
   SeedFailed(seed~ : UInt64, message~ : String)
   VariantFailed(variant~ : String, message~ : String)
   GuidelineFailed(guideline~ : String, violations~ : Array[String])
@@ -72,6 +78,24 @@ pub struct Element {
   ancestors : Array[@ui.InspectNode]
 }
 pub impl @debug.Debug for Element
+
+pub struct FakeDragOut {
+  request : @ui.DragOutRequest
+  source : @ui.Window
+  // private fields
+}
+pub fn FakeDragOut::drop(Self, @ui.DragOutResult) -> Unit
+pub fn FakeDragOut::leave(Self) -> Unit
+pub fn FakeDragOut::move_over(Self, Tester, @ui.Point) -> Unit
+pub fn FakeDragOut::take_file(Self, Int32) -> Bytes?
+
+pub struct FakeFilePrompt {
+  request : @ui.FileRequest
+  window : @ui.Window
+  // private fields
+}
+pub fn FakeFilePrompt::answer(Self, @ui.FileSelection) -> Unit
+pub fn FakeFilePrompt::is_open(Self) -> Bool
 
 type FakeTextInput
 pub fn FakeTextInput::caret_bounds(Self) -> @scene.Bounds?
@@ -193,13 +217,16 @@ pub fn Tester::app(Self) -> @ui.App
 pub fn Tester::appearance(Self) -> @ui.WindowAppearance
 pub fn Tester::center(Self, Finder) -> @ui.Point raise TesterError
 pub fn Tester::clipboard(Self) -> String?
+pub fn Tester::clipboard_item(Self) -> @ui.ClipboardItem
 pub fn Tester::close_window(Self) -> Unit
 pub fn Tester::count(Self, Finder) -> Int32
 pub fn Tester::count_semantics(Self, SemanticsFinder) -> Int32
+pub fn Tester::crash_workers(Self) -> Unit
 pub fn Tester::direction(Self) -> @ui.LayoutDirection
 pub fn Tester::dispatch_action(Self, @ui.Action) -> Bool
 pub fn Tester::double_tap(Self, Finder) -> Unit raise TesterError
 pub fn Tester::drag(Self, Finder, Float, Float, steps? : Int32) -> Unit raise TesterError
+pub fn Tester::drag_out(Self) -> FakeDragOut?
 pub fn Tester::dump(Self, of? : Finder, all? : Bool) -> String raise TesterError
 pub fn Tester::enter_text(Self, Finder, String) -> Unit raise TesterError
 pub fn Tester::exists(Self, Finder) -> Bool
@@ -210,20 +237,27 @@ pub fn Tester::expect_none(Self, Finder) -> Unit raise TesterError
 pub fn Tester::expect_one(Self, Finder) -> Unit raise TesterError
 pub fn Tester::expect_semantic(Self, SemanticsFinder) -> Unit raise TesterError
 pub fn Tester::expect_semantics_guideline(Self, SemanticsGuideline) -> Unit raise TesterError
+pub fn Tester::file_prompts(Self) -> Array[FakeFilePrompt]
 pub fn Tester::find(Self, Finder) -> Found
 pub fn Tester::find_semantics(Self, SemanticsFinder) -> Array[SemanticsNode]
 pub fn Tester::finish(Self) -> Unit raise TesterError
 pub fn Tester::hover(Self, Finder) -> Unit raise TesterError
 pub fn Tester::hover_at(Self, @ui.Point, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::input_mode(Self) -> InputMode
+pub fn Tester::is_on_top(Self) -> Bool
+pub fn Tester::is_resizable(Self) -> Bool
+pub fn Tester::key_down(Self, String, repeats? : Int32) -> Bool
+pub fn Tester::key_up(Self, String) -> Bool
 pub fn Tester::long_press(Self, Finder) -> Unit raise TesterError
 pub fn[V : @ui.Render] Tester::mount(Self, (@ui.Context[V]) -> V) -> @ui.Entity[V]
 pub fn Tester::mount_element(Self, () -> @ui.AnyElement) -> Unit
 pub fn Tester::mouse_exit(Self) -> Unit
-pub fn Tester::new(width? : Float, height? : Float, scale? : Float, seed? : UInt64, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, setup? : (@ui.App) -> Unit) -> Self
+pub fn Tester::move_window(Self, Float, Float) -> Unit
+pub fn Tester::new(width? : Float, height? : Float, scale? : Float, seed? : UInt64, fonts? : Fonts, input? : InputMode, appearance? : @ui.WindowAppearance, direction? : @ui.LayoutDirection, text_scale? : Float, saved_state? : String, setup? : (@ui.App) -> Unit) -> Self
 pub fn Tester::notifications(Self) -> Array[(String, String)]
 pub fn Tester::now(Self) -> Double
 pub fn Tester::one(Self, Finder) -> Element raise TesterError
+pub fn Tester::open_link(Self, String) -> Unit
 pub fn Tester::open_window(Self, width? : Float, height? : Float, appearance? : @ui.WindowAppearance) -> Self
 pub fn Tester::pinch(Self, Finder, from~ : Float, to~ : Float, steps? : Int32, ms? : Double) -> Unit raise TesterError
 pub fn Tester::pinch_at(Self, @ui.Point, from~ : Float, to~ : Float, steps? : Int32, ms? : Double) -> Unit
@@ -233,10 +267,13 @@ pub fn Tester::pump_and_settle(Self, timeout? : Double) -> Unit raise TesterErro
 pub fn[V] Tester::read(Self, @ui.Entity[V]) -> V
 pub fn Tester::record_semantics(Self) -> SemanticsRecorder
 pub fn Tester::redraw(Self) -> Unit
+pub fn Tester::refuse_drag_out(Self) -> Unit
 pub fn Tester::resize(Self, Float, Float) -> Unit
+pub fn Tester::restart(Self) -> Self
 pub fn Tester::rotate(Self, Finder, angle~ : Float, span? : Float, steps? : Int32, ms? : Double) -> Unit raise TesterError
 pub fn Tester::rotate_at(Self, @ui.Point, angle~ : Float, span? : Float, steps? : Int32, ms? : Double) -> Unit
 pub fn Tester::run_until_parked(Self) -> Unit
+pub fn Tester::save_state(Self) -> String
 pub fn Tester::scale(Self) -> Float
 pub fn Tester::scroll(Self, Finder, dx? : Float, dy? : Float) -> Unit raise TesterError
 pub fn Tester::scroll_at(Self, @ui.Point, dx? : Float, dy? : Float, modifiers? : @ui.Modifiers) -> Unit
@@ -251,13 +288,21 @@ pub fn Tester::semantic_nodes(Self) -> Array[SemanticsNode]
 pub fn Tester::semantic_set_value(Self, SemanticsFinder, String) -> Unit raise TesterError
 pub fn Tester::semantic_tap(Self, SemanticsFinder) -> Unit raise TesterError
 pub fn Tester::semantics_snapshot(Self, bounds? : Bool) -> String
+pub fn Tester::serve_workers(Self, (@worker.Registry) -> Unit, latency? : Double) -> Unit
 pub fn Tester::set_appearance(Self, @ui.WindowAppearance) -> Unit
 pub fn Tester::set_clipboard(Self, String?) -> Unit
+pub fn Tester::set_clipboard_error(Self, String?) -> Unit
+pub fn Tester::set_clipboard_item(Self, @ui.ClipboardItem) -> Unit
+pub fn Tester::set_clipboard_support(Self, (@ui.ClipboardFormat) -> Bool) -> Unit
 pub fn Tester::set_direction(Self, @ui.LayoutDirection) -> Unit
+pub fn Tester::set_displays(Self, Array[@ui.DisplayInfo], positioned? : Bool) -> Unit
 pub fn Tester::set_file_picker_result(Self, @ui.FileSelection) -> Unit
+pub fn Tester::set_lifecycle(Self, @ui.Lifecycle) -> Unit
+pub fn Tester::set_text_scale(Self, Float) -> Unit
 pub fn Tester::size(Self) -> (Float, Float)
 pub fn Tester::start_gesture(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> TestGesture
 pub fn Tester::start_touches(Self, Array[@ui.Point]) -> TestTouches
+pub fn Tester::take_task_errors(Self) -> Array[Error]
 pub fn Tester::tap(Self, Finder, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit raise TesterError
 pub fn Tester::tap_at(Self, @ui.Point, button? : @ui.MouseButton, modifiers? : @ui.Modifiers) -> Unit
 pub fn Tester::text_input(Self) -> FakeTextInput
@@ -271,6 +316,7 @@ pub fn Tester::two_finger_tap_at(Self, @ui.Point, spacing? : Float, hold? : Doub
 pub fn Tester::type_text(Self, String) -> Unit
 pub fn[V, R] Tester::update(Self, @ui.Entity[V], (V, @ui.Context[V]) -> R) -> R
 pub fn Tester::window(Self) -> @ui.Window
+pub fn Tester::windows(Self) -> Array[Self]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Variant {

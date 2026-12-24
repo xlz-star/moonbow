@@ -4,6 +4,7 @@
 #derive(Eq)
 pub(all) struct CodeStyle {
   language : String
+  /// 字号，再乘上文字缩放倍数（`@ui.Window::text_scale`）
   size : Float
   family : String
   numbers : Bool
@@ -351,28 +352,15 @@ pub fn Editor::view(
   if self.index_revision != self.doc.revision() {
     self.index_hits()
   }
-  let layout = self.measure(w.text_system(), width, style)
-  let extent = if style.wrap { width } else { layout.extent }
   if style.wrap {
     self.scroll.scroll_to_x(0)
   }
-  if self.reveal {
-    let caret = layout.caret(self.doc.cursor())
-    let y = self.scroll.offset()
-    if caret.y < y {
-      self.scroll.scroll_to(caret.y - 12)
-    } else if caret.bottom() > y + height {
-      self.scroll.scroll_to(caret.bottom() - height + 12)
-    }
-    if !style.wrap {
-      let x = self.scroll.offset_x()
-      if caret.x < x + layout.gutter {
-        self.scroll.scroll_to_x(caret.x - layout.gutter - 8)
-      } else if caret.right() > x + width {
-        self.scroll.scroll_to_x(caret.right() - width + 12)
-      }
-    }
-    self.reveal = false
+  // 事件处理时沿用上一次布局的文字倍数
+  let measure = (w : @ui.Window) => {
+    self.measure(w.text_system(), width, {
+      ..style,
+      size: style.size * self.text_scale,
+    })
   }
   let pane = @ui.div()
     .id("source")
@@ -392,10 +380,13 @@ pub fn Editor::view(
         | "home"
         | "end"
         | "pageup"
-        | "pagedown" => self.measure(w.text_system(), width, style)
-        "backspace" | "delete" if e.keystroke.modifiers.platform =>
-          self.measure(w.text_system(), width, style)
-        _ => layout
+        | "pagedown" => measure(w)
+        "backspace" | "delete" if e.keystroke.modifiers.platform => measure(w)
+        _ =>
+          match self.layout {
+            Some(layout) => layout
+            None => measure(w)
+          }
       }
       if self.code_key(e.keystroke, w, geometry) {
         w.stop_propagation()
@@ -409,7 +400,7 @@ pub fn Editor::view(
         w.reset_ime()
         self.changed()
       }
-      let layout = self.measure(w.text_system(), width, style)
+      let layout = measure(w)
       let x = e.position.x - self.bounds.x
       let y = e.position.y - self.bounds.y
       let p = layout.index(x, y)
@@ -424,7 +415,7 @@ pub fn Editor::view(
     })
     .on_mouse_move((e, w, _) => {
       if self.dragging {
-        let p = layout.index(
+        let p = measure(w).index(
           e.position.x - self.bounds.x,
           e.position.y - self.bounds.y,
         )
@@ -441,16 +432,65 @@ pub fn Editor::view(
     self.describe(pane, a11y_label, placeholder, true, () => ())
   }
   pane.child(
-    @ui.div()
-    .w(extent)
-    .h(layout.height.max(height))
-    .flex_none()
-    .child(
-      @ui.canvas((bounds, w) => {
-        self.paint_code(layout, bounds, height, w, placeholder)
-      })
-      .w(extent)
-      .h(layout.height.max(height)),
-    ),
+    @ui.component(CodeBody::{
+      build: w => {
+        self.text_scale = w.text_scale()
+        let layout = measure(w)
+        self.reveal_caret(layout, width, height, style.wrap)
+        let extent = if style.wrap { width } else { layout.extent }
+        let content = layout.height.max(height)
+        @ui.div()
+        .w(extent)
+        .h(content)
+        .flex_none()
+        .child(
+          @ui.canvas((bounds, w) => {
+            self.paint_code(layout, bounds, height, w, placeholder)
+          })
+          .w(extent)
+          .h(content),
+        )
+        .into_any()
+      },
+    }),
   )
+}
+
+///|
+/// 代码的排版推迟到布局时：那时才知道所在子树的文字倍数。
+priv struct CodeBody {
+  build : (@ui.Window) -> @ui.AnyElement
+}
+
+///|
+impl @ui.RenderOnce for CodeBody with fn render(self, w, _app) {
+  (self.build)(w)
+}
+
+///|
+/// 编辑、移动光标之后把光标滚进可见范围。
+fn Editor::reveal_caret(
+  self : Editor,
+  layout : Layout,
+  width : Float,
+  height : Float,
+  wrap : Bool,
+) -> Unit {
+  guard self.reveal else { return }
+  let caret = layout.caret(self.doc.cursor())
+  let y = self.scroll.offset()
+  if caret.y < y {
+    self.scroll.scroll_to(caret.y - 12)
+  } else if caret.bottom() > y + height {
+    self.scroll.scroll_to(caret.bottom() - height + 12)
+  }
+  if !wrap {
+    let x = self.scroll.offset_x()
+    if caret.x < x + layout.gutter {
+      self.scroll.scroll_to_x(caret.x - layout.gutter - 8)
+    } else if caret.right() > x + width {
+      self.scroll.scroll_to_x(caret.right() - width + 12)
+    }
+  }
+  self.reveal = false
 }

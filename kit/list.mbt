@@ -247,6 +247,8 @@ pub struct ListState[D] {
   priv mut deferred_scroll_to_index : (IndexPath, ListScrollStrategy)?
   priv mut mouse_right_clicked_index : IndexPath?
   priv mut reset_on_cancel : Bool
+  /// `held_items_height` 是在多大的文字倍数下记的
+  priv mut held_text_scale : Float
   /// 开了 `hold_items_height` 时，第一次画出来的行区域高度
   priv held_items_height : Ref[Float?]
   priv mut searchable : Bool
@@ -288,6 +290,7 @@ pub fn[D : ListDelegate] ListState::new(
     mouse_right_clicked_index: None,
     reset_on_cancel: true,
     held_items_height: Ref(None),
+    held_text_scale: 1.0,
     searchable: false,
     selectable: true,
     searching: false,
@@ -952,6 +955,11 @@ fn[D : ListDelegate] ListState::render_items(
 ) -> @ui.AnyElement {
   let rows_cache = self.rows_cache
   let held = self.held_items_height
+  // 文字倍数变了，记下的高度不再合适，重新记
+  if self.held_text_scale != window.text_scale() {
+    self.held_text_scale = window.text_scale()
+    held.val = None
+  }
   let held_min = if self.options.hold_items_height { held.val } else { None }
   // 限了最大高度：高度由内容定，不是占满父元素（父元素的高度不确定时百分比
   // 高度会按内容的最小尺寸算，列表就缩成一行）
@@ -1079,7 +1087,7 @@ fn[D : ListDelegate] ListState::render_query_row(
   }
   let text = input.read(cx.app()).text()
   let row = h_flex()
-    .h(size.input_height())
+    .h(size.fit_input_height(window))
     .px(if size is Small { rem(0.375) } else { rem(0.5) })
     .gap(rem(0.5))
     .border_b(1.0)

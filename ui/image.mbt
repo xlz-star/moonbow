@@ -9,6 +9,29 @@ pub(all) enum ImageSource {
   /// 程序生成的像素：`width` x `height`，逐行紧密排列的 RGBA8（sRGB 编码、
   /// 非预乘 alpha）。不需要解码，第一次用到时直接登记。`key` 的含义同 `Data`。
   Rgba(key~ : String, width~ : Int32, height~ : Int32, pixels~ : Bytes)
+  /// 网络图片，由 `App::set_image_fetcher` 设置的下载器取回，一般用
+  /// `ImageSource::url` 构造。只按地址区分：地址相同、请求头不同（例如换了令牌）的
+  /// 算同一张图片。
+  Url(url~ : String, headers~ : Array[(String, String)])
+  /// 随应用打包的资源，按资源名区分，见 `ImageSource::asset`
+  Asset(String)
+}
+
+///|
+/// 随应用打包的图片，在 `moonbow.json` 的 `assets` 里声明。`name` 是资源名，例如
+/// `icons/logo.png`。旁边有 `2.0x/logo.png` 这样的高分辨率版本时，按窗口的缩放选用，
+/// 窗口移到缩放不同的显示器时跟着换；没给尺寸时各个版本在布局里一样大。
+pub fn ImageSource::asset(name : String) -> ImageSource {
+  Asset(name)
+}
+
+///|
+/// 网络图片。`headers` 是下载时附带的请求头。
+pub fn ImageSource::url(
+  url : String,
+  headers~ : Array[(String, String)] = [],
+) -> ImageSource {
+  Url(url~, headers~)
 }
 
 ///|
@@ -18,18 +41,9 @@ pub fn ImageSource::cache_key(self : ImageSource) -> String {
     File(path) => "file:" + path
     Data(key~, ..) => "data:" + key
     Rgba(key~, ..) => "rgba:" + key
+    Url(url~, ..) => "url:" + url
+    Asset(name) => "asset:" + name
   }
-}
-
-///|
-/// 图片在窗口里的状态。
-priv enum ImageState {
-  /// 在后台线程解码，`started` 是开始的时间（`App::now`）
-  Loading(BackgroundTask, started~ : Double)
-  /// 登记进了图集：编号和第 0 层的像素尺寸
-  Loaded(id~ : Int32, width~ : Int32, height~ : Int32)
-  /// 解不出来；记下原因，不再重试
-  Failed(String)
 }
 
 ///|
@@ -38,112 +52,96 @@ priv enum ImageState {
 let loading_delay : Double = 200.0
 
 ///|
-/// 图片的状态，第一次用到时开始加载。文件和编码数据交给后台线程解码
-/// （1920x1280 的 JPEG 约 10 ms），解完后窗口重绘；`Rgba` 只做预乘和
-/// mipmap，直接在当前线程完成。
-fn Window::image_state(self : Window, source : ImageSource) -> ImageState {
-  let key = source.cache_key()
-  if self.images.get(key) is Some(state) {
-    return state
-  }
-  let state = match source {
-    Rgba(width~, height~, pixels~, ..) =>
-      self.register_image(@image.from_rgba(width, height, pixels)) catch {
-        @image.ImageError(reason~) => Failed(reason)
-      }
-    File(path) => self.decode_in_background(key, @image.decode_file_job(path))
-    Data(bytes~, ..) =>
-      self.decode_in_background(key, @image.decode_job(bytes[:]))
-  }
-  self.images.set(key, state)
-  state
-}
-
-///|
-fn Window::register_image(self : Window, data : @scene.ImageData) -> ImageState {
-  Loaded(id=self.atlas.insert_image(data), width=data.width, height=data.height)
-}
-
-///|
-fn Window::decode_in_background(
-  self : Window,
-  key : String,
-  job : @background.Job,
-) -> ImageState {
-  let task = self.app.spawn_background(job, (job, _) => {
-    let state = self.register_image(@image.take(job)) catch {
-      @image.ImageError(reason~) => Failed(reason)
-    }
-    self.images.set(key, state)
-    self.refresh()
-  })
-  Loading(task, started=self.app.now())
-}
-
-///|
-/// 图片还在加载，并且已经超过 `loading_delay`。还没到时请求在到点时重绘。
-fn Window::image_loading_long(self : Window, source : ImageSource) -> Bool {
-  guard self.image_state(source) is Loading(_, started~) else { return false }
-  let at = started + loading_delay
-  if self.app.now() >= at {
-    true
-  } else {
-    self.request_frame_at(at)
-    false
-  }
-}
-
-///|
-/// 图片的像素尺寸，第一次调用时开始加载。还在加载或解不出来时返回 `None`，
-/// 原因见 `image_error`。
+/// 图片的自然尺寸：没给宽高时在布局里占多大（逻辑像素），和按多大解码无关。第一次
+/// 调用时开始加载；还在加载或解不出来时返回 `None`，原因见 `image_error`。图片的像素
+/// 被淘汰之后仍然知道尺寸。
+///
+/// 就是原图的像素尺寸，只有 `ImageSource::asset` 例外：像素尺寸除以选中版本的倍率，
+/// 四舍五入到整数，所以换到别的缩放时不变。
+///
+/// 在绘制之外调用可以预先加载一张图片。
 pub fn Window::image_size(
   self : Window,
   source : ImageSource,
 ) -> (Int32, Int32)? {
-  match self.image_state(source) {
-    Loaded(width~, height~, ..) => Some((width, height))
-    _ => None
-  }
+  self
+  .load_image_size(source.cache_key(), source)
+  .map(size => {
+    let round = (length : Float) => length.round().to_int().max(1)
+    (round(size.0), round(size.1))
+  })
 }
 
 ///|
-/// 图片解码失败的原因；还没加载、正在加载或加载成功时返回 `None`。
-pub fn Window::image_error(self : Window, source : ImageSource) -> String? {
-  match self.images.get(source.cache_key()) {
-    Some(Failed(reason)) => Some(reason)
-    _ => None
+/// 同 `Window::image_size`，不取整。
+fn Window::load_image_size(
+  self : Window,
+  key : String,
+  source : ImageSource,
+) -> (Float, Float)? {
+  if self.known_image_size(key, source) is Some(size) {
+    return Some(size)
   }
+  let displayed = self.images.entries.get(key) is Some(entry) &&
+    entry.used == self.images.frame
+  let entry = self.use_image(key, source, None)
+  // 正在显示的只是问一下，照常在滚出去时取消
+  if !self.images.drawing && !displayed && entry.error is None {
+    entry.preload = true
+    self.load_image(entry)
+    self.app.start_image_downloads()
+  }
+  entry.natural_size()
+}
+
+///|
+/// 图片加载失败的原因：下载不到、文件读不了、不是图片等。还没加载、正在加载或
+/// 加载成功时返回 `None`。失败的图片不再显示之后忘掉原因，再次出现时重试；还在显示
+/// 时用 `Window::release_image` 重试。
+pub fn Window::image_error(self : Window, source : ImageSource) -> String? {
+  let key = source.cache_key()
+  guard self.images.entries.get(key) is Some(entry) &&
+    entry.error is Some(reason) else {
+    return None
+  }
+  // 问起它的界面还在显示这个失败，不能忘掉
+  self.use_image(key, source, None) |> ignore
+  Some(reason)
 }
 
 ///|
 /// 把整张图片缩放到 `bounds`（逻辑像素）画出来，受当前裁剪区域限制。还在
-/// 加载或解不出来时什么也不画。
+/// 加载或解不出来时什么也不画。在绘制阶段调用。
 pub fn Window::paint_image(
   self : Window,
   source : ImageSource,
   bounds : @scene.Bounds,
 ) -> Unit {
-  guard self.image_state(source) is Loaded(id~, ..) else { return }
-  self.scene.insert_image(
-    @scene.ImageSprite::new(
-      self.device(bounds),
-      id,
-      content_mask=self.device_mask(),
-    ),
+  guard self.image_visible(bounds) else { return }
+  let entry = self.use_image(
+    source.cache_key(),
+    source,
+    Some(self.image_target(bounds.width, bounds.height, true)),
   )
+  self.draw_image(entry, bounds)
 }
 
 ///|
-/// 释放图片占用的内存和 GPU 纹理，还在后台解码的取消掉；之后再用到时重新
-/// 加载。图片默认在窗口存活期间一直保留，不再显示的大图可以用它释放。
+/// 释放图片占用的内存和 GPU 纹理，还在加载的取消掉；之后再用到时重新加载。加载
+/// 失败的图片用它重试，会自动重绘。
+///
+/// 平时不需要调用：不再显示的图片超过缓存上限时自动淘汰，见
+/// `App::set_image_cache_limit`。文件的内容变了、要重新读时用它。
 pub fn Window::release_image(self : Window, source : ImageSource) -> Unit {
-  let key = source.cache_key()
-  match self.images.get(key) {
-    Some(Loading(task, ..)) => task.cancel()
-    Some(Loaded(id~, ..)) => self.atlas.remove_image(id)
-    _ => ()
+  guard self.images.entries.get(source.cache_key()) is Some(entry) else {
+    return
   }
-  self.images.remove(key)
+  let failed = entry.error is Some(_)
+  self.forget_image(entry)
+  self.app.start_image_downloads()
+  if failed {
+    self.refresh()
+  }
 }
 
 ///|
@@ -170,8 +168,17 @@ pub fn ObjectFit::fit(
   width : Int32,
   height : Int32,
 ) -> @scene.Bounds {
-  let iw = Float::from_int(width)
-  let ih = Float::from_int(height)
+  self.fit_natural(bounds, Float::from_int(width), Float::from_int(height))
+}
+
+///|
+/// 同 `ObjectFit::fit`，自然尺寸可以不是整数。
+fn ObjectFit::fit_natural(
+  self : ObjectFit,
+  bounds : @scene.Bounds,
+  iw : Float,
+  ih : Float,
+) -> @scene.Bounds {
   guard iw > 0.0 && ih > 0.0 else { return bounds }
   let contain = (bounds.width / iw).min(bounds.height / ih)
   let scale : Float = match self {
@@ -192,22 +199,33 @@ pub fn ObjectFit::fit(
 }
 
 ///|
-/// 图片元素。没给尺寸时取图片的像素尺寸（按逻辑像素），只给宽或高时按宽高比
+/// 图片元素。没给尺寸时取图片的自然尺寸（见 `Window::image_size`），只给宽或高时按宽高比
 /// 算出另一边；摆放方式见 `ObjectFit`，默认 `Contain`（与 GPUI 一致）。
 /// `shrink_to_fit` 让图片不超出父元素的宽度。
 ///
-/// 文件和编码数据在后台线程解码。加载超过 200 ms 后显示 `loading` 给的元素，
-/// 解不出来时（原因见 `Window::image_error`）显示 `fallback` 给的元素；没给或
-/// 还没到时什么也不画：给了尺寸的占住尺寸，没给的按 0 算，加载完再撑开。
+/// 文件和编码数据在后台线程按显示的尺寸解码，网络图片先下载。加载超过 200 ms 后
+/// 显示 `loading` 给的元素，加载失败时（原因见 `Window::image_error`）显示
+/// `fallback` 给的元素；没给或还没到时什么也不画：给了尺寸的占住尺寸，没给的按 0
+/// 算，加载完再撑开。
+///
+/// 宽高都给了的图片滚进可视范围才加载，没加载完就滚出去的取消；没给全的要靠原图
+/// 尺寸布局，进入布局就加载。
 struct Img {
   source : ImageSource
+  /// `source` 的缓存键
+  key : String
   style : Style
   mut fit : ObjectFit
-  mut size : (Int32, Int32)?
+  /// 自然尺寸（逻辑像素），见 `Window::image_size`
+  mut size : (Float, Float)?
   mut loading : AnyElement?
   mut fallback : AnyElement?
   /// 本帧代替图片显示的元素
   mut placeholder : AnyElement?
+  /// `placeholder` 不参与布局：尺寸由已知的原图尺寸决定
+  mut overlay : Bool
+  /// 本帧看得见时的登记
+  mut entry : ImageEntry?
   /// 宽度不超过可用宽度，见 `Img::shrink_to_fit`
   mut shrink : Bool
   /// 给读屏读的描述，见 `Img::alt`
@@ -220,12 +238,15 @@ struct Img {
 pub fn img(source : ImageSource) -> Img {
   {
     source,
+    key: source.cache_key(),
     style: Style::new(),
     fit: Contain,
     size: None,
     loading: None,
     fallback: None,
     placeholder: None,
+    overlay: false,
+    entry: None,
     shrink: false,
     alt: None,
     decorative: false,
@@ -257,7 +278,7 @@ pub fn[E : IntoElement] Img::loading(self : Img, element : E) -> Img {
 }
 
 ///|
-/// 解不出来时代替图片显示的元素，摆在图片元素里面。
+/// 加载失败时代替图片显示的元素，摆在图片元素里面。
 pub fn[E : IntoElement] Img::fallback(self : Img, element : E) -> Img {
   self.fallback = Some(element.into_any())
   self
@@ -300,6 +321,14 @@ pub fn Img::w_full(self : Img) -> Img {
 }
 
 ///|
+/// 宽除以高，代替原图的宽高比；配合 `w`、`h` 或 `w_full` 中的一边使用，加载前就占住
+/// 位置，滚进可视范围才加载。图片在里面怎么摆放见 `object_fit`。
+pub fn Img::aspect_ratio(self : Img, ratio : Float) -> Img {
+  self.style.aspect_ratio = Some(ratio)
+  self
+}
+
+///|
 /// 不随 flex 容器伸缩。
 pub fn Img::flex_none(self : Img) -> Img {
   self.style.flex_grow = 0.0
@@ -335,32 +364,42 @@ pub extend Img with IntoElement::{into_any}
 
 ///|
 pub impl Element for Img with fn request_layout(self, window) {
-  let size = window.image_size(self.source)
-  self.size = size
-  self.placeholder = match size {
-    Some(_) => None
-    None =>
-      if window.image_error(self.source) is Some(_) {
-        self.fallback
-      } else if self.loading is Some(_) &&
-        window.image_loading_long(self.source) {
-        self.loading
-      } else {
-        None
-      }
+  // 布局要用原图尺寸；宽高都定了的（或者给了一边和宽高比）等到看得见时才加载
+  let sized = match (self.style.width, self.style.height) {
+    (Auto, Auto) => false
+    (Auto, _) | (_, Auto) => self.style.aspect_ratio is Some(_)
+    _ => true
   }
-  if self.placeholder is Some(child) {
+  let size = if sized && !(self.source is Rgba(..)) {
+    window.known_image_size(self.key, self.source)
+  } else {
+    window.load_image_size(self.key, self.source)
+  }
+  self.size = size
+  self.entry = None
+  self.placeholder = match window.images.entries.get(self.key) {
+    Some(entry) if entry.error is Some(_) => self.fallback
+    Some(entry) if self.loading is Some(_) &&
+      !entry.has_pixels() &&
+      window.image_waited_long(entry) => self.loading
+    _ => None
+  }
+  self.overlay = size is Some(_) && !sized
+  if self.placeholder is Some(child) && !self.overlay {
     return window.request_layout(self.style, [child.request_layout(window)])
   }
   let shrink = self.shrink
+  let ratio = self.style.aspect_ratio
   window.request_measured_layout(
     self.style,
     (known_width, known_height, available_width, _) => {
       match size {
         None => (known_width.unwrap_or(0.0), known_height.unwrap_or(0.0))
-        Some((iw, ih)) => {
-          let w = Float::from_int(iw)
-          let h = Float::from_int(ih)
+        Some((w, natural)) => {
+          let h = match ratio {
+            Some(ratio) => w / ratio
+            None => natural
+          }
           match (known_width, known_height) {
             (Some(kw), Some(kh)) => (kw, kh)
             (Some(kw), None) => (kw, kw * h / w)
@@ -382,8 +421,12 @@ pub impl Element for Img with fn request_layout(self, window) {
     },
     // 加载完成后尺寸变了，测量结果不能沿用
     key="img\u{1}" +
-      self.source.cache_key() +
+      self.key +
       (if shrink { "\u{1}s" } else { "" }) +
+      (match ratio {
+        Some(ratio) => "\u{1}r\{ratio}"
+        None => ""
+      }) +
       (match size {
         Some((w, h)) => "\u{1}\{w}x\{h}"
         None => ""
@@ -392,7 +435,43 @@ pub impl Element for Img with fn request_layout(self, window) {
 }
 
 ///|
+/// 按 `bounds` 摆放时要多大的像素；还没有布局尺寸时是 `None`。
+fn Img::target(
+  self : Img,
+  bounds : @scene.Bounds,
+  window : Window,
+) -> @image.Target? {
+  let { width, height, .. } = bounds
+  if width <= 0.0 && height <= 0.0 {
+    return None
+  }
+  match (self.size, self.fit) {
+    (Some((w, h)), _) => {
+      let fitted = self.fit.fit_natural(bounds, w, h)
+      Some(window.image_target(fitted.width, fitted.height, true))
+    }
+    // 按原尺寸摆放，元素的大小说明不了什么：不减半
+    (None, None) => Some({ width: 1.0e9, height: 1.0e9, cover: true, })
+    (None, fit) => {
+      let cover = fit is (Fill | Cover) || width <= 0.0 || height <= 0.0
+      Some(window.image_target(width, height, cover))
+    }
+  }
+}
+
+///|
 pub impl Element for Img with fn prepaint(self, bounds, window) {
+  if window.image_visible(bounds) {
+    let entry = window.use_image(
+      self.key,
+      self.source,
+      self.target(bounds, window),
+    )
+    self.entry = Some(entry)
+    if self.loading is Some(_) && self.placeholder is None {
+      window.image_waited_long(entry) |> ignore
+    }
+  }
   if window.a11y_on {
     window.a11y_image(self.alt, self.decorative, bounds)
   }
@@ -402,6 +481,15 @@ pub impl Element for Img with fn prepaint(self, bounds, window) {
     -1
   }
   if self.placeholder is Some(child) {
+    if self.overlay {
+      child.layout_as_root(
+        LayoutRoot::new(),
+        Definite(bounds.width),
+        Definite(bounds.height),
+        window,
+      )
+      |> ignore
+    }
     child.prepaint_at(bounds.x, bounds.y, window)
   }
   if index >= 0 {
@@ -415,10 +503,12 @@ pub impl Element for Img with fn paint(self, bounds, window) {
     child.paint(window)
     return
   }
-  guard self.size is Some((width, height)) else { return }
+  guard self.size is Some((width, height)) && self.entry is Some(entry) else {
+    return
+  }
   window.with_content_mask(
     bounds,
-    () => window.paint_image(self.source, self.fit.fit(bounds, width, height)),
+    () => window.draw_image(entry, self.fit.fit_natural(bounds, width, height)),
     corner_radii=self.style.corner_radii,
     corner_shape=self.style.corner_shape,
   )

@@ -99,10 +99,12 @@ pub fn Window::handle_input(
 }
 
 ///|
-/// 上一帧登记的输入处理器；登记它的元素之后失去焦点时不再生效。
+/// 上一帧登记的输入处理器；登记它的元素之后失去焦点时不再生效，窗口被模态子窗口挡住时也
+/// 没有。
 pub fn Window::active_input_handler(self : Window) -> InputHandler? {
   match self.input_handler {
-    Some(input) if self.focused == Some(input.focus) => Some(input.handler)
+    Some(input) if self.focused == Some(input.focus) && !self.is_blocked() =>
+      Some(input.handler)
     _ => None
   }
 }
@@ -241,6 +243,13 @@ pub fn Window::dispatch_ime_delete_surrounding(
     bytes += size
   }
   self.app.update(() => {
+    // 没有选区时两头一起删：分两次的话，前一次的格式化可能让后一次的偏移对不上
+    if start == end {
+      if stop > from {
+        (handler.replace_text)(Some((from, stop)), "")
+      }
+      return
+    }
     if stop > end {
       (handler.replace_text)(Some((end, stop)), "")
     }

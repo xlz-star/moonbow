@@ -39,7 +39,8 @@ struct App {
   mut update_depth : Int32
   mut flushing : Bool
   windows : Array[Window]
-  mut file_picker : ((FileDialog, String) -> FileSelection)?
+  /// 系统文件对话框，见 `documents.mbt`
+  mut file_dialogs : FileDialogs?
   window_requests : Array[WindowRequest]
   mut checking_quit : Bool
   bindings : Array[KeyBinding]
@@ -59,6 +60,12 @@ struct App {
   mut clipboard_image : () -> Bytes?
   /// 读剪贴板里的文件路径（访达里复制的文件）；默认没有
   mut clipboard_files : () -> Array[String]
+  /// 多格式的剪贴板读写；`None` 时只能写文字，见 `clipboard.mbt`
+  mut clipboard_backend : ClipboardBackend?
+  /// 系统当前的键盘布局，见 `keyboard_layout.mbt`
+  mut keyboard_layout : KeyboardLayout?
+  /// 键盘布局变化的观察者（订阅编号, 回调）
+  keyboard_layout_observers : Array[(Int32, (KeyboardLayout?, App) -> Unit)]
   /// 发系统通知（标题, 正文）；默认什么也不做
   mut notifier : (String, String) -> Unit
   /// 设置 Dock 图标的角标文字，空串清除；默认什么也不做
@@ -75,31 +82,47 @@ struct App {
     @background.TaskId,
     (@background.Job, App) -> Unit,
   ]
+  /// 图片的缓存上限和下载，见 `image_cache.mbt`、`image_fetch.mbt`
+  images : ImageCache
   /// 正在收听的消息流，按登记顺序，见 `App::listen`
-  streams : Array[StreamListener]
-  /// 还没到点的定时器，见 `timer.mbt`
-  timers : Array[PendingTimer]
+  mut streams : Array[StreamListener]
+  /// 还没到点的定时器（编号 -> 定时器），见 `timer.mbt`
+  timers : Map[Int32, PendingTimer]
+  /// 用 `async fn` 写的任务，见 `task.mbt`
+  tasks : Tasks
   /// 减少动态效果，见 `App::reduce_motion`
   mut reduce_motion : Bool
   /// 应用自己设置过 `reduce_motion`，之后不再跟随系统设置
   mut reduce_motion_owned : Bool
+  /// 文字缩放倍数，见 `App::text_scale`
+  mut text_scale : Float
+  /// 应用自己设置过 `text_scale`，之后不再跟随系统设置
+  mut text_scale_owned : Bool
   /// 整个应用的布局方向，见 `LayoutDirection::global`
   mut layout_direction : LayoutDirection
   /// 应用自己设置过布局方向，之后不再跟随系统语言
   mut layout_direction_owned : Bool
   /// 正在进行的拖动（元素的拖动，或从系统拖进窗口的文件），见 `drag_drop.mbt`
   mut active_drag : AnyDrag?
+  /// 正在进行的系统拖放（从窗口里往外拖），见 `drag_out.mbt`
+  mut drag_out : DragOutSession?
+  /// 宿主开始一次系统拖放；`None` 表示平台不支持
+  mut drag_out_start : ((DragOutRequest, Window) -> Unit)?
   /// 输入框的光标是否闪烁，见 `App::set_caret_blink`
   mut caret_blink : Bool
   /// 界面语言的状态：系统偏好、支持的语言、当前语言，见 `locale.mbt`
   locale_state : LocaleState
   /// 桌面外壳：应用名、菜单栏、托盘、通知回调，见 `desktop_shell.mbt`、`menu.mbt`
   shell : DesktopShell
+  /// 显示器和窗口能力，见 `display.mbt`
+  desktop : Desktop
+  /// 平台交来的生命周期、链接和恢复的状态，见 `lifecycle.mbt`
+  host : HostState
 }
 
 ///|
 pub fn App::new() -> App {
-  let memory : Ref[String?] = { val: None, }
+  let memory = MemoryClipboard::new()
   let start = @bench.monotonic_clock_start()
   let app = {
     text_system: @text.TextSystem::new(),
@@ -112,33 +135,47 @@ pub fn App::new() -> App {
     update_depth: 0,
     flushing: false,
     windows: [],
-    file_picker: None,
+    file_dialogs: None,
     window_requests: [],
     checking_quit: false,
     bindings: [],
     pending_input_timeout: default_pending_input_timeout,
     pending_input_policy: Always,
     scrollbar_visibility: WhenScrolling,
-    clipboard: (() => memory.val, text => memory.val = Some(text)),
-    clipboard_has_text: () => memory.val is Some(text) && !text.is_empty(),
+    clipboard: (
+      () => memory.item.text,
+      text => memory.item = ClipboardItem::new(text~),
+    ),
+    clipboard_has_text: () => memory.item.text is Some(text) && !text.is_empty(),
     paste_request: None,
-    clipboard_image: () => None,
-    clipboard_files: () => [],
+    clipboard_image: () => memory.png(),
+    clipboard_files: () => memory.item.files,
+    clipboard_backend: Some(memory.backend()),
+    keyboard_layout: None,
+    keyboard_layout_observers: [],
     notifier: (_, _) => (),
     dock_badge: _ => (),
     dock_attention: _ => (),
     clock: () => @bench.monotonic_clock_end(start) / 1000.0,
     background: None,
     background_callbacks: @hashmap.HashMap([]),
+    images: ImageCache::new(),
     streams: [],
-    timers: [],
+    timers: Map([]),
+    tasks: Tasks::new(),
     reduce_motion: false,
     reduce_motion_owned: false,
+    text_scale: 1.0,
+    text_scale_owned: false,
     layout_direction: Ltr,
     layout_direction_owned: false,
     locale_state: LocaleState::new(),
     shell: DesktopShell::new(),
+    desktop: Desktop::new(),
+    host: HostState::new(),
     active_drag: None,
+    drag_out: None,
+    drag_out_start: None,
     caret_blink: true,
   }
   app.bind_keys(text_input_bindings(), source=Framework)
@@ -158,7 +195,8 @@ pub fn App::set_caret_blink(self : App, blink : Bool) -> Unit {
 
 ///|
 /// 换掉剪贴板的读写函数（平台层接入系统剪贴板时调用）。`has_text` 见
-/// `App::clipboard_has_text`，不给时读一次内容来判断。
+/// `App::clipboard_has_text`，不给时读一次内容来判断。之后只能写文字，其他格式由
+/// `App::set_clipboard_backend` 接入。
 pub fn App::set_clipboard(
   self : App,
   read : () -> String?,
@@ -167,6 +205,7 @@ pub fn App::set_clipboard(
 ) -> Unit {
   self.clipboard = (read, write)
   self.clipboard_has_text = has_text
+  self.clipboard_backend = None
 }
 
 ///|
@@ -259,6 +298,38 @@ fn App::apply_reduce_motion(self : App, reduce : Bool) -> Unit {
 }
 
 ///|
+/// 文字缩放倍数，1 是标准大小。平台层读取系统的字号设置，之后随系统改变。
+pub fn App::text_scale(self : App) -> Float {
+  self.text_scale
+}
+
+///|
+/// 设置文字缩放倍数，所有窗口全部重绘；不大于 0 的值忽略。调用之后应用自己
+/// 负责这个设置，不再跟随系统：不想随系统缩放时传 1。
+pub fn App::set_text_scale(self : App, scale : Float) -> Unit {
+  self.text_scale_owned = true
+  self.apply_text_scale(scale)
+}
+
+///|
+/// 平台层读到系统的字号设置时调用；应用自己设置过时不覆盖。
+pub fn App::set_system_text_scale(self : App, scale : Float) -> Unit {
+  if !self.text_scale_owned {
+    self.apply_text_scale(scale)
+  }
+}
+
+///|
+fn App::apply_text_scale(self : App, scale : Float) -> Unit {
+  if scale > 0.0 && self.text_scale != scale {
+    self.text_scale = scale
+    for window in self.windows {
+      window.refresh()
+    }
+  }
+}
+
+///|
 /// 换掉时钟（平台层接入系统时钟，或测试里控制时间）。
 pub fn App::set_clock(self : App, clock : () -> Double) -> Unit {
   self.clock = clock
@@ -279,6 +350,7 @@ pub fn App::clipboard_has_text(self : App) -> Bool {
 }
 
 ///|
+/// 用文字换掉剪贴板的内容。几种格式一起写用 `App::write_clipboard_item`。
 pub fn App::write_clipboard(self : App, text : String) -> Unit {
   (self.clipboard.1)(text)
 }
@@ -428,6 +500,9 @@ pub fn App::bind_keys(
 ///|
 /// 实体的存储。值在构造回调返回后才写入，构造期间为 `None`。
 priv struct Slot[T] {
+  /// 释放后要调用的回调，按登记的先后，见 `App::observe_release`；没有登记过时是 `None`。
+  /// 不用 `Array`：它删除元素后仍留着引用，回调引用了实体自己时会成环，永远不释放
+  mut release_observers : Map[Int32, (T, App) -> Unit]?
   mut value : T?
   mut leased : Bool
   mut released : Bool
@@ -460,7 +535,12 @@ struct Context[T] {
 pub fn[T] App::new_entity(self : App, build : (Context[T]) -> T) -> Entity[T] {
   let entity : Entity[T] = {
     id: self.next_id(),
-    slot: { value: None, leased: true, released: false, },
+    slot: {
+      release_observers: None,
+      value: None,
+      leased: true,
+      released: false,
+    },
   }
   // 构造期间子实体发出的通知可能回调到当前实体，必须先完成初始化再投递。
   self.update(() => {
@@ -532,13 +612,18 @@ pub fn[T] WeakEntity::upgrade(self : WeakEntity[T]) -> Entity[T]? {
 
 ///|
 /// 释放实体：之后不能再读写，弱引用取不回，它的观察者被移除，
-/// 它通过 `Context` 建立的订阅被取消。
+/// 它通过 `Context` 建立的订阅被取消。最后调用 `observe_release` 和
+/// `Context::on_release` 登记的回调。
 pub fn[T] App::release(self : App, entity : Entity[T]) -> Unit {
-  if entity.slot.released {
+  let slot = entity.slot
+  if slot.released {
     return
   }
-  entity.slot.released = true
-  entity.slot.value = None
+  let value = slot.value
+  let observers = slot.release_observers
+  slot.released = true
+  slot.value = None
+  slot.release_observers = None
   self.observers.remove(entity.id)
   if self.owned.get(entity.id) is Some(subscriptions) {
     self.owned.remove(entity.id)
@@ -546,6 +631,41 @@ pub fn[T] App::release(self : App, entity : Entity[T]) -> Unit {
       subscription.unsubscribe()
     }
   }
+  if value is Some(value) &&
+    observers is Some(observers) &&
+    !observers.is_empty() {
+    // 常在别的实体的更新里释放，等更新结束再回调，回调里才能更新那个实体
+    self.after_update(() => {
+      let callbacks = observers.values().collect()
+      observers.clear()
+      for f in callbacks {
+        f(value, self)
+      }
+    })
+  }
+}
+
+///|
+/// 在任意位置观察 `entity` 的释放：释放之后，当前最外层更新结束时调用一次 `f`，
+/// 参数是它最后的状态。
+pub fn[T] App::observe_release(
+  self : App,
+  entity : Entity[T],
+  f : (T, App) -> Unit,
+) -> Subscription {
+  let slot = entity.slot
+  guard !slot.released else { abort("实体 \{entity.id} 已释放") }
+  let key = self.next_id()
+  let observers = match slot.release_observers {
+    Some(observers) => observers
+    None => {
+      let observers = Map([])
+      slot.release_observers = Some(observers)
+      observers
+    }
+  }
+  observers.set(key, f)
+  { cancel: Some(() => observers.remove(key)), }
 }
 
 ///|
@@ -753,6 +873,34 @@ pub fn[T, U] Context::observe(
     self.app.observe(other, (other, app) => {
       if this.upgrade() is Some(this) {
         this.update(app, (state, cx) => f(state, other, cx))
+      }
+    }),
+  )
+}
+
+///|
+/// 本实体释放之后调用一次 `f`，参数是最后的状态：用来断开连接、关闭文件等。
+/// 时机见 `App::observe_release`。
+pub fn[T] Context::on_release(
+  self : Context[T],
+  f : (T, App) -> Unit,
+) -> Subscription {
+  self.app.observe_release(self.entity, f)
+}
+
+///|
+/// 本实体观察 `other` 的释放：在本实体的更新中调用一次 `f`，参数是本实体的状态和
+/// `other` 最后的状态。时机见 `App::observe_release`。
+pub fn[T, U] Context::observe_release(
+  self : Context[T],
+  other : Entity[U],
+  f : (T, U, Context[T]) -> Unit,
+) -> Subscription {
+  let this = self.weak_entity()
+  self.own(
+    self.app.observe_release(other, (last, app) => {
+      if this.upgrade() is Some(this) {
+        this.update(app, (state, cx) => f(state, last, cx))
       }
     }),
   )

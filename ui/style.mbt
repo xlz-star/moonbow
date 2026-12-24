@@ -27,6 +27,8 @@ pub fn Sides::all(length : Length) -> Sides {
 pub(all) enum Display {
   Block
   Flex
+  /// 网格，见 `Style::grid` 和 `Div::grid`
+  Grid
   None
 }
 
@@ -99,6 +101,7 @@ pub(all) struct BoxShadow {
 #derive(Eq, Debug)
 pub(all) struct TextRefinement {
   mut color : @scene.Rgba?
+  /// 字号和行高是没乘文字缩放倍数的值，见 `Window::text_scale`
   mut font_size : Float?
   mut line_height : Float?
   mut letter_spacing : Float?
@@ -111,8 +114,16 @@ pub(all) struct TextRefinement {
   mut nowrap : Bool?
   /// 超出宽度时截短并加省略号；`false` 表示只裁剪（`Div::text_ellipsis`）
   mut ellipsis : Bool?
+  /// 截短时省略号放在哪里（`Div::text_ellipsis_middle` 等）
+  mut ellipsis_at : @text.EllipsisAt?
+  /// 最多几行，超出的截短并加省略号；0 表示不限（`Div::line_clamp`）
+  mut max_lines : Int32?
+  /// 用渐变给文字着色，代替 `color`（`Div::text_gradient`）
+  mut fill : @scene.Background?
   /// 每一行在文字元素宽度里的水平对齐（`Div::text_center` 等）
   mut align : @text.TextAlign?
+  /// 文字缩放倍数的上限（`Div::max_text_scale`）
+  mut max_scale : Float?
 }
 
 ///|
@@ -129,7 +140,11 @@ pub fn TextRefinement::new() -> TextRefinement {
     strikethrough: None,
     nowrap: None,
     ellipsis: None,
+    ellipsis_at: None,
+    max_lines: None,
+    fill: None,
     align: None,
+    max_scale: None,
   }
 }
 
@@ -148,6 +163,10 @@ pub(all) struct Style {
   mut align_items : Align?
   mut align_self : Align?
   mut justify_content : Justify?
+  /// 折行的 flex 容器里各行、网格里各行在纵向的分布（`align-content`）；`None` 是拉伸
+  mut align_content : Justify?
+  /// 网格容器和网格里的子元素的样式，见 `grid.mbt`
+  mut grid : GridStyle?
   mut gap_x : Float
   mut gap_y : Float
   mut width : Length
@@ -156,6 +175,8 @@ pub(all) struct Style {
   mut min_height : Length
   mut max_width : Length
   mut max_height : Length
+  /// 宽除以高。只给了一边的尺寸时算出另一边
+  mut aspect_ratio : Float?
   mut padding : @scene.Edges
   mut margin : Sides
   mut border_widths : @scene.Edges
@@ -210,6 +231,8 @@ pub fn Style::new() -> Style {
     align_items: None,
     align_self: None,
     justify_content: None,
+    align_content: None,
+    grid: None,
     gap_x: 0.0,
     gap_y: 0.0,
     width: Auto,
@@ -218,6 +241,7 @@ pub fn Style::new() -> Style {
     min_height: Auto,
     max_width: Auto,
     max_height: Auto,
+    aspect_ratio: None,
     padding: zero_edges,
     margin: default_margin,
     border_widths: zero_edges,
@@ -248,14 +272,21 @@ fn dimension(length : Length) -> @layout_style.Dimension {
 }
 
 ///|
+/// `mirrored` 时左右对调，见 `Window::mirror_grid`。
 fn px_rect(
   edges : @scene.Edges,
+  mirrored~ : Bool,
 ) -> @layout_geometry.Rect[@layout_style.Dimension] {
+  let (left, right) = if mirrored {
+    (edges.right, edges.left)
+  } else {
+    (edges.left, edges.right)
+  }
   {
     top: DimLength(edges.top.to_double()),
-    right: DimLength(edges.right.to_double()),
+    right: DimLength(right.to_double()),
     bottom: DimLength(edges.bottom.to_double()),
-    left: DimLength(edges.left.to_double()),
+    left: DimLength(left.to_double()),
   }
 }
 
@@ -276,6 +307,20 @@ fn align_items(align : Align) -> @layout_style.AlignItems {
     End => ItemsFlexEnd
     Center => ItemsCenter
     Stretch => ItemsStretch
+  }
+}
+
+///|
+fn align_content(justify : Justify) -> @layout_style.AlignContent {
+  match justify {
+    Start => AlignStart
+    End => AlignEnd
+    FlexStart => AlignFlexStart
+    FlexEnd => AlignFlexEnd
+    Center => AlignCenter
+    SpaceBetween => AlignSpaceBetween
+    SpaceAround => AlignSpaceAround
+    SpaceEvenly => AlignSpaceEvenly
   }
 }
 
@@ -304,6 +349,10 @@ priv struct LayoutStyle {
   align_items : Align?
   align_self : Align?
   justify_content : Justify?
+  align_content : Justify?
+  grid : GridStyle?
+  /// 网格从右往左排，见 `Window::mirror_grid`
+  mirrored : Bool
   gap_x : Float
   gap_y : Float
   width : Length
@@ -312,6 +361,7 @@ priv struct LayoutStyle {
   min_height : Length
   max_width : Length
   max_height : Length
+  aspect_ratio : Float?
   padding : @scene.Edges
   margin : Sides
   border_widths : @scene.Edges
@@ -320,7 +370,7 @@ priv struct LayoutStyle {
 }
 
 ///|
-fn Style::layout_style(self : Style) -> LayoutStyle {
+fn Style::layout_style(self : Style, mirrored~ : Bool = false) -> LayoutStyle {
   {
     display: self.display,
     position: self.position,
@@ -333,6 +383,9 @@ fn Style::layout_style(self : Style) -> LayoutStyle {
     align_items: self.align_items,
     align_self: self.align_self,
     justify_content: self.justify_content,
+    align_content: self.align_content,
+    grid: self.grid,
+    mirrored,
     gap_x: self.gap_x,
     gap_y: self.gap_y,
     width: self.width,
@@ -341,6 +394,7 @@ fn Style::layout_style(self : Style) -> LayoutStyle {
     min_height: self.min_height,
     max_width: self.max_width,
     max_height: self.max_height,
+    aspect_ratio: self.aspect_ratio,
     padding: self.padding,
     margin: self.margin,
     border_widths: self.border_widths,
@@ -356,11 +410,12 @@ fn Style::layout_style(self : Style) -> LayoutStyle {
 /// `gap`、`align_items`、`justify_content` 不起作用（见 `LayoutStyle::cross_gap_ignored`
 /// 以外没有别的特殊处理）。
 fn LayoutStyle::to_chicle(self : LayoutStyle) -> @layout_style.Style {
-  {
+  let style : @layout_style.Style = {
     ..@layout_style.Style::default(),
     display: match self.display {
       Block => DisplayBlock
       Flex => DisplayFlex
+      Grid => DisplayGrid
       None => DisplayNone
     },
     position: match self.position {
@@ -380,23 +435,14 @@ fn LayoutStyle::to_chicle(self : LayoutStyle) -> @layout_style.Style {
       width: dimension(self.max_width),
       height: dimension(self.max_height),
     },
+    aspect_ratio: self.aspect_ratio.map(Float::to_double),
     margin: sides_rect(self.margin),
-    padding: px_rect(self.padding),
-    border: px_rect(self.border_widths),
+    padding: px_rect(self.padding, mirrored=self.mirrored),
+    border: px_rect(self.border_widths, mirrored=self.mirrored),
     align_items: self.align_items.map(align_items),
     align_self: self.align_self.map(align_items),
-    justify_content: self.justify_content.map(justify => {
-      match justify {
-        Start => AlignStart
-        End => AlignEnd
-        FlexStart => AlignFlexStart
-        FlexEnd => AlignFlexEnd
-        Center => AlignCenter
-        SpaceBetween => AlignSpaceBetween
-        SpaceAround => AlignSpaceAround
-        SpaceEvenly => AlignSpaceEvenly
-      }
-    }),
+    justify_content: self.justify_content.map(align_content),
+    align_content: self.align_content.map(align_content),
     gap: Size(
       width=DimLength(self.gap_x.to_double()),
       height=DimLength(self.gap_y.to_double()),
@@ -415,5 +461,9 @@ fn LayoutStyle::to_chicle(self : LayoutStyle) -> @layout_style.Style {
     flex_basis: dimension(self.flex_basis),
     flex_grow: self.flex_grow.to_double(),
     flex_shrink: self.flex_shrink.to_double(),
+  }
+  match self.grid {
+    Some(grid) => grid.apply(style)
+    None => style
   }
 }

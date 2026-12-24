@@ -18,8 +18,14 @@ struct ScrollHandle {
   /// 虚拟列表（见 `uniform_list`）各行单独布局用的布局树，按行号；没用过时
   /// 为 `None`
   mut rows : LayoutRoots[Int32]?
+  /// `uniform_list` 上一帧的行高（没用过时是 0）和画完后的滚动偏移：行高变了、偏移没人
+  /// 动过时，按它们换算，让顶上的行留在原处
+  mut row_height : Float
+  mut row_offset : Float
   /// 滚动条的淡入淡出状态，见 `scrollbar_fade.mbt`
   fade : ScrollbarFade
+  /// 等着恢复的位置，见 `restoration.mbt`
+  mut restoring : PendingScroll?
 }
 
 ///|
@@ -32,7 +38,10 @@ pub fn ScrollHandle::new() -> ScrollHandle {
     max_offset_x: 0.0,
     drag_x: None,
     rows: None,
+    row_height: 0.0,
+    row_offset: 0.0,
     fade: ScrollbarFade::new(),
+    restoring: None,
   }
 }
 
@@ -56,6 +65,7 @@ pub fn ScrollHandle::max_offset(self : ScrollHandle) -> Float {
 /// 滚动到 `offset`；超出范围的部分在下一帧布局后收回到 [0, max_offset]。
 pub fn ScrollHandle::scroll_to(self : ScrollHandle, offset : Float) -> Unit {
   self.offset = offset.max(0.0)
+  self.restoring = None
 }
 
 ///|
@@ -85,6 +95,7 @@ pub fn ScrollHandle::max_offset_x(self : ScrollHandle) -> Float {
 /// 横向滚动到 `offset`；超出范围的部分在下一帧布局后收回到 [0, max_offset_x]。
 pub fn ScrollHandle::scroll_to_x(self : ScrollHandle, offset : Float) -> Unit {
   self.offset_x = offset.max(0.0)
+  self.restoring = None
 }
 
 ///|
@@ -208,6 +219,8 @@ priv struct Interactivity {
   /// 元素是 `None`
   mut dnd : DragDrop?
   mut key_down : Array[(KeyDownEvent, Window, App) -> Unit]
+  /// 捕获阶段的按下，和两个阶段的松开，见 `key_up.mbt`
+  mut keys : KeyListeners?
   mut actions : Array[(Action, (Window, App) -> Unit)]
   mut capture_actions : Array[(Action, (Window, App) -> Unit)]
   mut key_context : KeyContext?
@@ -231,6 +244,8 @@ priv struct Interactivity {
   mut tab_stop : Bool
   /// 元素是一个 Tab 组，见 `Div::tab_group`
   mut tab_group : Bool
+  /// 按住能拖动窗口，见 `Div::window_drag_area`
+  mut window_drag : Bool
   /// 无障碍语义，见 `accessibility_semantics.mbt`
   mut semantics : Semantics?
 }
@@ -255,6 +270,7 @@ fn Interactivity::new() -> Interactivity {
     deferred: (0, 0),
     dnd: None,
     key_down: no_key_down,
+    keys: None,
     actions: no_actions,
     capture_actions: no_capture_actions,
     key_context: None,
@@ -271,6 +287,7 @@ fn Interactivity::new() -> Interactivity {
     tab_index: None,
     tab_stop: false,
     tab_group: false,
+    window_drag: false,
     semantics: None,
   }
 }
@@ -394,6 +411,7 @@ fn Div::needs_hitbox(self : Div) -> Bool {
   ia.occlude ||
   ia.hover is Some(_) ||
   ia.active is Some(_) ||
+  ia.window_drag ||
   ia.touch is Some(_) ||
   ia.multi is Some(_) ||
   !ia.mouse_down.is_empty() ||
@@ -414,6 +432,7 @@ fn Div::needs_dispatch_node(self : Div) -> Bool {
   ia.focus is Some(_) ||
   ia.key_context is Some(_) ||
   !ia.key_down.is_empty() ||
+  ia.keys is Some(_) ||
   !ia.actions.is_empty() ||
   !ia.capture_actions.is_empty()
 }
@@ -544,7 +563,6 @@ fn Div::update_scroll(
   } else {
     0.0
   }
-  scroll.offset_x = scroll.offset_x.min(scroll.max_offset_x)
   scroll.max_offset = if style.overflow_y is Scroll {
     let content_height = content_bottom +
       style.padding.bottom +
@@ -553,6 +571,8 @@ fn Div::update_scroll(
   } else {
     0.0
   }
+  scroll.apply_restoring(window.app.now())
+  scroll.offset_x = scroll.offset_x.min(scroll.max_offset_x)
   scroll.offset = scroll.offset.min(scroll.max_offset)
   (scroll.offset_x, scroll.offset)
 }
@@ -660,6 +680,7 @@ fn Div::prepaint_hitbox(
     if ia.focus is Some(focus) {
       hitbox.focus = focus.id
     }
+    hitbox.window_drag = ia.window_drag
     // 只有按下处理的可能是拦截事件的容器（对话框的卡片、遮罩），指定了指针形状的才算能点
     hitbox.clickable = !ia.click.is_empty() ||
       ia.touch is Some(_) ||
@@ -824,7 +845,11 @@ fn text_refinement_is_empty(refinement : TextRefinement) -> Bool {
   refinement.strikethrough is None &&
   refinement.nowrap is None &&
   refinement.ellipsis is None &&
-  refinement.align is None
+  refinement.ellipsis_at is None &&
+  refinement.max_lines is None &&
+  refinement.fill is None &&
+  refinement.align is None &&
+  refinement.max_scale is None
 }
 
 ///|
@@ -1084,6 +1109,7 @@ fn Div::paint_contents(
       ia.actions,
       ia.capture_actions,
       ia.focus_listeners,
+      keys?=ia.keys,
       trap?=ia.focus_trap,
     )
   }
@@ -1252,7 +1278,7 @@ fn Div::register_mouse_listeners(
           // 点击按本元素按下算；按下样式在默认动作被阻止时不生效
           window.press(global_id, view)
           if !window.default_prevented() {
-            window.activate(global_id, view)
+            window.show_active(global_id, view)
           }
         }
         Up(e) if e.button is Left && window.is_pressed(global_id) =>
@@ -1274,7 +1300,7 @@ fn Div::register_mouse_listeners(
         e.button is Left &&
         !window.default_prevented() &&
         window.is_hovered(hitbox) {
-        window.activate(global_id, view)
+        window.show_active(global_id, view)
       }
     })
   }

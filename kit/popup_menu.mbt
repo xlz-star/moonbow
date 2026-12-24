@@ -1360,7 +1360,8 @@ fn PopupMenu::on_item_hover(
 ///|
 /// 计算子菜单挂在哪个角：默认开在右边，右边放不下（加上间距和窗口边距）时开在
 /// 左边；菜单已经伸出窗口底部时往上对齐。子菜单的宽度取它上一次画出来的，
-/// 还没画过时用本菜单的宽度。
+/// 还没画过时用本菜单的宽度。弹层能超出窗口（`App::set_popup_windows`）时，窗口里两边都
+/// 放不下，或者菜单自己已经在窗口外面，就按屏幕的可用区域算。
 fn PopupMenu::update_submenu_anchor(
   self : PopupMenu,
   window : @ui.Window,
@@ -1377,15 +1378,30 @@ fn PopupMenu::update_submenu_anchor(
     }
   }
   let (viewport_width, viewport_height) = window.viewport_size()
+  let viewport = @scene.Bounds::new(0.0, 0.0, viewport_width, viewport_height)
+  let room = submenu_gap + submenu_width + submenu_gap
+  let fits_left = (area : @scene.Bounds) => bounds.x - room >= area.x
+  let fits_right = (area : @scene.Bounds) => {
+    bounds.right() + room <= area.right()
+  }
+  let inside = bounds.x >= 0.0 &&
+    bounds.y >= 0.0 &&
+    bounds.right() <= viewport_width &&
+    bounds.bottom() <= viewport_height
+  let area = if inside && (fits_left(viewport) || fits_right(viewport)) {
+    viewport
+  } else {
+    window.overlay_area(bounds)
+  }
   // 子菜单开在终点边：从左往右时在右边，从右往左时在左边；只有那一边放不下
   // （加上间距和窗口边距）时才换到另一边
   let open_left = if @ui.LayoutDirection::global(app).is_rtl() {
-    bounds.x - submenu_gap - submenu_width - submenu_gap >= 0.0
+    fits_left(area)
   } else {
-    bounds.right() + submenu_gap + submenu_width + submenu_gap > viewport_width
+    !fits_right(area)
   }
   let anchor : @ui.Anchor = if open_left { TopRight } else { TopLeft }
-  self.submenu_anchor = if bounds.y + bounds.height > viewport_height {
+  self.submenu_anchor = if bounds.bottom() > area.bottom() {
     anchor.other_side_along(Vertical)
   } else {
     anchor
@@ -1501,6 +1517,7 @@ fn PopupMenu::render_item(
     Small => (rem(1.25), options.radius / 2.0)
     _ => (rem(1.625), options.radius)
   }
+  let item_height = fit_text_height(window, item_height, rem(1.25))
   let element = MenuItemElement::new("item-\{ix}")
     .selected(selected)
     .refine(div => {
@@ -1664,7 +1681,7 @@ fn PopupMenu::render_item(
       |> ignore
       let div = element.child(row).build(app)
       if selected && !item.disabled {
-        div.child(self.render_submenu(ix, menu)) |> ignore
+        div.child(self.render_submenu(ix, menu, cx)) |> ignore
       }
       div
     }
@@ -1730,6 +1747,7 @@ fn PopupMenu::render_submenu(
   self : PopupMenu,
   ix : Int32,
   menu : @ui.Entity[PopupMenu],
+  cx : @ui.Context[PopupMenu],
 ) -> @ui.Deferred {
   let anchor = self.submenu_anchor
   let to_bottom = anchor is (BottomLeft | BottomRight)
@@ -1754,6 +1772,9 @@ fn PopupMenu::render_submenu(
       }
     })
     .margin(submenu_gap)
+    .popup_window(
+      on_dismiss=cx.handler((this, window, cx) => this.dismiss(window, cx)),
+    )
     .child(menu),
   ).with_priority(self.priority + 1)
 }
@@ -1794,10 +1815,9 @@ pub impl @ui.Render for PopupMenu with fn render(self, window, cx) {
     self.item_bounds.pop() |> ignore
   }
   self.scroll_to_checked_item(cx)
-  let (_, viewport_height) = window.viewport_size()
   let max_height = match self.max_height {
     Some(height) => height
-    None => (viewport_height * 0.5).min(rem(28.125))
+    None => (window.overlay_area(self.bounds).height * 0.5).min(rem(28.125))
   }
   let has_left_icon = self.menu_items
     .iter()

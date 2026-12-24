@@ -384,6 +384,8 @@ priv struct BounceState {
   mut last_wheel_at : Double?
   /// 被压住的这一流惯性往哪边推，知道的话记下符号；`None` 是两个方向都压
   mut suppressed_direction : Float?
+  /// 手指还按没按着，见 `ScrollContact`
+  contact : ScrollContact
 }
 
 ///|
@@ -396,6 +398,7 @@ fn BounceState::new() -> BounceState {
     short_drag_distance: None,
     last_wheel_at: None,
     suppressed_direction: None,
+    contact: ScrollContact::new(),
   }
 }
 
@@ -409,6 +412,24 @@ fn BounceState::reset(self : BounceState) -> Unit {
   self.short_drag_distance = None
   self.last_wheel_at = None
   self.suppressed_direction = None
+}
+
+///|
+/// 触点半路被别的手势接管，滚动结束的事件不会来：松开拉出去的边缘。
+fn BounceState::release_taken_contact(
+  self : BounceState,
+  extent : Float,
+  window : @ui.Window,
+) -> Unit {
+  guard self.contact.taken(window) else { return }
+  self.contact.down = false
+  if self.overscroll.physics.is_dragging() {
+    self.overscroll.packet(0.0, Ended, extent, window.app().now(), _ => 0.0)
+    |> ignore
+  }
+  if self.physics.is_dragging() {
+    self.release(false)
+  }
 }
 
 ///|
@@ -460,9 +481,10 @@ fn owns_scroll(window : @ui.Window, hitbox : @ui.HitboxId) -> Bool {
 ///|
 /// 给已有的滚动区域加上纵向的过度滚动回弹。
 ///
-/// 里面的 `child` 管布局、内容和普通的滚动，`handle` 必须是它的滚动句柄：只有
-/// 用不完的纵向位移才把内容拉出边缘。`id` 跨帧保存手势和弹簧的状态，换一份文档
-/// 时换一个。固定的装饰（滚动条、工具栏）放在外面。
+/// 里面的 `child` 管布局、内容和普通的滚动，`target` 必须是它的滚动句柄（或者 `list`
+/// 的 `ListState`、网格的 `GridState`、`NestedScroll` 的状态）：只有用不完的纵向位移才把
+/// 内容拉出边缘。`id` 跨帧保存手势和弹簧的状态，换一份文档时换一个。固定的装饰
+/// （滚动条、工具栏）放在外面。
 ///
 /// 平台自己的滚动区域回弹的地方默认开（`ScrollBounce::enabled_by_default`），系统
 /// 的“减少动态效果”关掉位移。键盘和焦点仍归 `child`。不加颜色、内边距和尺寸。
@@ -472,7 +494,7 @@ fn owns_scroll(window : @ui.Window, hitbox : @ui.HitboxId) -> Bool {
 /// 把滚轮交给外层（和 gpui-kit 不同，见文件开头）。
 pub struct ScrollBounce {
   priv id : String
-  priv handle : @ui.ScrollHandle
+  priv target : &@ui.ScrollTarget
   priv child : @ui.AnyElement
   priv mut enabled : Bool
   priv mut scroll_wheel : Bool
@@ -484,15 +506,15 @@ pub struct ScrollBounce {
 }
 
 ///|
-/// 包住滚动区域 `child`，`handle` 是它的滚动句柄。
-pub fn ScrollBounce::new(
+/// 包住滚动区域 `child`，`target` 是它的滚动位置。
+pub fn[T : @ui.ScrollTarget] ScrollBounce::new(
   id : String,
-  handle : @ui.ScrollHandle,
+  target : T,
   child : @ui.AnyElement,
 ) -> ScrollBounce {
   {
     id,
-    handle,
+    target: target as &@ui.ScrollTarget,
     child,
     enabled: ScrollBounce::enabled_by_default(),
     scroll_wheel: true,
@@ -523,8 +545,8 @@ pub fn ScrollBounce::enabled(
 /// 用边界位移引擎接管纵向的滚轮（gpui-kit 的 `scroll_wheel`）。精确的位移可以
 /// 回弹；普通滚轮按行的输入只滚动，并收回已经拉出去的位移。固定的装饰放在外面。
 ///
-/// 默认开。关掉以后 `child` 自己滚动，只有它用不完的位移才拉出边缘；那需要输入在
-/// 手指抬起时发出 `Ended`、在惯性之前，触摸屏是这样。
+/// 默认开。关掉以后 `child` 自己滚动，只有它用不完的位移才拉出边缘；那需要认得出手指
+/// 什么时候抬起，触摸屏和报手势阶段的触控板可以。
 pub fn ScrollBounce::scroll_wheel(
   self : ScrollBounce,
   enabled : Bool,
@@ -560,6 +582,9 @@ pub impl @ui.IntoElement for ScrollBounce with fn into_any(self) {
 }
 
 ///|
+pub extend ScrollBounce with @ui.IntoElement::{into_any}
+
+///|
 pub impl @ui.Element for ScrollBounce with fn request_layout(self, window) {
   // 不另占布局节点：回弹元素的位置就是 `child` 的位置
   self.child.request_layout(window)
@@ -577,8 +602,15 @@ pub impl @ui.Element for ScrollBounce with fn prepaint(self, bounds, window) {
       state.reset()
     }
     state.overscroll.set_motion(motion)
-    if self.handle.max_offset() <= 0.0 {
+    state.release_taken_contact(bounds.height, window)
+    if self.target.scroll_range() <= 0.0 {
       state.overscroll.reset()
+    }
+    // 手指按着拉出去的边缘时一直画，手势被接管而没有事件也能及时松开
+    if state.contact.down &&
+      state.contact.touch &&
+      state.overscroll.offset() != 0.0 {
+      window.request_animation_frame()
     }
     if state.overscroll.step(app.now()) {
       window.request_animation_frame()
@@ -586,6 +618,12 @@ pub impl @ui.Element for ScrollBounce with fn prepaint(self, bounds, window) {
     state.overscroll.offset()
   } else {
     state.physics.set_motion(motion)
+    state.release_taken_contact(bounds.height, window)
+    if state.contact.down &&
+      state.contact.touch &&
+      state.physics.offset() != 0.0 {
+      window.request_animation_frame()
+    }
     let now = app.now()
     let elapsed = match state.sampled_at {
       Some(at) => overscroll_seconds(now - at)
@@ -604,7 +642,7 @@ pub impl @ui.Element for ScrollBounce with fn prepaint(self, bounds, window) {
   })
   // 子元素这一帧量出来的尺寸可能在拖动途中让溢出消失：按新尺寸也收回去，拉出去
   // 过的那一帧要重画
-  if self.scroll_wheel && self.handle.max_offset() <= 0.0 {
+  if self.scroll_wheel && self.target.scroll_range() <= 0.0 {
     let displaced = state.overscroll.offset() != 0.0
     state.overscroll.reset()
     if displaced {
@@ -617,7 +655,13 @@ pub impl @ui.Element for ScrollBounce with fn prepaint(self, bounds, window) {
 pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
   let app = window.app()
   guard self.hitbox is Some(hitbox) && self.state is Some(state) else { return }
-  let handle = self.handle
+  let target = self.target
+  let key = target.scroll_key()
+  if is_driven(key) {
+    // 外面的元素在拨动这个内容（比如 `NestedScroll` 里组件自带的回弹）
+    window.with_content_mask(bounds, () => self.child.paint(window))
+    return
+  }
   let view = window.current_view()
   let bounces = self.enabled && !app.reduce_motion()
   if self.scroll_wheel {
@@ -628,7 +672,7 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
       if phase is Capture &&
         event is ScrollWheel(_) &&
         window.is_hovered(hitbox) &&
-        handle.max_offset() > 0.0 {
+        target.scroll_range() > 0.0 {
         claim_scroll(window, hitbox)
       }
     })
@@ -636,19 +680,25 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
     paint_stretch_only(
       state,
       hitbox,
-      handle,
+      target,
       bounds.height,
       view,
       self.on_scroll,
       window,
     )
   }
-  window.with_content_mask(bounds, () => self.child.paint(window))
+  window.with_content_mask(bounds, () => {
+    if self.scroll_wheel {
+      with_driver(key, () => self.child.paint(window))
+    } else {
+      self.child.paint(window)
+    }
+  })
   // 在子元素之后登记：里面的回弹元素先处理
   if self.scroll_wheel {
     let on_scroll = self.on_scroll
     let extent = bounds.height
-    window.on_content_scroll(handle, hitbox, Capture, (e, momentum, window, app) => {
+    window.on_content_scroll(key, hitbox, Capture, (e, momentum, window, app) => {
       if momentum || owns_scroll(window, hitbox) {
         let now = app.now()
         let (dx, dy) = state.ongoing_scroll.lock(
@@ -657,8 +707,8 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
           e.touch_phase,
           now,
         )
-        let max = handle.max_offset()
-        if max <= 0.0 {
+        let lifted = state.contact.follow(e, momentum, window)
+        if target.scroll_range() <= 0.0 {
           state.overscroll.reset()
           return
         }
@@ -666,28 +716,28 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
           state.overscroll.touch_phase(e.touch_phase, now)
           return
         }
-        let before = handle.offset()
+        let mut scrolled = false
+        let scroll = (d : Float) => {
+          let used = -target.scroll_content(-d)
+          if used != 0.0 {
+            scrolled = true
+          }
+          used
+        }
         let changed = if !bounces || !e.precise {
           // 普通鼠标滚轮只滚动，收回已经拉出去的位移
           let displaced = state.overscroll.offset() != 0.0
           state.overscroll.reset()
-          handle.scroll_to((before - dy).clamp(min=0.0, max~))
+          scroll(dy) |> ignore
           displaced
         } else {
-          state.overscroll.packet(dy, e.touch_phase, extent, now, d => {
-            let from = handle.offset()
-            let requested = from - d
-            let next = requested.clamp(min=0.0, max~)
-            handle.scroll_to(next)
-            // 只有夹紧会剩下没用完的输入；相减会在列表里留下舍入的零头
-            if next == requested {
-              d
-            } else {
-              from - next
-            }
-          })
+          // 抬手后惯性还是 `Moved` 的平台：先松开边缘，再处理这段惯性
+          let released = lifted &&
+            e.touch_phase == Moved &&
+            state.overscroll.packet(0.0, Ended, extent, now, scroll)
+          state.overscroll.packet(dy, e.touch_phase, extent, now, scroll) ||
+          released
         }
-        let scrolled = handle.offset() != before
         if changed || scrolled {
           window.redraw_view(view)
         }
@@ -711,14 +761,14 @@ pub impl @ui.Element for ScrollBounce with fn paint(self, bounds, window) {
 fn paint_stretch_only(
   state : BounceState,
   hitbox : @ui.HitboxId,
-  handle : @ui.ScrollHandle,
+  target : &@ui.ScrollTarget,
   extent : Float,
   view : Int32,
   on_scroll : ((@ui.Window, @ui.App) -> Unit)?,
   window : @ui.Window,
 ) -> Unit {
-  // 手指按下时的滚动偏移，写成 GPUI 的样子（负数，0 在开头），捕获阶段记下，冒泡阶段用
-  let before : Ref[Float] = Ref(0.0)
+  // 这一下位移里内容自己用得掉的部分，捕获阶段（内容滚动之前）算出，冒泡阶段用
+  let usable : Ref[Float] = Ref(0.0)
   let allow_end_bounce = Ref(false)
   window.on_mouse_event((event, phase, window, app) => {
     guard event is ScrollWheel(e) else { return }
@@ -747,11 +797,23 @@ fn paint_stretch_only(
       return
     }
     let ended = e.touch_phase == Ended
-    let max = handle.max_offset()
     let mut scrolled = false
     let mut changed = false
     if phase is Capture {
-      before.val = -handle.offset()
+      usable.val = -target.scroll_room(-dy)
+      if state.contact.follow(e, false, window) && !ended {
+        // 抬手后惯性还是 `Moved` 的平台：这个数据包已经是惯性了
+        let short = state.short_drag_distance is Some(_)
+        state.short_drag_distance = None
+        if state.physics.is_dragging() {
+          state.release(false)
+          changed = true
+        }
+        if short {
+          state.physics.suppress_momentum = true
+          state.suppressed_direction = None
+        }
+      }
       if e.touch_phase == Started {
         state.short_drag_distance = if dy == 0.0 { Some(0.0) } else { None }
         state.physics.begin(extent)
@@ -797,8 +859,7 @@ fn paint_stretch_only(
         }
         let remainder = state.physics.pull(dy)
         if remainder != 0.0 {
-          handle.scroll_to((-(before.val + remainder)).clamp(min=0.0, max~))
-          scrolled = true
+          scrolled = target.scroll_content(-remainder) != 0.0
         }
         if ended || from_rest {
           state.release(from_rest)
@@ -813,23 +874,9 @@ fn paint_stretch_only(
         state.suppressed_direction = None
       }
     } else {
-      // `Div` 立刻加上位移、下一次预绘制才夹紧；这里先夹紧，省得边缘上的位移被当成已经滚过的
-      let raw = handle.offset()
-      let after = raw.clamp(min=0.0, max~)
-      if after != raw {
-        handle.scroll_to(after)
-      }
-      let requested = dy
-      let at_outward_edge = (requested > 0.0 && after == 0.0) ||
-        (requested < 0.0 && after == max)
-      // 一个列表可能对着画过的同一个滚动位置合并了好几个数据包，光看偏移差证明
-      // 不出过度滚动，换了方向或者触控板发来位移为 0 的 `Ended` 以后更是这样
-      let residual = (requested - (-after - before.val)).clamp(
-        min=requested.min(0.0),
-        max=requested.max(0.0),
-      )
-      if at_outward_edge &&
-        residual.abs() > 0.01 &&
+      // 内容用不完的才拉出边缘
+      let residual = dy - usable.val
+      if residual.abs() > 0.01 &&
         (!state.physics.suppress_momentum || allow_end_bounce.val) {
         let dragging = state.physics.is_dragging()
         if !dragging {

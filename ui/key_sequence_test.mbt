@@ -82,6 +82,7 @@ fn ks_type(window : @ui.Window, text : String) -> Bool {
       modifiers: @ui.Modifiers::none(),
       key: text,
       key_char: Some(text),
+      code: None,
     },
     is_held: false,
   })
@@ -525,6 +526,7 @@ test "序列：重放时 Ctrl、Cmd 组合键不会当成文字打进输入框" 
       modifiers: { ..@ui.Modifiers::none(), platform: true, },
       key: "k",
       key_char: Some("k"),
+      code: None,
     },
     is_held: false,
   })

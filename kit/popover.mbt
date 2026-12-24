@@ -276,6 +276,7 @@ pub struct Popup {
   priv mut boundary : @scene.Bounds?
   priv mut fit : @ui.FitMode
   priv mut on_position : ((@ui.ResolvedPosition) -> Unit)?
+  priv mut on_dismiss : ((@ui.Window, @ui.App) -> Unit)?
   priv mut refine : ((@ui.Div) -> @ui.Div)?
 }
 
@@ -290,6 +291,7 @@ pub fn[E : @ui.IntoElement] Popup::new(id : String, trigger : E) -> Popup {
     boundary: None,
     fit: Snap,
     on_position: None,
+    on_dismiss: None,
     refine: None,
   }
 }
@@ -334,6 +336,17 @@ pub fn Popup::on_position(
 }
 
 ///|
+/// 允许弹层超出窗口（应用要打开 `App::set_popup_windows`）：放不进窗口时放进单独的弹层窗口。
+/// 窗口失去激活时调用 `on_dismiss`，在里面关闭弹层。指定了 `boundary` 时不超出。
+pub fn Popup::popup_window(
+  self : Popup,
+  on_dismiss : (@ui.Window, @ui.App) -> Unit,
+) -> Popup {
+  self.on_dismiss = Some(on_dismiss)
+  self
+}
+
+///|
 /// 弹层的内容。不给就只有触发元素：关闭的弹层不占任何位置。
 pub fn[E : @ui.IntoElement] Popup::content(self : Popup, content : E) -> Popup {
   self.content = Some(content.into_any())
@@ -371,6 +384,9 @@ pub impl @ui.RenderOnce for Popup with fn render(self, _window, app) {
     }
     if self.on_position is Some(callback) {
       positioner.on_position(callback) |> ignore
+    }
+    if self.on_dismiss is Some(on_dismiss) {
+      positioner.popup_window(on_dismiss~) |> ignore
     }
     root.child(
       @ui.deferred(positioner.child(content)).with_priority(popup_priority),

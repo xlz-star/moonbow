@@ -24,6 +24,7 @@ pub fn run(
   input~ : InputMode = Mouse,
   appearance~ : @ui.WindowAppearance = Light,
   direction~ : @ui.LayoutDirection = Ltr,
+  text_scale~ : Float = 1.0,
   setup? : (@ui.App) -> Unit,
 ) -> Unit raise {
   let seeds : Array[UInt64] = match @env.get_env_var("SEED") {
@@ -45,6 +46,7 @@ pub fn run(
       input~,
       appearance~,
       direction~,
+      text_scale~,
       setup?,
     )
     tester.execute(body) catch {
@@ -98,6 +100,7 @@ pub fn[T] variants(
   height~ : Float = 600.0,
   scale~ : Float = 1.0,
   fonts~ : Fonts = Block,
+  text_scale~ : Float = 1.0,
   setup? : (@ui.App) -> Unit,
 ) -> Array[(Variant, T)] raise {
   let results = []
@@ -113,6 +116,7 @@ pub fn[T] variants(
           input=i,
           appearance=a,
           direction=d,
+          text_scale~,
           setup?,
         )
         try {

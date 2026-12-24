@@ -252,21 +252,31 @@ fn chart_paint_pie(
   }
   // 环中间：标题和合计
   if inner_ratio > 0.0 && center is Some(label) {
-    let big = window
-      .text_system()
-      .layout(total_text, {
-        ..window.text_style().style,
-        font_size: 20.0,
-        line_height: 24.0,
-        weight: 600,
-      })
-    let small = window
-      .text_system()
-      .layout(label, {
-        ..window.text_style().style,
-        font_size: 12.0,
-        line_height: 16.0,
-      })
+    let lay_out = (scale : Float) => {
+      (
+        chart_layout(
+          window,
+          total_text,
+          scale~,
+          size=20.0,
+          line=24.0,
+          weight=600,
+        ),
+        chart_layout(window, label, scale~),
+      )
+    }
+    let scale = window.text_scale()
+    let (big, small) = lay_out(scale)
+    // 环的大小由图表高度定：放大后的文字伸出环时缩到放得下，不小于标准大小
+    let width = big.width().max(small.width())
+    let height = big.height() + small.height()
+    let room = f(inner * 2.0) /
+      (width * width + height * height).sqrt().max(1.0)
+    let (big, small) = if scale > 1.0 && room < 1.0 {
+      lay_out((scale * room).max(1.0))
+    } else {
+      (big, small)
+    }
     let top = f(cy) - (big.height() + small.height()) / 2.0
     window.paint_text(
       small,
@@ -534,16 +544,8 @@ pub impl @ui.RenderOnce for PieChart with fn render(self, window, app) {
           anchor
         }
       }
-      let bubble = chart_tooltip_bubble(self.id, "", rows)
       plot_box.child(
-        chart_place_tooltip(
-          bubble,
-          ax,
-          ay,
-          b.width,
-          b.height,
-          chart_tooltip_height(false, 1),
-        ),
+        chart_tooltip(window, self.id, None, rows, ax, ay, b.width, b.height),
       )
       |> ignore
     }

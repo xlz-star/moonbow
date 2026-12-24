@@ -56,8 +56,7 @@ fn Measure::reusable(self : Measure, previous : Measure) -> Bool {
       key == previous_key
     (PlainText(text, a), PlainText(old, b)) =>
       (physical_equal(text.content, old.content) || text.content == old.content) &&
-      a.ellipsis == b.ellipsis &&
-      (a.ellipsis || a.nowrap == b.nowrap) &&
+      a.same_lines(b) &&
       (
         physical_equal(a.style, b.style) ||
         (
@@ -281,7 +280,8 @@ fn Window::request_keyed_layout(
   children : Array[LayoutId],
   key : UInt64,
 ) -> LayoutId {
-  self.push_layout_node(style.layout_style(), children, Container, key)
+  let mirrored = self.mirror_grid(style, children)
+  self.push_layout_node(style.layout_style(mirrored~), children, Container, key)
 }
 
 ///|
@@ -676,11 +676,22 @@ fn Window::compute_layout(
 ///|
 fn Window::layout(self : Window, id : LayoutId) -> NodeLayout {
   let state = self.layout_state
-  let layout = layout_call(() => state.tree.layout(state.nodes[id.0].id))
-  {
-    x: Float::from_double(layout.location.x),
-    y: Float::from_double(layout.location.y),
-    width: Float::from_double(layout.size.width),
-    height: Float::from_double(layout.size.height),
-  }
+  let node = state.nodes[id.0]
+  layout_call(() => {
+    let layout = state.tree.layout(node.id)
+    let mut x = layout.location.x
+    // 从右往左的网格照从左往右排好，在这里翻转，见 `Window::mirror_grid`
+    if node.parent >= 0 {
+      let parent = state.nodes[node.parent]
+      if parent.style.mirrored {
+        x = state.tree.layout(parent.id).size.width - x - layout.size.width
+      }
+    }
+    {
+      x: Float::from_double(x),
+      y: Float::from_double(layout.location.y),
+      width: Float::from_double(layout.size.width),
+      height: Float::from_double(layout.size.height),
+    }
+  })
 }

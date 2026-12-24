@@ -552,6 +552,8 @@ fn NotificationCenter::build_card(
     }
     body.child(row) |> ignore
   }
+  // 图标和关闭按钮对齐第一行文字
+  let shift = text_line_shift(window, 20.0)
   let card = dir_row(window.app())
     .id("notification-\{id}")
     .w(notification_width)
@@ -564,7 +566,7 @@ fn NotificationCenter::build_card(
     .border_color(c.border)
     .bg(c.popover)
     .text_color(c.popover_foreground)
-    .child(@ui.div().pt(2.0).child(n.kind.icon()))
+    .child(@ui.div().pt((shift + 2.0).max(0.0)).child(n.kind.icon()))
     .child(body)
   toast_shadow(card, strength=progress) |> ignore
   if n.closable {
@@ -572,6 +574,7 @@ fn NotificationCenter::build_card(
       .flex_none()
       .w(20.0)
       .h(20.0)
+      .mt(shift.max(0.0))
       .flex()
       .items_center()
       .justify_center()

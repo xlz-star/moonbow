@@ -47,9 +47,11 @@ struct Tester {
   input : InputMode
   mut appearance : @ui.WindowAppearance
   env : Env
-  clipboard : Ref[String?]
+  clipboard : FakeClipboard
   notifications : Array[(String, String)]
   text_input : FakeTextInput
+  /// 假窗口系统里的这个窗口，见 `desktop.mbt`
+  native : FakeFrame
 }
 
 ///|
@@ -60,6 +62,22 @@ priv struct Env {
   mut direction : @ui.LayoutDirection
   mut allow_pending : Bool
   mut file_picker : @ui.FileSelection
+  /// 异步任务里没有任务接的错误，见 `Tester::take_task_errors`
+  task_errors : Array[(Error, SourceLoc)]
+  /// 开着的假文件对话框，按打开的顺序
+  file_prompts : Array[FakeFilePrompt]
+  /// 最近一次拖出窗口的拖动
+  mut drag_out : FakeDragOut?
+  /// `set_displays` 之后才有
+  mut desktop : FakeDesktop?
+  /// 从头启动时照原样再用，见 `Tester::restart`
+  fonts : Fonts
+  text_scale : Float
+  setup : ((@ui.App) -> Unit)?
+  /// 重新启动之后的测试环境，之后的检查和清理都交给它
+  mut restarted : Tester?
+  /// 见 `Tester::serve_workers`
+  mut workers : @worker.Simulation?
 }
 
 ///|
@@ -68,7 +86,8 @@ let block_font : Ref[Bytes?] = Ref(None)
 
 ///|
 /// 新建测试环境。`setup` 在打开窗口之前调用，用来登记按键绑定、组件库等
-/// （例如 `@kit.setup`）。
+/// （例如 `@kit.setup`）。`text_scale` 是系统的文字缩放倍数。`saved_state` 是上次运行时
+/// `Tester::save_state` 返回的文字，应用像被系统回收以后重新打开那样启动。
 pub fn Tester::new(
   width~ : Float = 800.0,
   height~ : Float = 600.0,
@@ -78,6 +97,8 @@ pub fn Tester::new(
   input~ : InputMode = Mouse,
   appearance~ : @ui.WindowAppearance = Light,
   direction~ : @ui.LayoutDirection = Ltr,
+  text_scale~ : Float = 1.0,
+  saved_state~ : String = "",
   setup? : (@ui.App) -> Unit,
 ) -> Tester {
   let app = @ui.App::new()
@@ -92,6 +113,7 @@ pub fn Tester::new(
   app.set_scrollbar_visibility(Always)
   app.set_system_reduce_motion(false)
   app.set_system_layout_direction(direction)
+  app.set_system_text_scale(text_scale)
   match fonts {
     Block => {
       let data = match block_font.val {
@@ -108,10 +130,13 @@ pub fn Tester::new(
     System => app.text_system().load_system_fonts() |> ignore
     Empty => ()
   }
-  let clipboard : Ref[String?] = Ref(None)
-  app.set_clipboard(() => clipboard.val, text => clipboard.val = Some(text))
+  let clipboard = FakeClipboard::new()
+  clipboard.install(app)
   let notifications = []
   app.set_desktop(notify=(title, body) => notifications.push((title, body)))
+  let task_errors = []
+  app.set_task_error_handler((err, loc) => task_errors.push((err, loc)))
+  app.restore_state(saved_state)
   if setup is Some(setup) {
     setup(app)
   }
@@ -120,8 +145,24 @@ pub fn Tester::new(
     direction,
     allow_pending: false,
     file_picker: Cancelled,
+    task_errors,
+    file_prompts: [],
+    drag_out: None,
+    desktop: None,
+    fonts,
+    text_scale,
+    setup,
+    restarted: None,
+    workers: None,
   }
-  app.set_file_picker((_, _) => env.file_picker)
+  app.set_file_dialogs(choose=_ => env.file_picker, prompt=(
+    request,
+    window,
+    done,
+  ) => env.open_file_prompt(request, window, done))
+  app.set_drag_out((request, window) => {
+    env.drag_out = Some({ request, source: window, inside: None, })
+  })
   let window = @ui.Window::new(app)
   let tester : Tester = {
     app,
@@ -137,8 +178,10 @@ pub fn Tester::new(
     clipboard,
     notifications,
     text_input: FakeTextInput::new(window),
+    native: FakeFrame::new(),
   }
   tester.attach()
+  app.set_lifecycle(Active)
   tester
 }
 
@@ -171,6 +214,7 @@ pub fn Tester::open_window(
     height: height.unwrap_or(self.height),
     appearance: appearance.unwrap_or(self.appearance),
     text_input: FakeTextInput::new(window),
+    native: FakeFrame::new(),
   }
   tester.attach()
   tester.pump()
@@ -349,6 +393,14 @@ pub fn Tester::set_direction(
 }
 
 ///|
+/// 改系统的文字缩放倍数（整个应用），画一帧。应用自己调用过 `App::set_text_scale` 时
+/// 和真机一样不起作用。
+pub fn Tester::set_text_scale(self : Tester, scale : Float) -> Unit {
+  self.app.set_system_text_scale(scale)
+  self.pump()
+}
+
+///|
 /// 窗口脏了就画，画到不再脏为止（焦点、焦点陷阱这类变化在帧末处理，会让窗口
 /// 再脏一次，真实平台也会紧接着再画一帧），返回是否画了。
 fn Tester::frame(self : Tester) -> Bool {
@@ -366,7 +418,7 @@ fn Tester::frame(self : Tester) -> Bool {
 ///|
 /// 每个窗口各自 `frame`，返回是否有窗口画了。
 fn Env::frame(self : Env) -> Bool {
-  let mut drawn = false
+  let mut drawn = self.sync_desktop()
   for tester in self.windows.copy() {
     drawn = tester.frame() || drawn
   }
@@ -394,8 +446,8 @@ fn Env::next_frame_at(self : Env) -> Double? {
 }
 
 ///|
-/// 时钟前进 `ms` 毫秒，交付完成的后台任务、到点的定时器和消息流，到了请求的
-/// 时间就画一帧。所有窗口都推进。不执行还没开始的后台任务，见
+/// 时钟前进 `ms` 毫秒，交付完成的后台任务、到点的定时器和消息流，执行可以继续的
+/// 异步任务（`@ui.App::spawn`），到了请求的时间就画一帧。所有窗口都推进。不执行还没开始的后台任务，见
 /// `run_until_parked`。
 pub fn Tester::pump(self : Tester, ms~ : Double = 0.0) -> Unit {
   self.clock.val += ms
@@ -486,6 +538,13 @@ fn Tester::describe_pending(self : Tester) -> String {
   if work.streams > 0 {
     parts.push("\{work.streams} 个消息流还在收听")
   }
+  let tasks = self.app.pending_tasks()
+  if !tasks.is_empty() {
+    let places = tasks.map(loc => loc.to_string())
+    parts.push(
+      "\{tasks.length()} 个异步任务还没结束（启动于 \{places.join("、")}）",
+    )
+  }
   if parts.is_empty() {
     "没有"
   } else {
@@ -500,19 +559,38 @@ pub fn Tester::allow_pending(self : Tester) -> Unit {
 }
 
 ///|
-/// 测试结束：把能做的做完，检查没有遗留的定时器、帧请求、后台任务和消息流，
-/// 再释放所有窗口。`run` 会自动调用。
+/// 异步任务里没有任务接的错误，按发生的顺序，取走后清空。测试结束时还有没取走的，
+/// 测试失败。应用自己调用过 `@ui.App::set_task_error_handler` 时这里没有。
+pub fn Tester::take_task_errors(self : Tester) -> Array[Error] {
+  let errors = self.env.task_errors.map(entry => entry.0)
+  self.env.task_errors.clear()
+  errors
+}
+
+///|
+/// 测试结束：把能做的做完，检查没有遗留的定时器、帧请求、后台任务、消息流和异步
+/// 任务，也没有没人接的错误，再释放所有窗口。`run` 会自动调用。
 pub fn Tester::finish(self : Tester) -> Unit raise TesterError {
+  if self.env.restarted is Some(next) {
+    return next.finish()
+  }
   self.run_until_parked()
   let work = self.app.pending_work()
   let idle = work == { background: 0, timers: 0, streams: 0, } &&
+    self.app.pending_tasks().is_empty() &&
     self.env.next_frame_at() is None
   let pending = if idle || self.env.allow_pending {
     None
   } else {
     Some(self.describe_pending())
   }
+  let errors = self.env.task_errors.map(entry => {
+    "\{entry.0}（任务启动于 \{entry.1}）"
+  })
   self.dispose()
+  if !errors.is_empty() {
+    raise TaskFailed(errors~)
+  }
   if pending is Some(pending) {
     raise PendingAtEnd(pending~)
   }
@@ -520,25 +598,33 @@ pub fn Tester::finish(self : Tester) -> Unit raise TesterError {
 
 ///|
 fn Tester::dispose(self : Tester) -> Unit {
+  if self.env.restarted is Some(next) {
+    return next.dispose()
+  }
   for tester in self.env.windows {
     tester.window.dispose()
   }
   self.env.windows.clear()
   @channel.clear_mocks()
   @channel.set_mock_scheduler(None)
+  if self.env.workers is Some(workers) {
+    self.env.workers = None
+    workers.stop()
+  }
 }
 
 // ---- 假平台 ----
 
 ///|
-/// 假剪贴板里的文字。
+/// 假剪贴板里的文字；其他格式见 `Tester::clipboard_item`。
 pub fn Tester::clipboard(self : Tester) -> String? {
-  self.clipboard.val
+  self.clipboard.item.text
 }
 
 ///|
+/// 换掉假剪贴板的内容，只留文字。
 pub fn Tester::set_clipboard(self : Tester, text : String?) -> Unit {
-  self.clipboard.val = text
+  self.clipboard.item = @ui.ClipboardItem::new(text?)
 }
 
 ///|
@@ -548,7 +634,8 @@ pub fn Tester::notifications(self : Tester) -> Array[(String, String)] {
 }
 
 ///|
-/// 之后打开的文件选择框返回 `selection`（默认是用户取消）。
+/// 之后阻塞式的文件对话框（`App::choose_files`）返回 `selection`（默认是用户取消）。
+/// `Window::prompt_files` 打开的用 `Tester::file_prompts` 回答。
 pub fn Tester::set_file_picker_result(
   self : Tester,
   selection : @ui.FileSelection,

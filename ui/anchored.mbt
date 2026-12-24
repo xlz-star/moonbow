@@ -51,9 +51,12 @@ pub struct Positioner {
   priv mut occlude : Bool
   priv mut match_anchor_width : Bool
   priv mut on_position : ((ResolvedPosition) -> Unit)?
+  priv mut popup : PopupOptions?
   priv children : Array[AnyElement]
   /// 本帧装子元素的布局节点
   priv mut surface : LayoutId
+  /// 本帧放进了哪一个弹层窗口（`Window::popups` 里的下标），在窗口里为 -1
+  priv mut layer : Int32
 }
 
 ///|
@@ -69,8 +72,10 @@ fn Positioner::make(strategy : Strategy) -> Positioner {
     occlude: false,
     match_anchor_width: false,
     on_position: None,
+    popup: None,
     children: [],
     surface: LayoutId(-1),
+    layer: -1,
   }
 }
 
@@ -242,6 +247,25 @@ pub fn Positioner::on_position(
 }
 
 ///|
+/// 放不进窗口时放进单独的弹层窗口，超出父窗口显示。只在应用打开了
+/// `App::set_popup_windows`、平台也支持时起作用，而且要在 `deferred` 里；指定了
+/// `boundary` 的弹出层始终留在边界里。
+///
+/// 弹出层放在窗口里要盖住锚点才放得下，或者根本放不下，才算放不进；从弹层窗口里再打开的
+/// （子菜单）、会被别的弹层窗口挡住的，也放进弹层窗口。
+///
+/// - `on_dismiss`：窗口失去激活、最小化，或系统收走弹层窗口时调用，在里面关掉弹出层；
+/// - `interactive`：接不接收鼠标，提示气泡这类只看不点的传 `false`。
+pub fn Positioner::popup_window(
+  self : Positioner,
+  on_dismiss? : (Window, App) -> Unit,
+  interactive~ : Bool = true,
+) -> Positioner {
+  self.popup = Some({ interactive, on_dismiss, })
+  self
+}
+
+///|
 pub fn[E : IntoElement] Positioner::child(
   self : Positioner,
   child : E,
@@ -350,30 +374,63 @@ pub impl Element for Positioner with fn prepaint(self, _bounds, window) {
     Some(direction) => direction
     None => LayoutDirection::global(window.app)
   }
+  let place = (limits : Limits) => {
+    match self.strategy {
+      Corner(corner, at) =>
+        resolve_corner(
+          corner,
+          at,
+          anchor,
+          size.width,
+          size.height,
+          self.offset,
+          limits,
+          self.fit,
+        )
+      Side(placement, align) =>
+        resolve_side(
+          anchor,
+          placement,
+          align,
+          size.width,
+          size.height,
+          self.offset,
+          limits,
+          direction,
+        )
+    }
+  }
   let limits = Limits::new(window.local_viewport(), self.margin, self.boundary)
-  let resolved = match self.strategy {
-    Corner(corner, at) =>
-      resolve_corner(
-        corner,
-        at,
-        anchor,
-        size.width,
-        size.height,
-        self.offset,
-        limits,
-        self.fit,
-      )
-    Side(placement, align) =>
-      resolve_side(
-        anchor,
-        placement,
-        align,
-        size.width,
-        size.height,
-        self.offset,
-        limits,
-        direction,
-      )
+  let in_window = place(limits)
+  let popup = match self.popup {
+    Some(options) if self.boundary is None &&
+      window.deferred_current >= 0 &&
+      window.app.popup_windows() &&
+      (
+        window.popups.current >= 0 ||
+        !popup_fits(self.strategy, in_window, self.offset, limits, self.fit) ||
+        window.popups.covers(window.to_window_bounds(in_window.bounds))
+      ) => Some(options)
+    _ => None
+  }
+  let resolved = if popup is Some(_) {
+    // 屏幕上的可用区域代替窗口
+    let near = match self.strategy {
+      Corner(corner, at) => {
+        let p = at.point(corner, anchor, self.offset)
+        @scene.Bounds::new(p.x, p.y, 0.0, 0.0)
+      }
+      Side(_, _) => anchor
+    }
+    let area = window.screen_area(window.to_window_bounds(near))
+    let area = match window.transform.inverse() {
+      Some(inverse) if !window.transform.is_identity() =>
+        inverse.map_bounds(area)
+      _ => area
+    }
+    place(Limits::new(area, self.margin, None))
+  } else {
+    in_window
   }
   let scale = window.scale
   let at = resolved.bounds
@@ -389,21 +446,30 @@ pub impl Element for Positioner with fn prepaint(self, _bounds, window) {
   if self.on_position is Some(callback) {
     callback(resolved)
   }
-  // 先于子元素登记：挡住弹出层下面的，但不挡子元素自己
-  if self.occlude {
-    window.insert_hitbox(resolved.bounds, occlude=true) |> ignore
+  self.layer = match popup {
+    Some(options) =>
+      window.open_popup(options, window.to_window_bounds(resolved.bounds))
+    None => -1
   }
-  // 弹出层里的容器以它为父元素
-  window.parent_bounds.push(resolved.bounds)
-  for child in self.children {
-    child.prepaint_at(resolved.bounds.x, resolved.bounds.y, window)
-  }
-  window.parent_bounds.pop() |> ignore
+  window.in_popup(self.layer, () => {
+    // 先于子元素登记：挡住弹出层下面的，但不挡子元素自己
+    if self.occlude {
+      window.insert_hitbox(resolved.bounds, occlude=true) |> ignore
+    }
+    // 弹出层里的容器以它为父元素
+    window.parent_bounds.push(resolved.bounds)
+    for child in self.children {
+      child.prepaint_at(resolved.bounds.x, resolved.bounds.y, window)
+    }
+    window.parent_bounds.pop() |> ignore
+  })
 }
 
 ///|
 pub impl Element for Positioner with fn paint(self, _bounds, window) {
-  for child in self.children {
-    child.paint(window)
-  }
+  window.paint_in_popup(self.layer, () => {
+    for child in self.children {
+      child.paint(window)
+    }
+  })
 }

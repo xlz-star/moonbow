@@ -37,6 +37,12 @@ struct ListState {
   mut shown_offset : Float
   /// 上一帧排到了末尾，之后没有往回滚过
   mut at_end : Bool
+  /// `heights` 是在哪个文字倍数下测的，见 `ListState::sync_text_scale`
+  mut text_scale : Float
+  /// 上一帧可视区域的高度，算还能往末尾滚多远用
+  mut viewport : Float
+  /// 等着恢复的位置，见 `restoration.mbt`
+  mut restoring : PendingItem?
 }
 
 ///|
@@ -56,6 +62,9 @@ pub fn ListState::new(
     scroll: ScrollHandle::new(),
     shown_offset: 0.0,
     at_end: false,
+    text_scale: 1.0,
+    viewport: 0.0,
+    restoring: None,
   }
 }
 
@@ -78,6 +87,38 @@ pub fn ListState::set_count(self : ListState, count : Int32) -> Unit {
 }
 
 ///|
+/// 从第 `start` 项起去掉 `removed` 项、换成 `inserted` 项（与 GPUI 的
+/// `ListState::splice` 相同）：别的项沿用测得的高度，改动在可视区域上面时看着的内容
+/// 不动。正停在开头时留在开头，新加在最前面的项直接看得见。
+pub fn ListState::splice(
+  self : ListState,
+  start : Int32,
+  removed : Int32,
+  inserted : Int32,
+) -> Unit {
+  let start = start.clamp(min=0, max=self.count)
+  let end = (start + removed.max(0)).min(self.count)
+  let inserted = inserted.max(0)
+  let tail = self.heights.drain(end, self.count)
+  self.heights.truncate(start)
+  for _ in 0..<inserted {
+    self.heights.push(-1.0)
+  }
+  self.heights.append(tail)
+  self.count = self.heights.length()
+  self.roots.clear()
+  if self.alignment is Top && self.top <= 0 && self.offset <= 0.0 {
+    return
+  }
+  if self.top >= end {
+    self.top += inserted - (end - start)
+  } else if self.top >= start {
+    self.top = start
+    self.offset = 0.0
+  }
+}
+
+///|
 /// 内容整个换了：忘掉测得的高度，回到开头（`Bottom` 对齐时回到末尾）。
 pub fn ListState::reset(self : ListState, count : Int32) -> Unit {
   self.heights.clear()
@@ -92,6 +133,7 @@ pub fn ListState::reset(self : ListState, count : Int32) -> Unit {
 ///|
 /// 滚到末尾；`Bottom` 对齐时之后跟着新内容走。
 pub fn ListState::scroll_to_end(self : ListState) -> Unit {
+  self.restoring = None
   self.top = self.count
   self.offset = 0.0
   self.follow_tail = self.alignment is Bottom
@@ -100,6 +142,7 @@ pub fn ListState::scroll_to_end(self : ListState) -> Unit {
 ///|
 /// 第 `index` 项的顶边对齐可视区域顶边（项不够填满一屏时尽量靠后）。
 pub fn ListState::scroll_to_item(self : ListState, index : Int32) -> Unit {
+  self.restoring = None
   self.top = index
   self.offset = 0.0
   self.follow_tail = false
@@ -124,6 +167,7 @@ pub fn ListState::scroll_by(self : ListState, delta : Float) -> Bool {
     return false
   }
   self.offset += delta
+  self.restoring = None
   true
 }
 
@@ -175,6 +219,29 @@ fn ListState::jump_to(
 }
 
 ///|
+/// 文字倍数变了：测过的高度全部作废（没露出来的项否则一直按旧高度算），锚点仍是
+/// 原来那一项，离它顶边的距离按这一项新旧高度的比例换算。
+fn ListState::sync_text_scale(
+  self : ListState,
+  scale : Float,
+  measure : (Int32) -> ListItem,
+) -> Unit {
+  if self.text_scale == scale {
+    return
+  }
+  self.text_scale = scale
+  let old : Float = if self.top >= 0 && self.top < self.count {
+    self.heights[self.top]
+  } else {
+    -1.0
+  }
+  self.heights.fill(-1.0)
+  if !self.follow_tail && self.offset != 0.0 && old > 0.0 {
+    self.offset = self.offset / old * measure(self.top).height
+  }
+}
+
+///|
 /// 本帧画出的一项。
 priv struct ListItem {
   index : Int32
@@ -189,7 +256,11 @@ priv struct List {
   state : ListState
   style : Style
   render : (Int32) -> AnyElement
+  /// 吸顶的分组标题的下标，升序，见 `list`
+  sticky : Array[Int32]
   mut items : Array[ListItem]
+  /// 本帧停在顶边的标题，画在别的项上面
+  mut pinned : ListItem?
   mut hitbox : HitboxId?
 }
 
@@ -211,7 +282,7 @@ fn List::measure(
     return item
   }
   let state = self.state
-  let element = (self.render)(index)
+  let element = sticky_heading((self.render)(index), index, self.sticky, window)
   let (_, height) = element.layout_as_root(
     state.roots.root(index, window),
     Definite(width),
@@ -227,15 +298,19 @@ fn List::measure(
 ///|
 impl Element for List with fn prepaint(self, bounds, window) {
   let state = self.state
+  state.viewport = bounds.height
+  state.apply_restoring(window.app.now())
   self.hitbox = Some(window.insert_hitbox(bounds))
+  let built : @hashmap.HashMap[Int32, ListItem] = @hashmap.HashMap([])
+  let measure = (i : Int32) => self.measure(i, bounds.width, built, window)
+  state.sync_text_scale(window.text_scale(), measure)
   let estimate = state.estimate(bounds.height / 4.0)
   // 拖了滚动条：按估计的高度跳到对应位置
   if state.scroll.offset != state.shown_offset {
+    state.restoring = None
     state.jump_to(state.scroll.offset, estimate)
   }
   state.at_end = false
-  let built : @hashmap.HashMap[Int32, ListItem] = @hashmap.HashMap([])
-  let measure = (i : Int32) => self.measure(i, bounds.width, built, window)
   let items : Array[ListItem] = []
   // 从最后一项往上排满一屏；内容不满一屏时按对齐方式贴在顶边或底边
   let fill_from_end = () => {
@@ -324,12 +399,74 @@ impl Element for List with fn prepaint(self, bounds, window) {
   state.scroll.max_offset = (total - bounds.height).max(0.0)
   state.scroll.offset = (before + state.offset).min(state.scroll.max_offset)
   state.shown_offset = state.scroll.offset
-  window.with_content_mask(bounds, () => {
-    for item in items {
-      item.element.prepaint_at(bounds.x, item.y, window)
-    }
-  })
+  let pinned = self.pin_header(items, bounds, measure)
   self.items = items
+  self.pinned = pinned
+  guard pinned is Some(header) else {
+    window.with_content_mask(bounds, () => {
+      for item in items {
+        item.element.prepaint_at(bounds.x, item.y, window)
+      }
+    })
+    return
+  }
+  // 标题盖住的那一条不能点到下面的项：命中区域按标题以下的部分裁剪，画的时候不裁
+  // （标题可以是半透明的）
+  let covered = (header.y + header.height - bounds.y).clamp(
+    min=0.0,
+    max=bounds.height,
+  )
+  window.with_content_mask(
+    @scene.Bounds::new(
+      bounds.x,
+      bounds.y + covered,
+      bounds.width,
+      bounds.height - covered,
+    ),
+    () => {
+      for item in items {
+        item.element.prepaint_at(bounds.x, item.y, window)
+      }
+    },
+  )
+  window.with_content_mask(bounds, () => {
+    if window.a11y_on {
+      window.a11y_occluder(
+        @scene.Bounds::new(bounds.x, bounds.y, bounds.width, covered),
+      )
+    }
+    header.element.prepaint_at(bounds.x, header.y, window)
+  })
+}
+
+///|
+/// 本帧该停在顶边的分组标题：第一个看得见的项所在分组的标题，已经（部分）滚出顶边时
+/// 停在顶边，被下一组的标题推走。标题本身还看得见时从 `items` 里取出来，不建两份。
+fn List::pin_header(
+  self : List,
+  items : Array[ListItem],
+  bounds : @scene.Bounds,
+  measure : (Int32) -> ListItem,
+) -> ListItem? {
+  let sticky = self.sticky
+  guard !sticky.is_empty() && !items.is_empty() else { return None }
+  let first = items[0].index
+  let k = last_at_most(sticky, first)
+  guard k >= 0 else { return None }
+  let index = sticky[k]
+  if items[0].y > bounds.y || (index == first && items[0].y >= bounds.y) {
+    return None
+  }
+  let header = if index == first { items.remove(0) } else { measure(index) }
+  header.y = bounds.y
+  if k + 1 < sticky.length() && !items.is_empty() {
+    // `items` 是连续的几项，下一组的标题在里面时才推得到当前的标题
+    let i = sticky[k + 1] - items[0].index
+    if i >= 0 && i < items.length() {
+      header.y = header.y.min(items[i].y - header.height)
+    }
+  }
+  Some(header)
 }
 
 ///|
@@ -337,6 +474,9 @@ impl Element for List with fn paint(self, bounds, window) {
   window.with_content_mask(bounds, () => {
     for item in self.items {
       item.element.paint(window)
+    }
+    if self.pinned is Some(header) {
+      header.element.paint(window)
     }
   })
   guard self.hitbox is Some(hitbox) else { return }
@@ -346,8 +486,10 @@ impl Element for List with fn paint(self, bounds, window) {
   // 滚轮：里面还能滚动的元素先处理；滚动只让列表所在的视图重画
   let view = window.painting_view
   window.on_content_scroll(scroll, hitbox, Bubble, (e, _, window, _) => {
-    // 到底了就不拦，和滚动容器一样交给外层
-    if e.delta_y < 0.0 && state.at_end {
+    // 横向占优的留给里面的横条和外层；到底了也不拦，和滚动容器一样交给外层
+    if e.delta_y == 0.0 ||
+      e.delta_x.abs() > e.delta_y.abs() ||
+      (e.delta_y < 0.0 && state.at_end) {
       return
     }
     if state.scroll_by(-e.delta_y) {
@@ -365,18 +507,25 @@ impl Element for List with fn paint(self, bounds, window) {
 /// `style` 决定列表本身占多大，必须不靠内容就能定出尺寸，例如
 /// `div().flex_1().min_h(0.0).style()`。项之间没有间距，需要的话写在项里。
 ///
-/// 项数变了要调用 `ListState::set_count`；看不见的项内容变了不用通知，滚到它时
-/// 重新测量。
+/// 项数变了要调用 `ListState::set_count`（在中间增删用 `ListState::splice`）；看不见的
+/// 项内容变了不用通知，滚到它时重新测量。
+///
+/// `sticky_headers` 是分组标题的下标，升序：滚动时当前分组的标题停在顶边，被下一组的
+/// 标题推走。标题画在别的项上面，要有不透明的底色；读屏把它们读成标题。分组再多也
+/// 只多建一项。
 pub fn[E : IntoElement] list(
   state : ListState,
   style : Style,
   render : (Int32) -> E,
+  sticky_headers~ : Array[Int32] = no_sticky_headers,
 ) -> AnyElement {
   AnyElement::new(List::{
     state,
     style,
     render: i => render(i).into_any(),
+    sticky: sticky_headers,
     items: [],
+    pinned: None,
     hitbox: None,
   })
 }

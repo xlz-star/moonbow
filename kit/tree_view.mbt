@@ -182,7 +182,9 @@ fn TreeState::default_row(
   .selected(selected)
   .disabled(disabled)
   .rounded(corner)
-  .refine(row => row.h(self.row_height).py(0.0).px(8.0).text_size(rem(0.875)))
+  .refine(row => {
+    row.h(self.fitted_row_height()).py(0.0).px(8.0).text_size(rem(0.875))
+  })
   .child(content)
   |> @ui.IntoElement::into_any
 }
@@ -269,9 +271,11 @@ impl @ui.Render for TreeState with fn render(self, window, cx) {
   }
   let count = self.entries.length()
   let lead = self.lead_index()
+  self.update_text_growth(window)
+  let row_height = self.fitted_row_height()
   let rows = @ui.div().size_full()
   let list = rows
-    |> @ui.uniform_list(self.scroll, count, self.row_height, (start, end) => {
+    |> @ui.uniform_list(self.scroll, count, row_height, (start, end) => {
       Array::makei(end - start, k => {
         let ix = start + k
         let entry = self.entries[ix]
@@ -293,7 +297,7 @@ impl @ui.Render for TreeState with fn render(self, window, cx) {
         let row = @ui.div()
           .id("\{self.id}-\{item_id}")
           .w_full()
-          .h(self.row_height)
+          .h(row_height)
           .child(content)
         if window.accessibility_recording() {
           let item = entry.item

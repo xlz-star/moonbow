@@ -98,7 +98,7 @@ priv struct DockResizing {
 }
 
 ///|
-/// 标签栏高度。
+/// 标准字号下标签栏的高度。
 let dock_bar_height : Float = 36.0
 
 ///|
@@ -147,6 +147,8 @@ pub struct DockState {
   priv tabs : Map[String, @scene.Bounds]
   priv splits : Map[Int32, @scene.Bounds]
   priv strips : Map[Int32, DockStrip]
+  /// 标签栏现在的高度，跟着文字倍数变
+  priv mut bar_height : Float
   priv mut drag : DockDrag?
   priv mut resizing : DockResizing?
   priv mut on_change : ((String) -> Unit)?
@@ -163,6 +165,7 @@ pub fn DockState::new(_cx : @ui.Context[DockState]) -> DockState {
     tabs: Map([]),
     splits: Map([]),
     strips: Map([]),
+    bar_height: dock_bar_height,
     drag: None,
     resizing: None,
     on_change: None,
@@ -385,7 +388,7 @@ fn DockState::drop_target(
               id,
               dock_drop_zone(
                 bounds,
-                dock_bar_height,
+                self.bar_height,
                 tabs,
                 position.x,
                 position.y,
@@ -450,12 +453,12 @@ fn DockState::drop_rect(
         max=(bounds.right() - 1.0).max(bounds.x + 1.0),
       )
       Some(
-        @scene.Bounds::new(x - 1.0, bounds.y + 4.0, 2.0, dock_bar_height - 8.0),
+        @scene.Bounds::new(x - 1.0, bounds.y + 4.0, 2.0, self.bar_height - 8.0),
       )
     }
     SplitAt(edge) => {
-      let top = bounds.y + dock_bar_height
-      let height = bounds.height - dock_bar_height
+      let top = bounds.y + self.bar_height
+      let height = bounds.height - self.bar_height
       Some(
         match edge {
           EdgeLeft =>
@@ -1106,7 +1109,7 @@ fn DockState::build_group(
   let bar = h_flex()
     .id("\{self.id}-bar-\{group.id}")
     .flex_row_dir(app)
-    .h(dock_bar_height)
+    .h(self.bar_height)
     .w_full()
     .flex_none()
     .bg(c.tab_bar)
@@ -1435,6 +1438,7 @@ pub impl @ui.Render for DockState with fn render(self, window, cx) {
   let rtl = @ui.LayoutDirection::global(app).is_rtl()
   let text = KitStrings::of(window)
   let model = self.model
+  self.bar_height = fit_text_height(window, dock_bar_height, 20.0)
   let left = match model.pane(Left) {
     Some(p) => self.build_dock(p, window, app, cx, rtl, text)
     None => None
@@ -1561,7 +1565,7 @@ pub impl @ui.Render for DockState with fn render(self, window, cx) {
       .left(drag.pointer.x - self.area.x + 10.0)
       .top(drag.pointer.y - self.area.y + 10.0)
       .px(10.0)
-      .h(28.0)
+      .h(fit_text_height(window, 28.0, 13.0 * 1.4))
       .rounded(theme.radius)
       .bg(c.popover)
       .text_color(c.popover_foreground)

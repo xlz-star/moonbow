@@ -47,6 +47,9 @@ priv struct DeferredDraw {
   inspect_parent : Int32
   /// 登记它时正在预绘制的推迟元素的下标，在主树里为 -1
   owner : Int32
+  /// 登记它时正在预绘制的弹层窗口（`Window::popups` 里的下标），在窗口里为 -1。里面的内容
+  /// 默认画在同一层
+  popup : Int32
   /// 预绘制时登记的命中区域在 `Window::hitboxes` 里的范围，不含终点
   mut hitboxes : (Int32, Int32)
 }
@@ -130,6 +133,7 @@ pub impl Element for Deferred with fn prepaint(self, bounds, window) {
     dispatch_parent: 0,
     inspect_parent: window.inspect_parent,
     owner: window.deferred_current,
+    popup: window.popups.current,
     hitboxes: (0, 0),
   })
 }
@@ -199,8 +203,10 @@ fn Window::prepaint_deferred(self : Window) -> Unit {
     if draw.locale is Some(locale) {
       self.locale_stack.push(locale)
     }
-    self.with_absolute_transform(draw.transform, () => {
-      draw.child.element.prepaint(draw.bounds, self)
+    self.in_popup(draw.popup, () => {
+      self.with_absolute_transform(draw.transform, () => {
+        draw.child.element.prepaint(draw.bounds, self)
+      })
     })
     draw.hitboxes = (first_hitbox, self.hitboxes.length())
     self.text_styles.pop() |> ignore
@@ -267,7 +273,9 @@ fn Window::paint_deferred(self : Window) -> Unit {
     for color in draw.paint_colors {
       self.paint_text_colors.push(color)
     }
-    self.with_absolute_transform(draw.transform, () => draw.child.paint(self))
+    self.paint_in_popup(draw.popup, () => {
+      self.with_absolute_transform(draw.transform, () => draw.child.paint(self))
+    })
     self.paint_text_colors.clear()
     self.text_styles.pop() |> ignore
     if draw.locale is Some(_) {

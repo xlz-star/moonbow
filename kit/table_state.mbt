@@ -122,6 +122,8 @@ pub struct TableState[D] {
   priv mut options : TableOptions
   /// 表格的位置和大小，上一帧绘制时量出（窗口坐标）
   priv mut bounds : @scene.Bounds
+  /// 一行文字随文字倍数多占的高度，见 `TableState::update_text_growth`
+  priv mut text_growth : Float
   priv mut col_groups : Array[ColGroup]
   /// 各列宽度的前缀和（长度是列数加一，从 0 开始）
   priv mut col_origins : Array[Float]
@@ -190,6 +192,7 @@ pub fn[D : TableDelegate] TableState::new(
     events: @ui.EventEmitter::new(),
     options: TableOptions::new(),
     bounds: @scene.Bounds::new(0.0, 0.0, 0.0, 0.0),
+    text_growth: 0.0,
     col_groups: [],
     col_origins: [0.0],
     header_layout: [],
@@ -437,16 +440,32 @@ fn[D] TableState::frozen_row_count_for(
 // ---- 尺寸 ----
 
 ///|
+/// 数据行的高度，文字放大时跟着长。
 fn[D] TableState::row_height(self : TableState[D]) -> Float {
-  self.options.size.table_row_height()
+  self.options.size.table_row_height() + self.text_growth
 }
 
 ///|
-/// 一行表头的高度：没单独设置时与数据行一样高。
+/// 每次渲染时按文字倍数更新行高，之后的命中、滚动、键盘翻页都按它算。行高变了滚动
+/// 位置按比例换算，看着的行不动。
+fn[D] TableState::update_text_growth(
+  self : TableState[D],
+  window : @ui.Window,
+) -> Unit {
+  let growth = text_growth(window, self.options.size.table_line_height())
+  if growth != self.text_growth {
+    let before = self.row_height()
+    self.text_growth = growth
+    self.set_scroll_y(self.scroll_y() * self.row_height() / before)
+  }
+}
+
+///|
+/// 一行表头的高度：没单独设置时与数据行一样高；设置的是标准字号下的高度。
 fn[D] TableState::header_row_height(self : TableState[D]) -> Float {
   match self.options.header_row_height {
-    Some(height) => height
-    None => self.options.size.table_row_height()
+    Some(height) => height + self.text_growth
+    None => self.row_height()
   }
 }
 

@@ -1703,6 +1703,7 @@ test "快捷键提示：Windows、Linux 的写法，平台键叫 Win、Super，�
       modifiers: { control: true, alt: true, shift: true, platform: true, },
       key: "a",
       key_char: None,
+      code: None,
     }
     assert_eq(
       @kit.Kbd::format(all, platform~),
@@ -1711,7 +1712,12 @@ test "快捷键提示：Windows、Linux 的写法，平台键叫 Win、Super，�
     // 按键本身是修饰键
     let key_named = (name : String) => {
       @kit.Kbd::format(
-        { modifiers: @ui.Modifiers::none(), key: name, key_char: None, },
+        {
+          modifiers: @ui.Modifiers::none(),
+          key: name,
+          key_char: None,
+          code: None,
+        },
         platform~,
       )
     }
@@ -1722,7 +1728,12 @@ test "快捷键提示：Windows、Linux 的写法，平台键叫 Win、Super，�
   }
   let key_named = (name : String) => {
     @kit.Kbd::format(
-      { modifiers: @ui.Modifiers::none(), key: name, key_char: None, },
+      {
+        modifiers: @ui.Modifiers::none(),
+        key: name,
+        key_char: None,
+        code: None,
+      },
       platform=MacOS,
     )
   }

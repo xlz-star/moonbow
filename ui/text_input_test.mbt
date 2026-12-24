@@ -36,6 +36,7 @@ fn type_text(window : @ui.Window, text : String) -> Unit {
         modifiers: @ui.Modifiers::none(),
         key: s,
         key_char: Some(s),
+        code: None,
       },
       is_held: false,
     })

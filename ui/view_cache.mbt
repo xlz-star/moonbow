@@ -30,6 +30,7 @@ priv struct ViewCacheKey {
 priv struct PhaseMark {
   views : Int32
   states : Int32
+  images : Int32
   frame_requests : Int32
   text : Int32
   hitboxes : Int32
@@ -50,6 +51,8 @@ priv struct PhaseRecord {
   views : Array[Int32]
   /// 用到的元素状态的键
   states : Array[String]
+  /// 用到的图片，包括还没加载完、场景里还没有的
+  images : Array[ImageUse]
   /// 请求的最早的定时重绘时间
   frame_at : Double?
   text : @text.TextUsage
@@ -107,6 +110,7 @@ priv struct ViewCaches {
   // ---- 本帧的记录，录制时按位置截取 ----
   views : Array[Int32]
   states : Array[String]
+  images : Array[ImageUse]
   frame_requests : Array[Double]
   /// 存进 `next_entries` 的缓存视图，按存入顺序
   stored : Array[Int32]
@@ -125,6 +129,7 @@ fn ViewCaches::new() -> ViewCaches {
     replayed_hitboxes: [],
     views: [],
     states: [],
+    images: [],
     frame_requests: [],
     stored: [],
   }
@@ -149,6 +154,7 @@ fn ViewCaches::begin_frame(
   self.replayed_hitboxes.clear()
   self.views.clear()
   self.states.clear()
+  self.images.clear()
   self.frame_requests.clear()
   self.stored.clear()
 }
@@ -214,6 +220,7 @@ fn Window::phase_mark(self : Window) -> PhaseMark {
   {
     views: self.caches.views.length(),
     states: self.caches.states.length(),
+    images: self.caches.images.length(),
     frame_requests: self.caches.frame_requests.length(),
     text: self.app.text_system.usage_mark(),
     hitboxes: self.hitboxes.length(),
@@ -240,6 +247,7 @@ fn Window::record_phase(self : Window, mark : PhaseMark) -> PhaseRecord {
   {
     views: self.caches.views[mark.views:].to_owned(),
     states: self.caches.states[mark.states:].to_owned(),
+    images: self.caches.images[mark.images:].to_owned(),
     frame_at,
     text: self.app.text_system.usage_since(mark.text),
     hitboxes: self.hitboxes[mark.hitboxes:].to_owned(),
@@ -279,6 +287,9 @@ fn Window::replay_phase(self : Window, record : PhaseRecord) -> Unit {
       self.next_element_states.set(key, state)
     }
     self.caches.states.push(key)
+  }
+  for image in record.images {
+    self.use_image(image.key, image.source, image.target) |> ignore
   }
   if record.frame_at is Some(at) {
     self.request_frame_at(at)

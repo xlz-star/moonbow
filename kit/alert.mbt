@@ -234,7 +234,8 @@ pub impl @ui.RenderOnce for Alert with fn render(self, window, app) {
   let icon = @ui.div().flex_none().child(@icons.icon(self.icon).decorative())
   if !self.banner {
     // 图标和第一行文字对齐
-    icon.mt((line_height - 16.0) / 2.0) |> ignore
+    let shift = text_line_shift(window, line_height)
+    icon.mt((line_height - 16.0) / 2.0 + shift) |> ignore
   }
   let body = v_flex().flex_1().min_w(0.0).overflow_hidden()
   if !self.banner && self.title is Some(title) {

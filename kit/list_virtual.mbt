@@ -69,6 +69,8 @@ pub struct VirtualListHandle {
   /// 上一帧内容区（去掉边框和内边距）的宽度：量样本项时按它布局
   priv mut last_content_width : Float?
   priv layout : ItemSizeLayout
+  /// `layout` 是按多大的文字倍数排的
+  priv mut text_scale : Float
   /// 各项单独布局用的布局树，按项的下标
   priv roots : @ui.LayoutRoots[Int32]
   /// 量样本项用的布局树
@@ -91,6 +93,7 @@ pub fn VirtualListHandle::new() -> VirtualListHandle {
       origins: [],
       content_height: 0.0,
     },
+    text_scale: 1.0,
     roots: @ui.LayoutRoots::new(),
     measure_root: @ui.LayoutRoot::new(),
   }
@@ -225,6 +228,24 @@ fn scroll_target(
 }
 
 ///|
+/// 文字倍数变成 `scale` 时，变之前可视区域顶边落在哪一项、过了它的几分之几；没变或者
+/// 停在开头时是 `None`。各项按新高度排好后滚回这里，看着的内容不动。
+fn VirtualListHandle::take_text_anchor(
+  self : VirtualListHandle,
+  scale : Float,
+) -> (Int32, Float)? {
+  if scale == self.text_scale {
+    return None
+  }
+  self.text_scale = scale
+  let offset = self.scroll.offset()
+  let layout = self.layout
+  let (first, _) = visible_range(layout.origins, layout.sizes, offset, offset)
+  guard offset > 0.0 && first < layout.origins.length() else { return None }
+  Some((first, (offset - layout.origins[first]) / layout.sizes[first]))
+}
+
+///|
 /// 各项的高度和位置：`sizes` 和间距都没变时沿用上一次的结果。
 fn VirtualList::size_layout(self : VirtualList, gap : Float) -> ItemSizeLayout {
   let layout = self.handle.layout
@@ -284,7 +305,13 @@ fn VirtualList::measure_item(self : VirtualList, window : @ui.Window) -> Float {
 impl @ui.Element for VirtualList with fn request_layout(self, window) {
   let content_width = self.measure_item(window)
   let style = self.container.style()
+  let anchor = self.handle.take_text_anchor(window.text_scale())
   let layout = self.size_layout(style.gap_y)
+  if anchor is Some((index, fraction)) && index < layout.origins.length() {
+    self.handle.scroll.scroll_to(
+      layout.origins[index] + layout.sizes[index] * fraction,
+    )
+  }
   let border = style.border_widths
   let padding = style.padding
   let inset_x = padding.left + padding.right + border.left + border.right

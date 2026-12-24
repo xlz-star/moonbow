@@ -244,6 +244,7 @@ pub impl @ui.RenderOnce for DropdownMenu with fn render(self, window, app) {
         )
         .offset(dropdown_offset)
         .margin(8.0)
+        .popup_window(on_dismiss=dismiss_menu(menu))
         .child(menu),
       ).with_priority(menu_layer_priority),
     )

@@ -528,3 +528,57 @@ test "自定义弹簧的面板保留到拖动收尾，完全打开后上拉仍�
     assert_false(w.handles_back())
   })
 }
+
+///|
+test "被覆盖的页面里的图片淘汰之后，返回时快照照样画得出来" {
+  kit_run(motion=true, t => {
+    let window = t.window()
+    let nav = @kit.Navigation::new("stack")
+    let stack = [1]
+    let picture : @ui.ImageSource = Rgba(
+      key="picture",
+      width=8,
+      height=8,
+      pixels=Bytes::make(8 * 8 * 4, b'\xFF'),
+    )
+    let live = () => {
+      let images = window.scene().images()
+      images.length() == 1 && window.atlas().image(images[0].image) is Some(_)
+    }
+    t.app().set_image_cache_limit(0)
+    t.mount_element(() => {
+      nav
+      .render(
+        window,
+        stack,
+        route => {
+          let page = @ui.div().size_full()
+          if route == 1 {
+            page.child(@ui.img(picture).size(40.0)) |> ignore
+          }
+          page.into_any()
+        },
+        (_, _) => {
+          stack.pop() |> ignore
+          true
+        },
+      )
+      .into_any()
+    })
+    assert_true(live())
+    stack.push(2)
+    t.redraw()
+    t.pump(ms=60)
+    assert_true(live())
+    t.pump_and_settle()
+    assert_eq(window.scene().images().length(), 0)
+    assert_eq(window.atlas().image_ids().length(), 0)
+    assert_true(window.dispatch_back(Started(right=false, progress=0)))
+    assert_true(window.dispatch_back(Progress(0.5)))
+    t.pump()
+    assert_true(live())
+    assert_true(window.dispatch_back(Invoked))
+    t.pump_and_settle()
+    assert_true(live())
+  })
+}

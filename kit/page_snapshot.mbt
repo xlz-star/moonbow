@@ -1,7 +1,7 @@
 ///|
 /// 同一窗口内跨帧保留一层绘制结果。只保存图元，不保留元素、业务闭包或输入监听。
 pub struct PageSnapshot {
-  priv mut frame : (@scene.SceneRecording, @scene.Bounds)?
+  priv mut frame : (@ui.PaintRecording, @scene.Bounds)?
 }
 
 ///|
@@ -76,7 +76,7 @@ impl @ui.Element for PageLayer with fn paint(self, bounds, window) {
   let source = match self.child {
     Some(child) => {
       child.paint(window)
-      self.snapshot.frame = Some((scene.record_since(mark), device))
+      self.snapshot.frame = Some((window.record_paint(mark), device))
       if self.x == 0 && self.y == 0 {
         return
       }
@@ -84,7 +84,7 @@ impl @ui.Element for PageLayer with fn paint(self, bounds, window) {
     }
     None => {
       guard self.snapshot.frame is Some((recording, source)) else { return }
-      scene.replay(recording)
+      window.replay_recording(recording)
       source
     }
   }

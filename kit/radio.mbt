@@ -212,7 +212,9 @@ pub impl @ui.RenderOnce for Radio with fn render(self, window, app) {
       ),
     )
   if has_content {
-    indicator.mt(dot_size * 0.125) |> ignore
+    // 和第一行文字对齐
+    let shift = text_line_shift(window, text_size * 1.25)
+    indicator.mt((dot_size * 0.125 + shift).max(0.0)) |> ignore
   }
   root.child(indicator) |> ignore
   if has_content {

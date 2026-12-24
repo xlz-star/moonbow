@@ -178,6 +178,12 @@ pub impl @ui.RenderOnce for Tooltip with fn render(self, window, app) {
   // 气泡四周的外边距把它和触发元素隔开（gpui-kit 的 `m_3`）
   let margin = rem(0.75)
   let (viewport_width, _) = window.viewport_size()
+  // 气泡能超出窗口时，窄窗口里不必挤成很多行
+  let viewport_width = if window.app().popup_windows() {
+    viewport_width.max(rem(24.0))
+  } else {
+    viewport_width
+  }
   // 和 gpui-kit 一样：横排的容器，文字在左、快捷键在右，两端对齐，中间留 `gap_3`；
   // 文字容器 `min_w_0`，窗口放不下时在它里面换行，快捷键 `flex_shrink_0` 不被压缩
   let bubble = h_flex()
@@ -446,6 +452,10 @@ fn tooltip_overlay(
   }
   let positioner = @ui.Positioner::side()
     .margin(tooltip_window_margin)
+    .popup_window(
+      on_dismiss=(window, _) => hide_tooltip(window),
+      interactive=false,
+    )
     .on_position(resolved => {
       trigger.side = Some(resolved.side())
       hub.anchor = Some(resolved.anchor)

@@ -76,9 +76,14 @@ fn App::deliver_background(
 
 ///|
 /// 把已经完成的后台任务交给回调，把消息流里已有的消息交给 `listen` 登记的
-/// 回调，调用到点的定时器，返回交付了几项。不等待；平台层在事件循环空闲前
-/// 调用。
+/// 回调，调用到点的定时器，执行可以继续的任务（`App::spawn`），返回交付了几项。
+/// 不等待；平台层在事件循环空闲前调用。
 pub fn App::poll_background(self : App) -> Int32 {
+  let polling = self.tasks.polling
+  self.tasks.polling = true
+  defer {
+    self.tasks.polling = polling
+  }
   let mut delivered = 0
   if self.background is Some(executor) {
     while executor.try_next() is Some((id, job)) {
@@ -87,16 +92,24 @@ pub fn App::poll_background(self : App) -> Int32 {
       }
     }
   }
-  delivered + self.poll_streams() + self.fire_timers()
+  delivered += self.poll_streams()
+  delivered += self.fire_timers()
+  delivered + self.run_tasks()
 }
 
 ///|
-/// 等所有后台任务完成并交付，回调里新提交的任务也会等（不等消息流和定时器）。
-/// 会阻塞调用线程：离屏渲染和测试用，窗口程序里用 `poll_background`。
+/// 等所有后台任务完成并交付，回调和 `App::spawn` 的任务里新提交的也会等（不等消息流
+/// 和定时器）。会阻塞调用线程：离屏渲染和测试用，窗口程序里用 `poll_background`。
 pub fn App::wait_background(self : App) -> Unit {
-  guard self.background is Some(executor) else { return }
-  while executor.wait_next() is Some((id, job)) {
+  while self.run_tasks() > 0 {
+
+  }
+  while self.background is Some(executor) &&
+        executor.wait_next() is Some((id, job)) {
     self.deliver_background(id, job) |> ignore
+    while self.run_tasks() > 0 {
+
+    }
   }
 }
 
@@ -201,7 +214,8 @@ fn App::poll_streams(self : App) -> Int32 {
     }
   }
   if !finished.is_empty() {
-    self.streams.retain(listener => {
+    // 换成新数组：从数组里删掉的元素仍被它的缓冲区引用，回调和它捕获的对象放不掉
+    self.streams = self.streams.filter(listener => {
       !finished.iter().any(done => physical_equal(done, listener))
     })
   }

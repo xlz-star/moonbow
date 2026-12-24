@@ -7,8 +7,7 @@
 //
 // - 首字母的色相取自 FNV-1a 哈希（gpui-kit 取 GPUI 的 `hash`），所以同一个名字在
 //   两边的颜色不一定相同，其余（12 个色相、明度、色度、深浅色各一套）一致；
-// - 图片只接受框架的 `@ui.ImageSource`（本地文件、内存数据、RGBA 像素），没有网络
-//   地址：网络图片先下载成 `Data`；
+// - 图片是框架的 `@ui.ImageSource`：本地文件、内存数据、RGBA 像素、网络地址和随包资源；
 // - 图片加载失败时画首字母或占位图标，和 gpui-kit 一样；
 // - 占位图标默认是内置的 Lucide `user`，可以用 `Avatar::placeholder` 换成 `icons`
 //   包里的图标；
@@ -250,6 +249,8 @@ fn Avatar::fallback(
       .child(
         @ui.div()
         .text_size(self.size.avatar_text_size())
+        // 圆的大小固定，首字母放大会伸到圆外面
+        .max_text_scale(1.0)
         .font_weight(if self.size is Large { 600 } else { 400 })
         .whitespace_nowrap()
         .child(self.initials),
@@ -441,6 +442,7 @@ pub impl @ui.RenderOnce for AvatarGroup with fn render(self, window, app) {
       .border(1.0)
       .border_color(theme.colors.border)
       .text_size(self.size.avatar_text_size())
+      .max_text_scale(1.0)
       .ms(rem(0.25), app)
     let dots = @ui.div().child("⋯")
     if text is Some(text) {

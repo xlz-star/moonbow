@@ -428,14 +428,25 @@ fn Window::pending_timeout_fired(self : Window, id : Int32) -> Unit {
 }
 
 ///|
-/// 从焦点元素向外调用焦点路径 `path` 上的 `on_key_down` 监听者，有人调用
-/// `Window::stop_propagation` 就停；结束后 `propagate` 为假表示有人处理了。
+/// 先从外向内调用焦点路径 `path` 上的 `capture_key_down` 监听者，再从焦点元素向外调用
+/// `on_key_down` 监听者，有人调用 `Window::stop_propagation` 就停；结束后 `propagate` 为假
+/// 表示有人处理了。
 fn Window::run_key_down_listeners(
   self : Window,
   event : KeyDownEvent,
   path : Array[Int32],
 ) -> Unit {
   self.propagate = true
+  for i = path.length() - 1; i >= 0; i = i - 1 {
+    if self.dispatch_nodes[path[i]].keys is Some(keys) {
+      for listener in keys.capture_down {
+        listener(event, self, self.app)
+        if !self.propagate {
+          return
+        }
+      }
+    }
+  }
   for node in path {
     for listener in self.dispatch_nodes[node].key_down {
       if !self.propagate {

@@ -3,6 +3,7 @@ package "xlz-star/moonbow/kit"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/x/time",
   "xlz-star/moonbow/i18n",
   "xlz-star/moonbow/icons",
@@ -82,6 +83,8 @@ pub fn dock_split(DockAxis, Array[DockSpec], sizes? : Array[Double]) -> DockSpec
 pub fn dock_tabs(Array[String], active? : Int32) -> DockSpec
 
 pub fn dropdown_popup(String, @ui.Div, match_width? : Bool) -> @ui.Positioner
+
+pub fn fit_text_height(@ui.Window, Float, Float) -> Float
 
 pub fn focus_ring(@ui.Div, radius~ : Float, corners? : @scene.Corners, border? : Float, line? : FocusLine) -> @ui.Div
 
@@ -1798,6 +1801,9 @@ pub(all) struct KitStrings {
   carousel_next : String
   carousel_pause : String
   carousel_play : String
+  pull_refresh : String
+  pull_refreshing : String
+  pull_refreshed : String
   form_required : String
   form_min_length : KitPlural
   form_max_length : KitPlural
@@ -2019,6 +2025,27 @@ pub struct Navigation[T] {
 }
 pub fn[T] Navigation::new(String) -> Self[T]
 pub fn[T : Eq] Navigation::render(Self[T], @ui.Window, Array[T], (T) -> @ui.AnyElement, (@ui.Window, @ui.App) -> Bool, interactive? : Bool, handle_back? : Bool, sheet? : (T) -> Bool, sheet_handle_height? : Float, on_released? : (T) -> Unit, duration? : Double, spring? : @ui.SpringConfig) -> @ui.Div
+pub fn[T : @json.ToJson + @json.FromJson, V] Navigation::restorable(Self[T], @ui.Context[V]) -> Array[T]?
+
+pub struct NestedScroll {
+  // private fields
+}
+pub fn[E : @ui.IntoElement] NestedScroll::bar(Self, E) -> Self
+pub fn[E : @ui.IntoElement] NestedScroll::header(Self, Float, (Float) -> E, collapsed? : Float, pinned? : Bool) -> Self
+pub fn NestedScroll::into_any(Self) -> @ui.AnyElement
+pub fn[T : @ui.ScrollTarget] NestedScroll::new(NestedScrollState, T, @ui.AnyElement) -> Self
+pub fn NestedScroll::refine(Self, (@ui.Div) -> @ui.Div) -> Self
+pub impl @ui.Element for NestedScroll
+pub impl @ui.IntoElement for NestedScroll
+
+pub struct NestedScrollState {
+  // private fields
+}
+pub fn NestedScrollState::collapse(Self) -> Unit
+pub fn NestedScrollState::expand(Self) -> Unit
+pub fn NestedScrollState::new() -> Self
+pub fn NestedScrollState::progress(Self) -> Float
+pub impl @ui.ScrollTarget for NestedScrollState
 
 pub struct Notification {
   // private fields
@@ -2192,6 +2219,7 @@ pub fn Popup::fit(Self, @ui.FitMode) -> Self
 pub fn[E : @ui.IntoElement] Popup::new(String, E) -> Self
 pub fn Popup::offset(Self, Float) -> Self
 pub fn Popup::on_position(Self, (@ui.ResolvedPosition) -> Unit) -> Self
+pub fn Popup::popup_window(Self, (@ui.Window, @ui.App) -> Unit) -> Self
 pub fn Popup::refine(Self, (@ui.Div) -> @ui.Div) -> Self
 pub impl @ui.IntoElement for Popup
 pub impl @ui.RenderOnce for Popup
@@ -2288,6 +2316,35 @@ pub fn Progress::with_size(Self, Size) -> Self
 pub impl @ui.IntoElement for Progress
 pub impl @ui.RenderOnce for Progress
 
+pub struct PullRefresh {
+  // private fields
+}
+pub fn PullRefresh::a11y_label(Self, String) -> Self
+pub fn PullRefresh::extents(Self, Float, Float) -> Self
+pub fn PullRefresh::indicator(Self, (PullRefreshStatus) -> @ui.AnyElement) -> Self
+pub fn PullRefresh::into_any(Self) -> @ui.AnyElement
+pub fn[T : @ui.ScrollTarget] PullRefresh::new(PullRefreshState, T, @ui.AnyElement) -> Self
+pub fn PullRefresh::on_refresh(Self, (@ui.Window, @ui.App) -> Unit) -> Self
+pub impl @ui.Element for PullRefresh
+pub impl @ui.IntoElement for PullRefresh
+
+pub struct PullRefreshState {
+  // private fields
+}
+pub fn PullRefreshState::extent(Self) -> Float
+pub fn PullRefreshState::finish(Self, @ui.App) -> Unit
+pub fn PullRefreshState::is_refreshing(Self) -> Bool
+pub fn PullRefreshState::new() -> Self
+pub fn PullRefreshState::start(Self, @ui.App) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PullRefreshStatus {
+  Pulling(Float)
+  Ready
+  Refreshing
+  Closing
+}
+
 pub struct Radio {
   // private fields
 }
@@ -2372,8 +2429,9 @@ pub struct ScrollBounce {
 }
 pub fn ScrollBounce::enabled(Self, Bool) -> Self
 pub fn ScrollBounce::enabled_by_default() -> Bool
+pub fn ScrollBounce::into_any(Self) -> @ui.AnyElement
 pub fn ScrollBounce::motion(Self, ScrollBounceMotion) -> Self
-pub fn ScrollBounce::new(String, @ui.ScrollHandle, @ui.AnyElement) -> Self
+pub fn[T : @ui.ScrollTarget] ScrollBounce::new(String, T, @ui.AnyElement) -> Self
 pub fn ScrollBounce::on_scroll(Self, (@ui.Window, @ui.App) -> Unit) -> Self
 pub fn ScrollBounce::scroll_wheel(Self, Bool) -> Self
 pub impl @ui.Element for ScrollBounce
@@ -2903,6 +2961,33 @@ pub fn StepperItem::disabled(Self, Bool) -> Self
 pub fn StepperItem::icon(Self, @icons.IconName) -> Self
 pub fn StepperItem::new() -> Self
 pub fn StepperItem::title(Self, String) -> Self
+
+pub struct SwipeAction {
+  // private fields
+}
+pub fn SwipeAction::color(Self, @scene.Rgba) -> Self
+pub fn SwipeAction::dismisses(Self) -> Self
+pub fn SwipeAction::icon(Self, @icons.IconName) -> Self
+pub fn SwipeAction::new(String, String, (String, @ui.Window, @ui.App) -> Unit) -> Self
+
+pub struct SwipeActions {
+  // private fields
+}
+pub fn SwipeActions::a11y_merge(Self, Bool) -> Self
+pub fn SwipeActions::full_swipe(Self, Bool) -> Self
+pub fn SwipeActions::into_any(Self) -> @ui.AnyElement
+pub fn SwipeActions::leading(Self, Array[SwipeAction]) -> Self
+pub fn[E : @ui.IntoElement] SwipeActions::new(SwipeActionsState, String, E) -> Self
+pub fn SwipeActions::trailing(Self, Array[SwipeAction]) -> Self
+pub impl @ui.IntoElement for SwipeActions
+pub impl @ui.RenderOnce for SwipeActions
+
+pub struct SwipeActionsState {
+  // private fields
+}
+pub fn SwipeActionsState::close(Self, @ui.App) -> Unit
+pub fn SwipeActionsState::new() -> Self
+pub fn SwipeActionsState::open_row(Self) -> String?
 
 pub struct Switch {
   // private fields

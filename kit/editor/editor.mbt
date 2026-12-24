@@ -23,6 +23,8 @@ pub struct Editor {
   priv mut hits : Array[(Int32, Int32)]
   priv mut index_revision : Int32
   priv mut layout : Layout?
+  /// 代码视图上一次布局时的文字倍数，见 `Editor::view`
+  priv mut text_scale : Float
   priv mut bounds : @scene.Bounds
 }
 
@@ -42,6 +44,7 @@ pub fn Editor::new(
     hits: [],
     index_revision: 0,
     layout: None,
+    text_scale: 1.0,
     bounds: @scene.Bounds::new(0, 0, 0, 0),
     placeholder,
     page: None,

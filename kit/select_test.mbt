@@ -127,6 +127,7 @@ fn root_type(window : @ui.Window, text : String) -> Unit {
           s
         },
         key_char: Some(s),
+        code: None,
       },
       is_held: false,
     })

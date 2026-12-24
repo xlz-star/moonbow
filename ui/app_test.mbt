@@ -98,6 +98,48 @@ test "Context::observe：被观察实体变化后在观察者自己的更新里�
 }
 
 ///|
+test "Context::on_release：释放后收到最后的状态，只调用一次；撤销的不调用" {
+  let app = @ui.App::new()
+  let seen : Array[Int32] = []
+  let entity = app.new_entity(cx => {
+    cx.on_release((state : Ref[Int32], _) => seen.push(state.val)) |> ignore
+    cx.on_release((_, _) => seen.push(-1)).unsubscribe()
+    Ref(1)
+  })
+  entity.update(app, (state, _) => state.val = 7)
+  assert_eq(seen, [])
+  app.release(entity)
+  app.release(entity)
+  assert_eq(seen, [7])
+}
+
+///|
+test "Context::observe_release：在自己的更新里释放别的实体，更新结束后回调；观察者释放后不再回调" {
+  let app = @ui.App::new()
+  let child : @ui.Entity[Ref[Int32]] = app.new_entity(_ => Ref(3))
+  let other : @ui.Entity[Ref[Int32]] = app.new_entity(_ => Ref(4))
+  let parent = app.new_entity(cx => {
+    for entity in [child, other] {
+      cx.observe_release(entity, (this : Watcher, last, _) => {
+        this.seen.push(last.val)
+      })
+      |> ignore
+    }
+    { seen: [], }
+  })
+  let state = parent.read(app)
+  let during = parent.update(app, (this, cx) => {
+    cx.app().release(child)
+    this.seen.length()
+  })
+  assert_eq(during, 0)
+  assert_eq(state.seen, [3])
+  app.release(parent)
+  app.release(other)
+  assert_eq(state.seen, [3])
+}
+
+///|
 test "事件：订阅者在更新结束后收到事件，取消订阅后收不到" {
   let app = @ui.App::new()
   let m = model(app)
@@ -152,6 +194,7 @@ test "按键匹配：键名加修饰键，或按输入的字符匹配（此时�
     modifiers: shift,
     key: "=",
     key_char: Some("+"),
+    code: None,
   }
   assert_true(@ui.Keystroke::parse("+").matches(plus))
   assert_true(@ui.Keystroke::parse("shift-=").matches(plus))

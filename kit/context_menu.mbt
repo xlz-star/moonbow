@@ -138,6 +138,12 @@ pub fn ContextMenu::fit(self : ContextMenu, fit : @ui.FitMode) -> ContextMenu {
 }
 
 ///|
+/// 菜单放在弹层窗口里、窗口失去激活时关掉它。
+fn dismiss_menu(menu : @ui.Entity[PopupMenu]) -> (@ui.Window, @ui.App) -> Unit {
+  (window, app) => menu.update(app, (view, cx) => view.dismiss(window, cx))
+}
+
+///|
 /// 释放菜单实体和它的子菜单。
 fn release_menu(menu : @ui.Entity[PopupMenu], app : @ui.App) -> Unit {
   let submenus = []
@@ -311,6 +317,7 @@ pub impl @ui.RenderOnce for ContextMenu with fn render(self, window, app) {
         )
         .fit(self.fit)
         .margin(8.0)
+        .popup_window(on_dismiss=dismiss_menu(menu))
         .child(menu),
       ).with_priority(menu_layer_priority),
     )

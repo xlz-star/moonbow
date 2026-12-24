@@ -54,11 +54,23 @@ priv enum ToolbarItem {
 }
 
 ///|
-fn ToolbarItem::into_element(self : ToolbarItem, size : Size) -> @ui.AnyElement {
+fn ToolbarItem::into_element(
+  self : ToolbarItem,
+  size : Size,
+  window : @ui.Window,
+) -> @ui.AnyElement {
   match self {
-    Sized(build) =>
-      // 给控件一个和输入框同高的槽，不同种类的控件在工具栏里对齐
-      h_flex().h(size.input_height()).child(build(size)).into_any()
+    Sized(build) => {
+      // 给控件一个和输入框同高的槽，不同种类的控件在工具栏里对齐；带文字的控件随文字
+      // 长高时槽跟着长
+      let slot = h_flex()
+      if window.text_scale() > 1.0 {
+        slot.min_h(size.input_height()) |> ignore
+      } else {
+        slot.h(size.input_height()) |> ignore
+      }
+      slot.child(build(size)).into_any()
+    }
     Content(content) => content
   }
 }
@@ -161,7 +173,7 @@ pub impl @ui.RenderOnce for ToolbarGroup with fn render(self, window, app) {
     f(root) |> ignore
   }
   for item in self.items {
-    root.child(item.into_element(size)) |> ignore
+    root.child(item.into_element(size, window)) |> ignore
   }
   root.into_any()
 }
@@ -320,7 +332,7 @@ pub impl @ui.RenderOnce for Toolbar with fn render(self, window, app) {
     |> ignore
   }
   for item in self.items {
-    root.child(item.into_element(size)) |> ignore
+    root.child(item.into_element(size, window)) |> ignore
   }
   root.into_any()
 }

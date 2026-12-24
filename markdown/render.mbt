@@ -16,6 +16,7 @@ pub(all) struct MarkdownStyle {
   /// 代码块、表头的底色
   block_background : @scene.Rgba
   border : @scene.Rgba
+  /// 字号和行高都是没乘文字缩放倍数的值，见 `@ui.Window::text_scale`
   font_size : Float
   line_height : Float
   code_font_size : Float
@@ -794,31 +795,36 @@ fn code_block(
   }
   if is_first {
     frame.child(
-      @ui.div()
-      .flex_row()
-      .items_center()
-      .h(32.0)
-      .pl(12.0)
-      .pr(4.0)
-      .border_b(1.0)
-      .border_color(style.border)
-      .text_size(12.0)
-      .line_height(16.0)
-      .text_color(style.muted)
-      .child(@ui.div().flex_1().child(entry.label))
-      .child(
+      scaled(scale => {
+        // 文字放大多占多少，标题栏就长多少
+        let growth = (scale - 1.0).max(0.0) * 16.0
         @ui.div()
-        .id("\{id}-copy")
         .flex_row()
         .items_center()
-        .justify_center()
-        .size(24.0)
-        .rounded(6.0)
-        .cursor_pointer()
-        .hover(s => s.bg(style.border))
-        .on_click((_, _, app) => app.write_clipboard(source))
-        .child(@icons.icon(Copy).size(14.0)),
-      ),
+        .h(32.0 + growth.ceil())
+        .pl(12.0)
+        .pr(4.0)
+        .border_b(1.0)
+        .border_color(style.border)
+        .text_size(12.0)
+        .line_height(16.0)
+        .text_color(style.muted)
+        .child(@ui.div().flex_1().child(entry.label))
+        .child(
+          @ui.div()
+          .id("\{id}-copy")
+          .flex_row()
+          .items_center()
+          .justify_center()
+          .size(24.0)
+          .rounded(6.0)
+          .cursor_pointer()
+          .hover(s => s.bg(style.border))
+          .on_click((_, _, app) => app.write_clipboard(source))
+          .child(@icons.icon(Copy).size(14.0)),
+        )
+        .into_any()
+      }),
     )
     |> ignore
   }
@@ -832,7 +838,7 @@ fn list_view(cx : Context, list : @moonmd.ListBlock, id : String) -> @ui.Div {
     .flex_col()
     .gap(if list.tight { 4.0 } else { style.block_gap })
   // 有序列表的序号列按最宽的序号留宽，项的文字才对得齐
-  let marker_width : Float = match list.kind {
+  let digits_width : Float = match list.kind {
     Ordered(start, _) => {
       let mut digits = 1
       let mut last = start + list.items.length() - 1
@@ -840,25 +846,28 @@ fn list_view(cx : Context, list : @moonmd.ListBlock, id : String) -> @ui.Div {
         digits += 1
         last = last / 10
       }
-      (Float::from_int(digits) * 8.0 + 8.0).max(16.0)
+      Float::from_int(digits) * 8.0
     }
-    Bullet(_) => 16.0
+    Bullet(_) => 0.0
   }
   for i, item in list.items {
     let marker = match item.task {
-      Plain =>
-        @ui.div()
-        .flex_none()
-        .flex_row()
-        .justify_end()
-        .min_w(marker_width)
-        .text_color(style.muted)
-        .child(
-          match list.kind {
-            Bullet(_) => "•"
-            Ordered(start, delimiter) => "\{start + i}\{delimiter}"
-          },
-        )
+      Plain => {
+        let text = match list.kind {
+          Bullet(_) => "•"
+          Ordered(start, delimiter) => "\{start + i}\{delimiter}"
+        }
+        scaled(scale => {
+          @ui.div()
+          .flex_none()
+          .flex_row()
+          .justify_end()
+          .min_w((digits_width * scale + 8.0).max(16.0))
+          .text_color(style.muted)
+          .child(text)
+          .into_any()
+        })
+      }
       task => checkbox(style, task is Checked)
     }
     column.child(
@@ -881,7 +890,7 @@ fn list_view(cx : Context, list : @moonmd.ListBlock, id : String) -> @ui.Div {
 
 ///|
 /// 任务列表的勾选框，和第一行文字竖直居中。
-fn checkbox(style : MarkdownStyle, checked : Bool) -> @ui.Div {
+fn checkbox(style : MarkdownStyle, checked : Bool) -> @ui.AnyElement {
   let checkbox = @ui.div()
     .flex_row()
     .items_center()
@@ -898,12 +907,31 @@ fn checkbox(style : MarkdownStyle, checked : Bool) -> @ui.Div {
   } else {
     checkbox.border_color(style.muted)
   }
-  @ui.div()
-  .flex_none()
-  .flex_row()
-  .items_center()
-  .h(style.line_height)
-  .child(checkbox)
+  scaled(scale => {
+    @ui.div()
+    .flex_none()
+    .flex_row()
+    .items_center()
+    .h(style.line_height * scale)
+    .child(checkbox)
+    .into_any()
+  })
+}
+
+///|
+/// 尺寸要跟着文字缩放倍数变的一小块：布局时才知道所在子树的倍数，拿到它再构造元素。
+priv struct Scaled {
+  build : (Float) -> @ui.AnyElement
+}
+
+///|
+impl @ui.RenderOnce for Scaled with fn render(self, window, _app) {
+  (self.build)(window.text_scale())
+}
+
+///|
+fn scaled(build : (Float) -> @ui.AnyElement) -> @ui.AnyElement {
+  @ui.component(Scaled::{ build, })
 }
 
 ///|

@@ -5,9 +5,11 @@ import {
   "xlz-star/moonbow/markdown",
   "xlz-star/moonbow/process",
   "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/text",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/vector",
   "moonbit-community/unicode-data/case_mapping",
+  "moonbitlang/core/json",
   "moonbitlang/core/math",
   "moonbitlang/core/string",
   "moonbitlang/x/time",
@@ -15,6 +17,7 @@ import {
 
 import {
   "xlz-star/moonbow/testing",
+  "moonbitlang/core/debug",
 } for "test"
 
 import {

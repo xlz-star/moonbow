@@ -369,17 +369,44 @@ pub fn Tester::type_text(self : Tester, text : String) -> Unit {
 }
 
 ///|
-/// 依次按键，空格分隔，例如 `"cmd-a backspace"`、`"shift-tab"`。
+/// 依次按键，空格分隔，例如 `"cmd-a backspace"`、`"shift-tab"`。每个键按下后马上松开；
+/// 要按住时用 `Tester::key_down`、`Tester::key_up`。
 pub fn Tester::press(self : Tester, keys : String) -> Unit {
   for key in keys.split(" ") {
     guard !key.is_empty() else { continue }
-    self.window.dispatch_key_down({
-      keystroke: @ui.Keystroke::parse(key.to_owned()),
-      is_held: false,
-    })
-    |> ignore
+    let keystroke = @ui.Keystroke::parse(key.to_owned())
+    self.window.dispatch_key_down({ keystroke, is_held: false, }) |> ignore
+    self.window.dispatch_key_up({ keystroke, }) |> ignore
     self.pump()
   }
+}
+
+///|
+/// 按下一个键（写法同 `Tester::press`）不松开，再按住产生 `repeats` 次重复按下。返回第一次
+/// 按下有没有被处理。窗口失去焦点（`Tester::activate` 另一个窗口）时框架会补发松开。
+pub fn Tester::key_down(
+  self : Tester,
+  key : String,
+  repeats~ : Int32 = 0,
+) -> Bool {
+  let keystroke = @ui.Keystroke::parse(key)
+  let handled = self.window.dispatch_key_down({ keystroke, is_held: false, })
+  self.pump()
+  for _ in 0..<repeats {
+    self.window.dispatch_key_down({ keystroke, is_held: true, }) |> ignore
+    self.pump()
+  }
+  handled
+}
+
+///|
+/// 松开 `Tester::key_down` 按下的键，返回有没有监听者停止传递。没按着这个键时什么也不做。
+pub fn Tester::key_up(self : Tester, key : String) -> Bool {
+  let handled = self.window.dispatch_key_up({
+    keystroke: @ui.Keystroke::parse(key),
+  })
+  self.pump()
+  handled
 }
 
 ///|

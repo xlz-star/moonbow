@@ -37,6 +37,8 @@ pub fn DatePicker::title(self : DatePicker, locale : @i18n.Locale) -> String {
 ///|
 /// 渲染月历。星期表头默认取 `window` 当前位置的语言对应的字符串表，`strings` 换成别的表，
 /// `weekday` 自定义表头文字（参数 0 是周一）；单元格装饰可用于显示节假日或日程标记。
+/// `row_height` 是标准字号下的行高，文字放大时每行再加上文字多占的高度，见
+/// `fit_text_height`；`width` 不变，一列放不下的文字不再放大。
 pub fn DatePicker::render(
   self : DatePicker,
   width : Float,
@@ -64,7 +66,22 @@ pub fn DatePicker::render(
     None => i => labels.weekdays[(i + 1) % 7]
   }
   let cw = width / 7
-  let rh = row_height
+  let growth = text_growth(window, 12 * 1.4)
+  let rh = row_height + growth
+  // 列宽由调用方定：文字最多放大到 `room` 放得下为止，不小于标准大小
+  let fit = (text : String, size : Float, weight : Int32, room : Float) => {
+    if window.text_scale() <= 1 {
+      return window.text_scale()
+    }
+    let style = {
+      ..window.text_style().style,
+      font_size: size,
+      line_height: size,
+      weight,
+    }
+    let width = window.text_system().layout(text, style).width()
+    (room / width.max(1)).max(1)
+  }
   let grid = @ui.div().w(width).h(7 * rh).flex_none()
   // 读屏要知道界面语言（日期的读法、“今天”）
   let a11y : (@i18n.Locale, String)? = if window.accessibility_recording() {
@@ -89,17 +106,20 @@ pub fn DatePicker::render(
     .justify_center()
   }
   for i in 0..<7 {
+    let label = weekday((self.week_start + i) % 7)
     let head = cell(i)
       .text_color(muted)
       .text_size(10)
+      .max_text_scale(fit(label, 10, 600, cw))
       .font_weight(600)
-      .child(weekday((self.week_start + i) % 7))
+      .child(label)
     if a11y is Some(_) {
       head.a11y_role(ColumnHeader).a11y_cell(0, i) |> ignore
     }
     grid.child(head) |> ignore
   }
-  let side = (rh - 2).min(cw - 2).min(26).max(0)
+  let day_size : Float = if row_height < 20 { 10 } else { 12 }
+  let side = (rh - 2).min(cw - 2).min(26 + growth).max(0)
   for j in 0..<42 {
     let day = self.start + j
     let outside = day < self.first || day >= self.end
@@ -131,7 +151,8 @@ pub fn DatePicker::render(
       .justify_center()
       .size(side)
       .rounded(side)
-      .text_size(if rh < 20 { 10 } else { 12 })
+      .text_size(day_size)
+      .max_text_scale(fit("30", day_size, 650, side - 2))
       .font_weight(if current { 650 } else { 450 })
       .text_color(
         if current {

@@ -233,7 +233,16 @@ pub impl @ui.RenderOnce for Stepper with fn render(self, window, app) {
   let c = theme.colors
   let horizontal = self.axis is Horizontal
   let total = self.items.length()
-  let indicator_size = stepper_indicator_size(self.size)
+  let base_size = stepper_indicator_size(self.size)
+  // 有序号时指示点跟着文字变大；全是图标时不变
+  let numbered = self.size != XSmall &&
+    self.items.any(item => item.icon is None)
+  let indicator_size = if numbered {
+    let line = self.size.smaller().input_text_size() * 1.4
+    fit_text_height(window, base_size, line)
+  } else {
+    base_size
+  }
   let sep_width = stepper_separator_width(self.size)
   let root = @ui.div().id(self.id).w_full().flex()
   if horizontal {

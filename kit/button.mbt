@@ -112,16 +112,7 @@ fn clamp_background_opacity(
   background : @scene.Background,
   factor : Float,
 ) -> @scene.Background {
-  match background {
-    Solid(color) => Solid(clamp_opacity(color, factor))
-    LinearGradient(angle~, from~, to~, color_space~) =>
-      LinearGradient(
-        angle~,
-        from={ ..from, color: clamp_opacity(from.color, factor), },
-        to={ ..to, color: clamp_opacity(to.color, factor), },
-        color_space~,
-      )
-  }
+  background.map_colors(color => clamp_opacity(color, factor))
 }
 
 ///|
@@ -498,6 +489,8 @@ pub struct Button {
   priv mut tooltip_show_delay : Double?
   priv mut tooltip_builder : ((@ui.Window, @ui.App) -> @ui.AnyElement)?
   priv mut shape : GroupShape
+  /// 和带文字的按钮连成一排：只有图标时高度也跟着文字放大
+  priv mut beside_text : Bool
   /// 触发的弹出内容（弹出框、菜单、下拉）正开着：和选中画成一样，但含义不同
   priv mut open : Bool
   /// 分体按钮（`DropdownButton`）两半共用的悬停组：悬停任何一半，另一半也露出淡的底色
@@ -553,6 +546,7 @@ pub fn Button::new(id : String) -> Button {
     tooltip_show_delay: None,
     tooltip_builder: None,
     shape: alone_shape,
+    beside_text: false,
     on_click: None,
     refine: None,
     a11y_label: None,
@@ -560,6 +554,12 @@ pub fn Button::new(id : String) -> Button {
     has_popup: None,
     fallback_label: None,
   }
+}
+
+///|
+/// 有标签或子元素，不是只有图标。
+fn Button::has_content(self : Button) -> Bool {
+  self.label is Some(_) || !self.children.is_empty()
 }
 
 ///|
@@ -923,7 +923,7 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
       0.0
     },
   }
-  let icon_only = self.label is None && self.children.is_empty()
+  let icon_only = !self.has_content()
   let text_size = self.size.button_text_size()
   let root = h_flex()
     .flex_row_dir(app)
@@ -940,50 +940,32 @@ pub impl @ui.RenderOnce for Button with fn render(self, window, app) {
   if !disabled && theme.shadow && normal.shadow {
     shadow_xs(root) |> ignore
   }
+  let line = text_size * 1.25
+  let height = match self.size {
+    Px(v) => v
+    XSmall => rem(1.25)
+    Small => rem(1.5)
+    Medium | Large => rem(2.0)
+  }
   if !variant.no_padding() {
     if icon_only {
-      root.size(
-        match self.size {
-          Px(v) => v
-          XSmall => rem(1.25)
-          Small => rem(1.5)
-          Medium | Large => rem(2.0)
-        },
-      )
-      |> ignore
+      root.size(height) |> ignore
+      if self.beside_text {
+        root.h(fit_text_height(window, height, line)) |> ignore
+      }
     } else {
+      if !(self.size is Px(_)) {
+        root.h(fit_text_height(window, height, line)) |> ignore
+        if self.compact {
+          root.min_w(height) |> ignore
+        }
+      }
       match self.size {
         Px(v) => root.px(v * 0.2) |> ignore
-        XSmall => {
-          root.h(rem(1.25)).px(rem(0.25)) |> ignore
-          if self.compact {
-            root.min_w(rem(1.25)) |> ignore
-          }
-        }
-        Small => {
-          root.h(rem(1.5)) |> ignore
-          if self.compact {
-            root.min_w(rem(1.5)).px(rem(0.375)) |> ignore
-          } else {
-            root.px(rem(0.5)) |> ignore
-          }
-        }
-        Medium => {
-          root.h(rem(2.0)) |> ignore
-          if self.compact {
-            root.min_w(rem(2.0)).px(rem(0.5)) |> ignore
-          } else {
-            root.px(rem(0.625)) |> ignore
-          }
-        }
-        Large => {
-          root.h(rem(2.0)) |> ignore
-          if self.compact {
-            root.min_w(rem(2.0)).px(rem(0.5)) |> ignore
-          } else {
-            root.px(rem(0.75)) |> ignore
-          }
-        }
+        XSmall => root.px(rem(0.25)) |> ignore
+        Small => root.px(rem(if self.compact { 0.375 } else { 0.5 })) |> ignore
+        Medium => root.px(rem(if self.compact { 0.5 } else { 0.625 })) |> ignore
+        Large => root.px(rem(if self.compact { 0.5 } else { 0.75 })) |> ignore
       }
     }
   }
@@ -1461,7 +1443,10 @@ pub impl @ui.RenderOnce for ButtonGroup with fn render(self, window, app) {
   } else {
     root.flex_row_dir(app).items_center() |> ignore
   }
+  // 横排里有带文字的按钮时，只有图标的按钮和它们一样高
+  let has_text = !vertical && self.buttons.any(Button::has_content)
   for i, button in self.buttons {
+    button.beside_text = has_text
     if count > 1 {
       let first = i == 0
       let last = i == count - 1

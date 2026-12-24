@@ -4,8 +4,8 @@ pub using @text {type TextAlign}
 
 ///|
 /// 文字元素：单一样式，样式和颜色继承自祖先元素；宽度受限时自动换行，继承到
-/// `whitespace_nowrap` 时排成一行，继承到 `text_ellipsis` 时超宽截短，每一行
-/// 按继承到的 `text_align` 在元素宽度里对齐。
+/// `whitespace_nowrap` 时排成一行，继承到 `text_ellipsis`、`line_clamp` 时超出的截短，
+/// 每一行按继承到的 `text_align` 在元素宽度里对齐。
 struct Text {
   content : String
   mut resolved : ResolvedText
@@ -14,6 +14,7 @@ struct Text {
   mut font_count : Int32
   mut paint_cache : TextPaintCache?
   mut intrinsic : @layout_geometry.Size[Double]?
+  mut handle : TextHandle?
 }
 
 ///|
@@ -26,6 +27,59 @@ pub fn text(content : String) -> Text {
     font_count: 0,
     paint_cache: None,
     intrinsic: None,
+    handle: None,
+  }
+}
+
+///|
+/// 文字最近一次的排版结果。由调用方持有并跨帧保留，交给 `Text::track` 或
+/// `StyledText::track`，每一帧排好版后更新；在事件处理函数里读到的是当前显示的结果，在
+/// `render` 里读到的是上一帧的。
+struct TextHandle {
+  mut layout : @text.TextLayout?
+}
+
+///|
+pub fn TextHandle::new() -> TextHandle {
+  { layout: None, }
+}
+
+///|
+/// 文字放不下，有一部分换成了省略号。例如只在这时才显示完整内容的提示。
+pub fn TextHandle::is_truncated(self : TextHandle) -> Bool {
+  self.layout is Some(layout) && layout.is_truncated()
+}
+
+///|
+/// 最近一次的排版；还没显示过时是 `None`。
+pub fn TextHandle::layout(self : TextHandle) -> @text.TextLayout? {
+  self.layout
+}
+
+///|
+/// 把排版结果记到 `handle` 里，用来查询有没有被截短。
+pub fn Text::track(self : Text, handle : TextHandle) -> Text {
+  self.handle = Some(handle)
+  self
+}
+
+///|
+/// 同 `Text::track`。
+pub fn StyledText::track(self : StyledText, handle : TextHandle) -> StyledText {
+  self.handle = Some(handle)
+  self
+}
+
+///|
+/// 绘制时的文字颜色是 `color` 时用的渐变：状态样式（悬停等）改了颜色时用纯色。
+fn ResolvedText::fill_for(
+  self : ResolvedText,
+  color : @scene.Rgba,
+) -> @scene.Background? {
+  if color == self.color {
+    self.fill
+  } else {
+    None
   }
 }
 
@@ -61,17 +115,22 @@ pub impl Element for Text with fn request_layout(self, window) {
 }
 
 ///|
-/// 布局测量和预绘制必须使用相同的折行判断。省略号的位置取决于确切宽度。
+/// 排版和宽度无关：不换行，也不截短。
+fn ResolvedText::fixed_lines(self : ResolvedText) -> Bool {
+  self.nowrap && self.line_limit() == 0
+}
+
+///|
+/// 布局测量和预绘制必须使用相同的折行判断。省略号的位置取决于确切宽度，截短过的排版
+/// 只能用在原来的宽度上（`can_reuse_at_width` 为假）。
 fn Text::fits_width(
   self : Text,
   layout : @text.TextLayout,
   width : Float,
 ) -> Bool {
   self.layout_width == width ||
-  (
-    !self.resolved.ellipsis &&
-    (self.resolved.nowrap || layout.can_reuse_at_width(width))
-  )
+  self.resolved.fixed_lines() ||
+  layout.can_reuse_at_width(width)
 }
 
 ///|
@@ -104,8 +163,7 @@ fn measure_plain_text(
       Some(w) => text.fits_width(previous, w)
       // 不限宽时只能复用未自动折行、也没有截断的排版。
       None =>
-        !resolved.ellipsis &&
-        (resolved.nowrap || previous.can_reuse_at_width(text.layout_width))
+        resolved.fixed_lines() || previous.can_reuse_at_width(text.layout_width)
     }) {
     previous
   } else {
@@ -130,7 +188,7 @@ fn Text::intrinsic_size(
   if self.intrinsic is Some(_) {
     return self.intrinsic
   }
-  if resolved.ellipsis {
+  if resolved.line_limit() > 0 {
     return None
   }
   let layout = layout_text(system, self.content, resolved, None)
@@ -166,8 +224,14 @@ fn text_measure_key(content : String, style : @text.TextStyle) -> String {
 ///|
 /// 排版方式也是测量键的一部分：截短、不换行和折行得到的尺寸不同。
 fn text_mode_key(resolved : ResolvedText) -> String {
-  if resolved.ellipsis {
-    "ellipsis\u{1}"
+  let limit = resolved.line_limit()
+  if limit > 0 {
+    let place = match resolved.ellipsis_place() {
+      Start => "start"
+      Middle => "middle"
+      End => "end"
+    }
+    "\{limit}\u{1}\{place}\u{1}\{resolved.nowrap}\u{1}"
   } else if resolved.nowrap {
     "nowrap\u{1}"
   } else {
@@ -196,8 +260,8 @@ fn text_available_width(
 }
 
 ///|
-/// 按继承到的样式排版 `content`：要截短时只排一行并在宽度 `width` 处加省略号；
-/// 不换行时排成一行，宽度是内容的宽度，超出的部分留给外层裁剪；否则在 `width`
+/// 按继承到的样式排版 `content`：要截短时在宽度 `width` 处折行或只排一行，超出的换成
+/// 省略号；不换行时排成一行，宽度是内容的宽度，超出的部分留给外层裁剪；否则在 `width`
 /// 处折行（`None` 表示不限宽）。
 fn layout_text(
   text_system : @text.TextSystem,
@@ -206,17 +270,19 @@ fn layout_text(
   width : Float?,
   runs? : Array[@text.TextRun],
 ) -> @text.TextLayout {
-  if resolved.ellipsis {
+  let wrap_width : Float? = if resolved.nowrap { None } else { width }
+  let limit = resolved.line_limit()
+  if limit > 0 {
     text_system.layout_truncated(
       content,
       resolved.style,
-      max_width?=width,
+      max_width?=if resolved.ellipsis { width } else { wrap_width },
+      max_lines=limit,
+      at=resolved.ellipsis_place(),
       runs?,
     )
-  } else if resolved.nowrap {
-    text_system.layout(content, resolved.style, runs?)
   } else {
-    text_system.layout(content, resolved.style, wrap_width?=width, runs?)
+    text_system.layout(content, resolved.style, wrap_width?, runs?)
   }
 }
 
@@ -237,17 +303,25 @@ pub impl Element for Text with fn prepaint(self, bounds, window) {
   let text_system = window.text_system()
   // 同一叶子测量时或上一帧已经排过。布局树配对时核对内容和样式，
   // 这里只需再核对最终宽度和可能新增的回退字体。
-  if self.layout is Some(layout) &&
+  let layout = if self.layout is Some(layout) &&
     self.font_count == text_system.font_count() &&
     self.fits_width(layout, bounds.width) {
-    self.layout_width = bounds.width
-    return
+    layout
+  } else {
+    let layout = layout_text(
+      text_system,
+      self.content,
+      self.resolved,
+      Some(bounds.width),
+    )
+    self.layout = Some(layout)
+    self.font_count = text_system.font_count()
+    layout
   }
-  self.layout = Some(
-    layout_text(text_system, self.content, self.resolved, Some(bounds.width)),
-  )
   self.layout_width = bounds.width
-  self.font_count = text_system.font_count()
+  if self.handle is Some(handle) {
+    handle.layout = Some(layout)
+  }
 }
 
 ///|
@@ -261,6 +335,7 @@ priv struct TextPaintCache {
   round_baseline : Bool
   align : TextAlign
   color : @scene.Rgba
+  fill : @scene.Background?
   mask : @scene.ContentMask
   transform : @scene.Transform
   clip : @scene.ContentMask
@@ -273,6 +348,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
   guard self.layout is Some(layout) else { return }
   let scene = window.scene
   let color = window.inherited_text_color(self.resolved.color)
+  let fill = self.resolved.fill_for(color)
   let align = self.resolved.align
   let mask = window.content_mask()
   let mut mark : @scene.SceneMark? = None
@@ -284,6 +360,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
     cache.bounds == bounds &&
     cache.align == align &&
     cache.color == color &&
+    cache.fill == fill &&
     cache.mask == mask &&
     cache.opacity == scene.opacity() &&
     cache.transform == scene.transform() &&
@@ -302,6 +379,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
       round_baseline: window.round_text_baseline,
       align,
       color,
+      fill,
       mask,
       opacity: scene.opacity(),
       transform: scene.transform(),
@@ -316,6 +394,7 @@ pub impl Element for Text with fn paint(self, bounds, window) {
     color,
     align~,
     box_width=bounds.width,
+    fill?,
   )
   if mark is Some(mark) && self.paint_cache is Some(cache) {
     cache.recording = Some(scene.record_since(mark))
@@ -353,7 +432,8 @@ pub fn HighlightStyle::new(
 ///|
 /// 富文本元素（与 GPUI 的 `StyledText`、`InteractiveText` 相同）：一段文字，
 /// 其中若干区间按 `HighlightStyle` 覆盖继承来的样式；可以让一些区间响应点击
-/// （链接）。宽度受限时自动换行，继承到 `truncate` 时只排一行、超宽截短。
+/// （链接）。宽度受限时自动换行，继承到 `truncate`、`line_clamp` 时超出的截短，截短后
+/// 区间仍按原文的偏移对应。
 struct StyledText {
   content : String
   /// (起点, 终点, 样式)，UTF-16 偏移，按起点排好、互不重叠
@@ -374,6 +454,7 @@ struct StyledText {
   mut global_id : String
   /// 可点击区间的命中区域：(区间下标, 命中区域)，一个区间折成几行就有几个
   hitboxes : Array[(Int32, HitboxId)]
+  mut handle : TextHandle?
 }
 
 ///|
@@ -392,6 +473,7 @@ pub fn styled_text(content : String) -> StyledText {
     layout: None,
     global_id: "",
     hitboxes: [],
+    handle: None,
   }
 }
 
@@ -582,6 +664,9 @@ pub impl Element for StyledText with fn prepaint(self, bounds, window) {
       runs=self.runs,
     )
     self.layout = Some(layout)
+    if self.handle is Some(handle) {
+      handle.layout = Some(layout)
+    }
     self.hitboxes.clear()
     guard self.on_click is Some(_) else { return }
     for i, range in self.click_ranges {
@@ -638,14 +723,16 @@ pub impl Element for StyledText with fn paint(self, bounds, window) {
       )
     }
   }
+  let color = window.inherited_text_color(self.resolved.color)
   window.paint_text(
     layout,
     bounds.x,
     bounds.y,
-    window.inherited_text_color(self.resolved.color),
+    color,
     run_colors=self.paint_colors(window),
     align=self.resolved.align,
     box_width=bounds.width,
+    fill?=self.resolved.fill_for(color),
   )
   guard self.on_click is Some(handler) && !self.hitboxes.is_empty() else {
     return

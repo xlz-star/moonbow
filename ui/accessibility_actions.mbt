@@ -12,12 +12,13 @@ let a11y_scroll_item : Float = 40.0
 
 ///|
 /// 执行读屏发来的动作，返回有没有元素处理。节点不存在、读屏够不着（隐藏、被
-/// 模态层盖住）、已禁用（聚焦除外）、元素没有对应的处理时返回 `false`。
+/// 模态层盖住）、已禁用（聚焦除外）、元素没有对应的处理，或者窗口被模态子窗口挡住时返回
+/// `false`。
 pub fn Window::perform_accessibility(
   self : Window,
   request : ActionRequest,
 ) -> Bool {
-  guard self.a11y.requested else { return false }
+  guard self.a11y.requested && !self.is_blocked() else { return false }
   guard self.a11y.last is Some(tree) else { return false }
   guard tree.lookup(request.target_node()) is Some(i) else { return false }
   guard !tree.hidden[i] && !tree.absorbed[i] else { return false }
@@ -45,7 +46,7 @@ pub fn Window::perform_accessibility_action(
 /// macOS 的 AXCancel、Android 的 `ACTION_DISMISS` 在窗口层面没有目标节点时用它。
 /// 没有可关闭的返回 `false`。
 pub fn Window::dismiss_accessibility(self : Window) -> Bool {
-  guard self.a11y.requested else { return false }
+  guard self.a11y.requested && !self.is_blocked() else { return false }
   guard self.a11y.last is Some(tree) else { return false }
   for k = tree.order.length() - 1; k >= 0; k = k - 1 {
     let i = tree.order[k]

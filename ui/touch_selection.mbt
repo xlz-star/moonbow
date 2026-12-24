@@ -543,6 +543,8 @@ priv struct SelectionLayer {
   /// 手柄的命中区域：点到它们不收起选择
   mut handle_boxes : Array[Int32]
   mut accent : @scene.Rgba
+  /// 自绘菜单的文字样式
+  mut label : ResolvedText
 }
 
 ///|
@@ -554,6 +556,7 @@ fn Window::request_selection_layer(self : Window) -> (AnyElement, LayoutId)? {
     hit_boxes: [],
     handle_boxes: [],
     accent: @scene.rgb(0x2563EBU),
+    label: menu_label,
   })
   Some((layer, layer.request_layout(self)))
 }
@@ -592,10 +595,21 @@ let knob_radius : Float = 6.0
 let handle_hit_size : Float = 44.0
 
 ///|
+/// 自绘菜单一个按钮的宽和高，文字放大时再加上文字多占的部分。
 let menu_button_width : Float = 64.0
 
 ///|
 let menu_height : Float = 36.0
+
+///|
+/// 自绘菜单的文字，没乘文字缩放倍数。
+let menu_label : ResolvedText = {
+  ..default_text,
+  style: { ..default_text.style, font_size: 14.0, line_height: 20.0, },
+  color: @scene.rgb(0xFFFFFFU),
+  font_size: 14.0,
+  line_height: 20.0,
+}
 
 ///|
 fn handle_geometry(role : HandleRole, caret : @scene.Bounds) -> SelectionHandle {
@@ -681,8 +695,31 @@ impl Element for SelectionLayer with fn prepaint(self, _bounds, window) {
     return
   }
   let (width, height, _) = window.last_frame
-  let menu_width = menu_button_width * Float::from_int(items.length())
   let margin = 8.0F
+  // 文字放大时按钮跟着变大；一排放不下窗口时只放大到放得下为止
+  let count = Float::from_int(items.length())
+  let mut scale = window.text_scale()
+  let mut button_width = menu_button_width
+  let mut menu_height = menu_height
+  if scale > 1.0 {
+    let mut widest : Float = 1.0
+    for item in items {
+      let layout = layout_text(
+        window.text_system(),
+        item.action.label(),
+        menu_label,
+        None,
+      )
+      widest = widest.max(layout.width())
+    }
+    let room = ((width - margin * 2.0) / count - menu_button_width).max(0.0)
+    let growth = (scale - 1.0).min(room / widest)
+    scale = 1.0 + growth
+    button_width += widest * growth
+    menu_height += menu_label.line_height * growth
+  }
+  self.label = menu_label.scaled_to(scale)
+  let menu_width = button_width * count
   // 优先放在锚点上方；放不下放下方，下方要给手柄让位
   let above = anchor.y - menu_height - knob_radius * 2.0 - margin
   let y = if above >= margin {
@@ -700,9 +737,9 @@ impl Element for SelectionLayer with fn prepaint(self, _bounds, window) {
   let buttons = []
   for i, item in items {
     let button = @scene.Bounds::new(
-      x + menu_button_width * Float::from_int(i),
+      x + button_width * Float::from_int(i),
       y,
-      menu_button_width,
+      button_width,
       menu_height,
     )
     buttons.push((item.action, button))
@@ -784,11 +821,7 @@ impl Element for SelectionLayer with fn paint(self, _bounds, window) {
     background=menu_background,
     corner_radii=@scene.Corners::all(8.0),
   )
-  let resolved : ResolvedText = {
-    ..default_text,
-    style: { ..default_text.style, font_size: 14.0, line_height: 20.0, },
-    color: @scene.rgb(0xFFFFFFU),
-  }
+  let resolved = self.label
   for i, entry in buttons {
     let (action, button) = entry
     if i > 0 {

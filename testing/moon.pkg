@@ -2,6 +2,7 @@ import {
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/channel",
+  "xlz-star/moonbow/worker",
   "moonbitlang/core/debug",
   "moonbitlang/core/env",
   "moonbitlang/core/math",
@@ -10,7 +11,9 @@ import {
 
 import {
   "xlz-star/moonbow/testing",
+  "xlz-star/moonbow/background",
   "xlz-star/moonbow/channel",
+  "xlz-star/moonbow/image",
 } for "test"
 
 // 展示应用（showcase）只有原生后端。

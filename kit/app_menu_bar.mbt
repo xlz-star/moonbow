@@ -493,12 +493,14 @@ impl @ui.Render for AppMenu with fn render(self, window, cx) {
   root.child(trigger) |> ignore
   if is_open {
     // 菜单画在菜单名下面，4 像素的间距
+    let menu = self.build_popup_menu(window, cx)
     root.child(
       @ui.deferred(
         @ui.Positioner::anchored(TopLeft)
         .offset(4.0)
         .margin(8.0)
-        .child(self.build_popup_menu(window, cx)),
+        .popup_window(on_dismiss=dismiss_menu(menu))
+        .child(menu),
       ).with_priority(menu_layer_priority),
     )
     |> ignore

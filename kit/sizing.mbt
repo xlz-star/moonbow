@@ -155,3 +155,37 @@ pub fn Size::table_row_height(self : Size) -> Float {
     Medium => 32.0
   }
 }
+
+///|
+/// 行高 `line`（没放大的值）的一行文字在当前文字倍数下多占多高，取整到整像素；倍数不
+/// 大于 1 时是 0。
+fn text_growth(window : @ui.Window, line : Float) -> Float {
+  (line * (window.text_scale() - 1.0).max(0.0)).ceil()
+}
+
+///|
+/// 放一行文字、高 `height` 的控件在当前文字倍数（`Window::text_scale`）下该多高：文字多占
+/// 多少就长多少，上下留白不变。`line` 是文字的行高，和 `height` 一样是没放大的值。倍数
+/// 不大于 1 时就是 `height`，点按区域不缩小。
+///
+/// 自己固定高度的控件、虚拟列表的行高用它。要在 `render` 里调用。
+pub fn fit_text_height(
+  window : @ui.Window,
+  height : Float,
+  line : Float,
+) -> Float {
+  height + text_growth(window, line)
+}
+
+///|
+/// 行高 `line` 的第一行文字的中线因文字缩放往下挪了多少（缩小时是负数）：和第一行对齐
+/// 的图标、方框跟着挪这么多。
+fn text_line_shift(window : @ui.Window, line : Float) -> Float {
+  line * (window.text_scale() - 1.0) / 2.0
+}
+
+///|
+/// 输入框、下拉框这类控件的高度，在当前文字倍数下放得下一行 `input_text_size` 的文字。
+fn Size::fit_input_height(self : Size, window : @ui.Window) -> Float {
+  fit_text_height(window, self.input_height(), self.input_text_size() * 1.4)
+}

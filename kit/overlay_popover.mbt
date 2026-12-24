@@ -340,6 +340,7 @@ pub impl @ui.RenderOnce for Popover with fn render(self, window, app) {
       state.side = Some(position.side())
       state.touch()
     })
+    .popup_window((window, _) => state.dismiss(window))
     .refine(root => {
       root
       .key_context("Popover")

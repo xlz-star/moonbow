@@ -59,7 +59,12 @@ pub fn Kbd::parse(source : String) -> Kbd {
 /// `↑↓`、`Enter / Tab`。
 pub fn Kbd::label(text : String) -> Kbd {
   {
-    ..Kbd::new({ modifiers: @ui.Modifiers::none(), key: "", key_char: None, }),
+    ..Kbd::new({
+      modifiers: @ui.Modifiers::none(),
+      key: "",
+      key_char: None,
+      code: None,
+    }),
     label: Some(text),
   }
 }

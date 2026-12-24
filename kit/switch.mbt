@@ -245,6 +245,13 @@ pub impl @ui.RenderOnce for Switch with fn render(self, window, app) {
   let rtl = @ui.LayoutDirection::global(app).is_rtl()
   root.child(track) |> ignore
   if label is Some(label) {
+    // 标签的行高是轨道的高度：文字缩放后两者不一样高，矮的一方往下挪到第一行的中线
+    let shift = text_line_shift(window, height)
+    if shift > 0.0 {
+      track.mt(shift) |> ignore
+    } else if shift < 0.0 {
+      label.mt(-shift) |> ignore
+    }
     root.child(label) |> ignore
     if (self.label_side is Left) != rtl {
       root.flex_row_reverse() |> ignore

@@ -66,7 +66,7 @@ pub fn NumberInput::render(
   let root = @ui.div()
     .flex_row()
     .items_center()
-    .h(size)
+    .h(fit_text_height(window, size, size * 0.7))
     .min_w(0)
     .overflow_hidden()
     .on_action(@ui.input_up, (w, app) => apply(self.step, w, app))

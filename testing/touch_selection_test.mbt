@@ -16,8 +16,14 @@ fn touch_input(
   multiline~ : Bool = false,
   keyboard_type~ : @ui.KeyboardType = Text,
   mode~ : @testing.InputMode = Touch,
+  text_scale~ : Float = 1.0,
 ) -> (@testing.Tester, @ui.Entity[@ui.TextInput]) {
-  let tester = @testing.Tester::new(input=mode, width=300.0, height=300.0)
+  let tester = @testing.Tester::new(
+    input=mode,
+    width=300.0,
+    height=300.0,
+    text_scale~,
+  )
   let input = tester
     .app()
     .new_entity(cx => @ui.TextInput::new(cx, multiline~, keyboard_type~))
@@ -260,6 +266,36 @@ test "框架自绘菜单：宿主没有系统菜单时画按钮，点按钮执�
   // 菜单收起，手柄留着
   assert_eq(window.edit_menu_buttons(), [])
   assert_eq(window.selection_handles().length(), 2)
+}
+
+///|
+test "文字放大后：长按、手柄和自绘菜单都按放大后的文字定位，菜单变高，按钮不出窗口" {
+  let heights = [1.0F, 1.3, 2.0, 3.1].map(text_scale => {
+    let (tester, input) = touch_input("hello", text_scale~)
+    let window = tester.window()
+    // 每个字符宽 14 乘倍数，行高 19.6 乘倍数：按第二个字符，选中整个词
+    tester.touch_long_press_at({
+      x: 11.0 + 21.0 * text_scale,
+      y: 7.0 + 10.0 * text_scale,
+    })
+    assert_eq(input.read(tester.app()).selected_range(), (0, 5))
+    let handles = window.selection_handles()
+    let width = handles[1].caret.x - handles[0].caret.x
+    assert_true((width - 70.0 * text_scale).abs() < 1.0)
+    assert_true((handles[0].caret.height - 19.6 * text_scale).abs() < 1.5)
+    let buttons = window.edit_menu_buttons()
+    assert_eq(buttons.map(b => b.0), [Cut, Copy])
+    let last = buttons[buttons.length() - 1].1
+    assert_true(buttons[0].1.x >= 0.0 && last.right() <= 300.0)
+    tester.touch_tap_at({
+      x: last.x + last.width / 2.0,
+      y: last.y + last.height / 2.0,
+    })
+    assert_eq(tester.clipboard(), Some("hello"))
+    last.height
+  })
+  assert_eq(heights[0], 36.0)
+  assert_true(heights[1] > heights[0] && heights[2] > heights[1])
 }
 
 ///|

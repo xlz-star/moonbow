@@ -461,6 +461,7 @@ test "按键匹配：Shift 打出的符号按字符匹配，字母必须连 Shif
     modifiers: { ..@ui.Modifiers::none(), platform: true, shift, },
     key,
     key_char: Some(ch),
+    code: None,
   }
   let cmd_z = event("z", "z", false)
   assert_true(@ui.Keystroke::parse("cmd-z").matches(cmd_z))
@@ -473,6 +474,7 @@ test "按键匹配：Shift 打出的符号按字符匹配，字母必须连 Shif
     modifiers: { ..@ui.Modifiers::none(), shift: true, },
     key: "=",
     key_char: Some("+"),
+    code: None,
   }
   assert_true(@ui.Keystroke::parse("+").matches(plus))
 }

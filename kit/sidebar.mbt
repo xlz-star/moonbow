@@ -645,7 +645,8 @@ fn SidebarMenuItem::render_item(
   if collapsed {
     row.h(rem(2.0)).justify_center() |> ignore
   } else {
-    row.h(rem(1.75)).px(8.0) |> ignore
+    row.h(fit_text_height(window, rem(1.75), rem(0.875) * 1.4)).px(8.0)
+    |> ignore
   }
   if self.disabled {
     row.text_color(c.muted_foreground) |> ignore
@@ -706,12 +707,13 @@ fn SidebarMenuItem::render_item(
         .child(self.label),
       )
     if self.badge is Some(text) {
+      let badge_growth = text_growth(window, rem(0.75) * 1.4)
       body.child(
         h_flex()
         .flex_none()
         .justify_center()
-        .h(20.0)
-        .min_w(20.0)
+        .h(20.0 + badge_growth)
+        .min_w(20.0 + badge_growth)
         .px(6.0)
         .rounded(theme.radius_full())
         .bg(c.sidebar_primary)
@@ -872,7 +874,7 @@ fn SidebarGroup::render_group(
     let title = h_flex()
       .flex_row_dir(app)
       .flex_none()
-      .h(rem(2.0))
+      .h(fit_text_height(window, rem(2.0), rem(0.75) * 1.4))
       .px(8.0)
       .rounded(theme.radius)
       .text_size(rem(0.75))

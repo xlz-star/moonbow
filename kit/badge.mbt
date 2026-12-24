@@ -114,7 +114,7 @@ fn Badge::count_text(self : Badge) -> String {
 }
 
 ///|
-pub impl @ui.RenderOnce for Badge with fn render(self, _window, app) {
+pub impl @ui.RenderOnce for Badge with fn render(self, window, app) {
   let theme = Theme::global()
   let root = @ui.div()
   if self.refine is Some(f) {
@@ -150,11 +150,29 @@ pub impl @ui.RenderOnce for Badge with fn render(self, _window, app) {
         Medium | Px(_) => (-3.0, -3.0 * n)
         Small | XSmall => (-4.0, -4.0 * n)
       }
+      // 文字放大时角标往四周长，中心不动
+      let growth = text_growth(window, 10.0)
+      let padding = rem(0.125)
+      let min_width = rem(0.875)
+      let widened = if growth > 0.0 {
+        let width = window
+          .text_system()
+          .layout(text, {
+            ..window.text_style().style,
+            font_size: 10.0,
+            line_height: 10.0,
+          })
+          .width()
+        (width * window.text_scale() + padding * 2.0).max(min_width + growth) -
+        (width + padding * 2.0).max(min_width)
+      } else {
+        0.0
+      }
       mark
-      .top(top)
-      .inset_e(inset, app)
-      .p(rem(0.125))
-      .min_w(rem(0.875))
+      .top(top - growth / 2.0)
+      .inset_e(inset - widened / 2.0, app)
+      .p(padding)
+      .min_w(min_width + growth)
       .text_size(10.0)
       .line_height(10.0)
       .child(text)

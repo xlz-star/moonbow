@@ -220,6 +220,10 @@ struct TextInput {
   mut reversed : Bool
   /// 输入法预编辑区
   mut marked : (Int32, Int32)?
+  /// 这次组字开始之前的内容，组字结束时格式化用
+  mut composing : InputValue?
+  /// 每次编辑之后依次执行的格式，见 `input_format.mbt`
+  mut formatters : Array[InputFormatter]
   focus : FocusHandle
   /// 多行：Shift+Enter 换行，按宽度折行，高度随行数增加
   multiline : Bool
@@ -252,6 +256,8 @@ struct TextInput {
   /// 多行时内容比输入框高，向上滚动的距离
   mut scroll_y : Float
   mut max_scroll_y : Float
+  /// `scroll_y` 是在多大的文字倍数下的，见 `Window::text_scale`
+  mut text_scale : Float
   /// 下一帧把光标滚到可见范围（编辑、移动光标后）；滚轮滚动不设置
   mut autoscroll : Bool
   /// 单行输入或内容为空时的光标高度。
@@ -316,6 +322,7 @@ let caret_blink_interval : Double = 500.0
 /// 禁止复制和剪切，不保留撤销历史，不启用一次性码提示。`text()` 仍可读取原文。
 /// `return_key=Next` 和 `Done` 分别请求下一项和完成键。`one_time_code=true` 提示一次性码。
 /// `style` 是固定的外观；外观要跟着主题变时改用 `style_fn`，见 `TextInput::set_style_fn`。
+/// `formatters` 限制和改写输入的内容（最大长度、手机号分组、金额等），见 `InputFormatter`。
 pub fn TextInput::new(
   cx : Context[TextInput],
   placeholder~ : String = "",
@@ -330,6 +337,7 @@ pub fn TextInput::new(
   keyboard_type~ : KeyboardType = Text,
   return_key~ : ReturnKey = Default,
   one_time_code~ : Bool = false,
+  formatters~ : Array[InputFormatter] = [],
 ) -> TextInput {
   let max_lines = max_lines.max(1)
   let multiline = multiline && keyboard_type != Password
@@ -349,6 +357,8 @@ pub fn TextInput::new(
     selected: (0, 0),
     reversed: false,
     marked: None,
+    composing: None,
+    formatters,
     focus: cx.focus_handle().tab_stop(true),
     multiline,
     auto_line_height: multiline && auto_line_height,
@@ -366,6 +376,7 @@ pub fn TextInput::new(
     offset_x: 0.0,
     scroll_y: 0.0,
     max_scroll_y: 0.0,
+    text_scale: 1.0,
     autoscroll: false,
     line_height: 0.0,
     blink_epoch: 0.0,
@@ -436,19 +447,107 @@ pub fn TextInput::set_placeholder(
 }
 
 ///|
-/// 替换全部内容，光标移到末尾。
+/// 替换全部内容，光标移到末尾。和键入一样经过 `formatters`。
 pub fn TextInput::set_text(
   self : TextInput,
   text : String,
   cx : Context[TextInput],
 ) -> Unit {
   self.record_edit(None, 0, 0, cx.app().now())
-  self.set_content(self.normalize(text))
-  let end = self.content.length()
-  self.selected = (end, end)
+  let text = self.normalize(text)
+  let end = text.length()
+  self.set_value(self.formatted(self.value(), { text, selected: (end, end), }))
   self.reversed = false
-  self.marked = None
+  self.end_composition()
   self.changed(cx)
+}
+
+///|
+/// 换掉格式，并马上按新的格式改写现有的内容。正在组字时等组字结束再改写。
+pub fn TextInput::set_formatters(
+  self : TextInput,
+  formatters : Array[InputFormatter],
+  cx : Context[TextInput],
+) -> Unit {
+  self.formatters = formatters
+  guard self.marked is None else { return }
+  let value = self.value()
+  let next = self.formatted(value, value)
+  if next != value {
+    self.record_edit(None, 0, 0, cx.app().now())
+    self.last_edit = None
+    self.set_value(next)
+    self.changed(cx)
+  }
+}
+
+///|
+fn TextInput::value(self : TextInput) -> InputValue {
+  { text: self.content, selected: self.selected, }
+}
+
+///|
+fn TextInput::set_value(self : TextInput, value : InputValue) -> Unit {
+  self.set_content(value.text)
+  self.selected = value.selected
+}
+
+///|
+/// 依次执行 `formatters`。自定义的格式可能返回换行和越界的选区，收回到合法的范围。
+fn TextInput::formatted(
+  self : TextInput,
+  before : InputValue,
+  after : InputValue,
+) -> InputValue {
+  guard !self.formatters.is_empty() else { return after }
+  let mut value = after
+  for formatter in self.formatters {
+    value = (formatter.format)(before, value)
+  }
+  let text = self.normalize(value.text)
+  let length = text.length()
+  let start = value.selected.0.clamp(min=0, max=length)
+  { text, selected: (start, value.selected.1.clamp(min=start, max=length)), }
+}
+
+///|
+/// 忘掉预编辑区。内容又回到组字之前时，去掉组字开始时记的那一步撤销。
+fn TextInput::end_composition(self : TextInput) -> Unit {
+  self.marked = None
+  if self.composing is Some(before) {
+    self.composing = None
+    if before.text == self.content &&
+      self.undo_stack.last() is Some(step) &&
+      step.content == before.text {
+      self.undo_stack.pop() |> ignore
+    }
+  }
+}
+
+///|
+/// 组字结束，预编辑文字留在内容里（失去焦点、点击别处、Escape），这时才格式化。
+fn TextInput::accept_composition(
+  self : TextInput,
+  cx : Context[TextInput],
+) -> Unit {
+  guard self.marked is Some((_, end)) else { return }
+  let selected = self.selected
+  if self.composing is Some(before) && !self.formatters.is_empty() {
+    let next = self.formatted(before, {
+      text: self.content,
+      selected: (end, end),
+    })
+    if next.text != self.content {
+      self.set_value(next)
+      self.reversed = false
+      // 旧的排版对不上新的内容，鼠标定位等下一帧
+      self.layout = None
+      self.changed(cx)
+    } else {
+      self.selected = selected
+    }
+  }
+  self.end_composition()
 }
 
 ///|
@@ -617,6 +716,7 @@ fn TextInput::restore(
   self.selected = snapshot.selected
   self.reversed = snapshot.reversed
   self.marked = None
+  self.composing = None
   self.last_edit = None
   self.changed(cx)
 }
@@ -712,10 +812,31 @@ pub fn TextInput::replace_text_in_range(
   let text = self.normalize(text)
   let (start, end) = self.target_range(range)
   let now = cx.app().now()
+  let cursor = start + text.length()
+  let (sel_start, sel_end) = self.selected
+  let (selected, reversed) = if end <= sel_start {
+    // 编辑在选区前面（退格、输入法删除光标前的文字）：选区整体平移
+    let delta = text.length() - (end - start)
+    ((sel_start + delta, sel_end + delta), self.reversed)
+  } else if start < sel_end {
+    // 编辑和选区重叠：光标放到插入文字之后
+    ((cursor, cursor), false)
+  } else {
+    // 编辑在选区后面：选区不动
+    (self.selected, self.reversed)
+  }
+  let value = self.value()
+  let edited = { text: splice(self.content, start, end, text), selected, }
+  let next = self.formatted(self.composing.unwrap_or(value), edited)
   // 预编辑区里的修改属于同一次输入法组字，组字开始时已经记过一步
   let kind : EditKind? = if self.marked is Some(_) {
     None
   } else {
+    if next == value && !self.formatters.is_empty() {
+      // 输入的都被格式去掉了，不算编辑。原生编辑器里的内容要改回来，所以仍然重画
+      cx.notify()
+      return
+    }
     let kind : EditKind? = if start == end && !text.is_empty() {
       Some(Typing)
     } else if start != end && text.is_empty() {
@@ -726,21 +847,11 @@ pub fn TextInput::replace_text_in_range(
     self.record_edit(kind, start, end, now)
     kind
   }
-  self.set_content(splice(self.content, start, end, text))
-  let cursor = start + text.length()
-  let (sel_start, sel_end) = self.selected
-  if end <= sel_start {
-    // 编辑在选区前面（退格、输入法删除光标前的文字）：选区整体平移
-    let delta = text.length() - (end - start)
-    self.selected = (sel_start + delta, sel_end + delta)
-  } else if start < sel_end {
-    // 编辑和选区重叠：光标放到插入文字之后
-    self.selected = (cursor, cursor)
-    self.reversed = false
-  }
-  // 编辑在选区后面：选区不动
-  self.marked = None
-  self.last_edit = kind.map(k => (k, cursor, now))
+  self.set_value(next)
+  self.reversed = reversed
+  self.end_composition()
+  let at = if next == edited { cursor } else { next.selected.1 }
+  self.last_edit = kind.map(k => (k, at, now))
   self.changed(cx)
 }
 
@@ -763,6 +874,7 @@ pub fn TextInput::replace_and_mark_text_in_range(
     // 组字开始：整段组字结果作为一步撤销
     self.record_edit(None, start, end, cx.app().now())
     self.last_edit = None
+    self.composing = Some(self.value())
   }
   self.set_content(splice(self.content, start, end, text))
   let len = text.length()
@@ -775,6 +887,13 @@ pub fn TextInput::replace_and_mark_text_in_range(
     None => (start + len, start + len)
   }
   self.reversed = false
+  if self.marked is None {
+    // 组字取消：开始时替换掉的选区已经没了，剩下的内容要重新格式化
+    if self.composing is Some(before) {
+      self.set_value(self.formatted(before, self.value()))
+    }
+    self.end_composition()
+  }
   self.changed(cx)
 }
 
@@ -1014,7 +1133,7 @@ fn TextInput::escape(
   cx : Context[TextInput],
 ) -> Unit {
   if self.marked is Some(_) {
-    self.marked = None
+    self.accept_composition(cx)
     cx.notify()
   }
   window.propagate()
@@ -1644,6 +1763,13 @@ impl Element for TextInputElement with fn prepaint(self, bounds, window) {
         self.align_lines(state, window, layout, wrap_width)
       }
       let bounds = state.bounds
+      // 文字倍数变了：滚动位置按比例换算，看着的行不动；正在输入的还要露出光标
+      let scale = self.text_style.scale
+      if state.text_scale != scale {
+        state.scroll_y *= scale / state.text_scale
+        state.text_scale = scale
+        state.autoscroll = state.autoscroll || state.focus.is_focused(window)
+      }
       // 编辑或移动光标后让光标所在行露出来；滚轮滚过的位置不动
       state.max_scroll_y = (layout.height() - bounds.height).max(0.0)
       let mut scroll = state.scroll_y
@@ -1789,7 +1915,7 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
   })
   // 组字时失去焦点：按原样接受预编辑文字，平台层关输入法时会丢掉组字
   if !focused && state.marked is Some(_) {
-    state.marked = None
+    input.update(app, (this, cx) => this.accept_composition(cx))
   }
   state.was_focused = focused
   window.handle_input(
@@ -1842,12 +1968,13 @@ impl Element for TextInputElement with fn paint(self, _bounds, window) {
         input.update(app, (this, cx) => {
           window.end_touch_selection()
           // 组字时点击输入框：按原样接受预编辑文字，并让输入法结束这次组字
+          let index = this.index_for_mouse(e.position)
           if this.marked is Some(_) {
-            this.marked = None
+            this.accept_composition(cx)
             this.last_edit = None
             window.reset_ime()
           }
-          let index = this.index_for_mouse(e.position)
+          let index = index.min(this.content.length())
           match window.click_count() {
             // 双击选词，三击全选
             2 => {

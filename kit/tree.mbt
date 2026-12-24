@@ -239,6 +239,8 @@ pub struct TreeState {
   priv index : Map[String, Int32]
   priv scroll : @ui.ScrollHandle
   priv row_height : Float
+  /// 一行文字随文字倍数多占的高度，见 `TreeState::update_text_growth`
+  priv mut text_growth : Float
   priv multiple : Bool
   /// 选中的节点编号（含折叠起来看不见的）
   priv selected : Map[String, Bool]
@@ -262,7 +264,8 @@ pub struct TreeState {
 }
 
 ///|
-/// 新建树的状态。`multiple` 允许多选；`row_height` 是每一行的高度（虚拟列表要求等高）。
+/// 新建树的状态。`multiple` 允许多选；`row_height` 是标准字号下每一行的高度（虚拟列表
+/// 要求等高），文字放大时每行再加上文字多占的高度。
 pub fn TreeState::new(
   cx : @ui.Context[TreeState],
   multiple~ : Bool = false,
@@ -275,6 +278,7 @@ pub fn TreeState::new(
     index: {},
     scroll: @ui.ScrollHandle::new(),
     row_height,
+    text_growth: 0.0,
     multiple,
     selected: {},
     lead: None,
@@ -660,6 +664,25 @@ pub fn TreeState::reveal_item(
 }
 
 ///|
+/// 一行现在的高度：标准字号下的行高加上文字放大多占的部分。
+fn TreeState::fitted_row_height(self : TreeState) -> Float {
+  self.row_height + self.text_growth
+}
+
+///|
+/// 每次渲染时按文字倍数更新行高；行高变了滚动位置按比例换算，看着的行不动。
+fn TreeState::update_text_growth(self : TreeState, window : @ui.Window) -> Unit {
+  let growth = text_growth(window, rem(0.875) * 1.4)
+  if growth != self.text_growth {
+    let before = self.fitted_row_height()
+    self.text_growth = growth
+    self.scroll.scroll_to(
+      self.scroll.offset() * self.fitted_row_height() / before,
+    )
+  }
+}
+
+///|
 /// 滚到第 `ix` 行：`Top` 是滚进可视区域（已经在里面不动），`Center` 居中。滚动范围
 /// 在树画出来之后才知道，树还没画过时什么也不做。
 pub fn TreeState::scroll_to_item(
@@ -671,7 +694,7 @@ pub fn TreeState::scroll_to_item(
   if max <= 0.0 || ix < 0 || ix >= self.entries.length() {
     return
   }
-  let height = self.row_height
+  let height = self.fitted_row_height()
   let top = Float::from_int(ix) * height
   let content = Float::from_int(self.entries.length()) * height
   let viewport = content - max

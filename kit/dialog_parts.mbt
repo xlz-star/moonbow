@@ -290,7 +290,7 @@ pub impl @ui.IntoElement for DialogFooter with fn into_any(self) {
 }
 
 ///|
-pub impl @ui.RenderOnce for DialogFooter with fn render(self, _window, app) {
+pub impl @ui.RenderOnce for DialogFooter with fn render(self, window, app) {
   let theme = Theme::global()
   // 从右往左时整排镜像，主要的按钮仍然在终点边
   let root = h_flex()
@@ -304,6 +304,10 @@ pub impl @ui.RenderOnce for DialogFooter with fn render(self, _window, app) {
       bottom_right: theme.radius_lg,
       bottom_left: theme.radius_lg,
     })
+  if window.text_scale() > 1.0 {
+    // 文字放大后按钮一行可能放不下：换行，不伸到对话框外面
+    root.flex_wrap() |> ignore
+  }
   apply_refine(root, self.refine)
   root.children(self.children).into_any()
 }

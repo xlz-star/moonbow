@@ -564,7 +564,7 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
     .justify_between()
     .border(1.0)
     .border_color(@scene.transparent)
-    .h(size.input_height())
+    .h(size.fit_input_height(window))
     .px(size.input_px())
     .py(size.input_py())
     .text_size(size.input_text_size())
@@ -704,6 +704,8 @@ impl[V] @ui.Render for SelectState[V] with fn render(self, window, cx) {
           "select-popup",
           surface,
           match_width=self.state.menu_width is None,
+        ).popup_window(
+          on_dismiss=cx.handler((this, window, cx) => this.escape(window, cx)),
         ),
       ).with_priority(200),
     )
