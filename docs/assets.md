@@ -118,7 +118,7 @@ if @assets.resolve("icons/logo.png", scale=window.scale()) is Some((name, scale)
 | Android | APK、AAB 的 `assets/`，由 mb 生成的 `:moonbow` 模块带入 | 不用改 |
 | iOS | 应用包根目录，由工程的“Build MoonBit”阶段放入，之后由 Xcode 签名 | 不用改 |
 | 鸿蒙 | `entry` 模块的 `rawfile/` | 不用改。`ohos/.gitignore` 里没有 `entry/src/main/resources/rawfile/moonbow_assets/` 时会提示加上 |
-| macOS | 可执行文件旁边；`scripts/app/macos.sh` 做成 `.app` 时放进 `Contents/Resources` | |
+| macOS | `.app` 的 `Contents/Resources`；`mb run` 时在可执行文件旁边 | |
 | Windows、Linux | 可执行文件旁边，分发时一起带上 | |
 | Web | 静态目录里 | |
 

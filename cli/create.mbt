@@ -141,6 +141,7 @@ async fn create_project(
       "项目名必须以英文字母开头，只能包含英文字母、数字、连字符和下划线。",
     )
   }
+  let config = starter_config(name.to_owned(), org, platforms)
   @fs.mkdir(root, recursive=true, allow_exist=true)
   guard @fs.kind(root, follow_symlink=false) is Directory else {
     raise Failure("项目目录不能是符号链接：\{dest}")
@@ -158,7 +159,7 @@ async fn create_project(
   }
 
   write("moon.mod", starter_manifest(name, framework_version()))
-  write("moonbow.json", starter_config)
+  write("moonbow.json", config)
   write(".gitignore", "moon.work\n.mooncakes/\n.moonbow/\n_build/\n")
   @fs.mkdir("\{root}/app")
   write("app/moon.pkg", starter_app_package)
@@ -264,12 +265,32 @@ async fn add_platforms(
 }
 
 ///|
-let starter_config : String =
-  #|{
-  #|  "version": "1.0.0+1",
-  #|  "assets": ["assets/"]
-  #|}
-  #|
+/// 移动端的标识写在各自的工程里，桌面没有工程，写在 moonbow.json 里。规则和
+/// scripts/app/create.cjs 给 iOS 用的相同：全部小写，下划线换成连字符。
+fn starter_config(
+  name : String,
+  org : String,
+  platforms : Array[String],
+) -> String raise {
+  let desktop = if platforms.contains("desktop") {
+    for part in org.split(".") {
+      guard part is [first, ..] &&
+        first.is_ascii_alphabetic() &&
+        part
+        .iter()
+        .all(c => {
+          c.is_ascii_alphabetic() || c.is_ascii_digit() || c is ('-' | '_')
+        }) else {
+        raise Failure("无效的组织标识：\{org}，应当像 com.example")
+      }
+    }
+    let id = "\{org}.\{name.to_lower()}".replace_all(old="_", new="-")
+    ",\n  \"desktop\": { \"id\": \"\{id}\" }"
+  } else {
+    ""
+  }
+  "{\n  \"version\": \"1.0.0+1\",\n  \"assets\": [\"assets/\"]\{desktop}\n}\n"
+}
 
 ///|
 /// 起始代码按这个版本写成。新项目用同一个 minor 里最新的补丁版，见 `newest_patch`。

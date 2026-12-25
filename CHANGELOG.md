@@ -11,14 +11,18 @@
   - 自己复制了 Android 或鸿蒙宿主文件的工程，把宿主文件和库一起更新。
   - 自己管理的鸿蒙工程，`oh-package.json5` 的依赖名、`types/` 目录名和 `XComponent` 的 `libraryname` 都换成新名字。
   - 按文件名处理这个库的脚本，例如上传符号表。
+- `mb build` 的桌面产物换了位置和形式：macOS 是 `_build/macos/<模式>/<名字>.app`，Windows 和 Linux 是 `_build/<系统>/<模式>/<应用名>/` 目录。以前的可执行文件仍在 `_build/native/` 里，但旁边不再放 `moonbow_assets/` 和 `moonbow_links/`，取用它的脚本要改成新位置。
 
 **新增**
 
+- `mb build` 产出能直接分发的桌面应用：macOS 的 `.app`，Windows 和 Linux 带齐 SDL3、资源和链接注册文件的目录，release 版去掉符号。Windows 的 release 版双击时不再多出控制台窗口。名字、标识和图标写在 `moonbow.json` 的 `desktop` 里，`mb create` 会按 `--org` 写好标识。签名和用 GitHub Actions 构建三个系统的方法见[发布桌面应用](docs/desktop-release.md)。
 - `mb build --analyze-size`：构建后按文件、MoonBit 包和 C 目标文件列出产物的大小，结果同时写成 Dart DevTools 能打开的 JSON。用于桌面、APK、AAB、iOS、IPA 和 HAP 的 release 构建，见[分析体积](cli/README.md#分析体积)。
 
 **修复**
 
 - Linux 上的桌面应用可以链接了。0.11.0 到 0.11.2 报 `undefined reference to gpui_native_set_waker`。
+- `mb build` 和 `mb run` 编译的 macOS 应用能在 macOS 11 及以上运行。以前最低版本等于构建电脑的系统版本，在旧一点的系统上打不开。需要别的下限时设 `MACOSX_DEPLOYMENT_TARGET`。升级后第一次构建会重新编译 C 代码。
+- Android 接实体键盘时，焦点从内嵌的原生视图回到画布，整个画面不再罩一层灰。自己复制了宿主文件的工程要更新 `GPUIActivity.java`。
 
 **改进**
 

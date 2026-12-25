@@ -329,8 +329,8 @@ app.on_notification_click((id, app) => ...)     // 应用被点击通知启动�
 
 ### 做成 .app
 
-桌面构建（`moon build`、`moonbow build`）目前只产出裸可执行文件。`scripts/app/macos.sh` 把它包成 `.app` 并做 ad-hoc
-签名（`codesign -s -`，不需要开发者账号，本机运行和通知足够）：
+`mb build` 直接产出 `.app`，名字、图标、签名和公证见[发布桌面应用](desktop-release.md)。用 `moon build` 编译的可执行文件
+可以自己用 `scripts/app/macos.sh` 包成 `.app` 并做 ad-hoc 签名（`codesign -s -`，不需要开发者账号，本机运行和通知足够）：
 
 ```
 sh scripts/app/macos.sh <构建出的可执行文件> build/MyApp.app --id com.example.myapp --name MyApp

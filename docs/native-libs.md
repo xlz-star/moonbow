@@ -104,7 +104,7 @@ Android 和鸿蒙最后链接成 `.so`，漏了 `-fPIC` 会在链接时报错。
 
 - **Android**：放在 `android/app/src/main/jniLibs/<ABI>/`，用 `System.loadLibrary` 或 `dlopen` 加载。
 - **鸿蒙**：放在 `ohos/entry/libs/<ABI>/`，打包后 mb 会核对它们都在包里。
-- **桌面**：和可执行文件放在一起，用 `dlopen` 或 `LoadLibrary` 按路径加载。
+- **桌面**：和可执行文件放在一起，用 `dlopen` 或 `LoadLibrary` 按路径加载。`mb build` 不会带上它们，要自己复制进[产物](desktop-release.md#产物)；放进 macOS 的 `.app` 之后要重新签名。
 
 ## 不用 mb 时
 

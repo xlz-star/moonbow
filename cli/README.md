@@ -161,7 +161,7 @@ let title = "计数器"
 
 | 命令 | 产物 |
 |---|---|
-| `moonbow build` | 当前桌面平台的可执行文件 |
+| `moonbow build` | 当前系统的桌面应用：`_build/macos/<模式>/<名字>.app`，或 `_build/windows/<模式>/<应用名>/`、`_build/linux/<模式>/<应用名>/` 目录，见[发布桌面应用](../docs/desktop-release.md) |
 | `moonbow build web` | `_build/web/<应用名>/` 静态网页目录，见 [Web 宿主](../docs/host-web.md) |
 | `moonbow build apk` | `_build/android/apk/<应用名>-<模式>.apk`；`--split-per-abi` 时每个 ABI 一个 `<应用名>-<ABI>-<模式>.apk` |
 | `moonbow build appbundle`（`aab`） | `_build/android/bundle/<应用名>-<模式>.aab` |
@@ -170,7 +170,7 @@ let title = "计数器"
 | `moonbow build hap` | `_build/ohos/hap/<应用名>-<模式>.hap`，没有签名时文件名带 `-unsigned` |
 | `moonbow build app` | `_build/ohos/app/<应用名>-<模式>.app`（上架华为应用市场用） |
 
-桌面只支持构建当前系统的程序。Android、鸿蒙和 Web 构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
+桌面只支持构建当前系统的程序，三个系统的版本可以用 [GitHub Actions](../docs/desktop-release.md#用-github-actions-构建三个系统) 一起构建。Android、鸿蒙和 Web 构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
 
 ### 版本号
 
@@ -214,7 +214,19 @@ mb build ipa --define API_URL=https://api.example.com --define-from-file config/
 }
 ```
 
-`run` 和 `build` 在所有平台、所有模式下都带上它们，并清掉不再声明的旧文件。代码里用 `@assets.load("logo.png")` 读取，`@assets.register_fonts(app)` 注册字体。路径不存在、跑出应用目录或同名冲突时，构建前就报错并指出是哪一条声明。桌面的资源在可执行文件旁边的 `moonbow_assets/`，分发时要一起带上。倍率目录、各平台的位置和自定义构建脚本的接法见[应用资源和字体](../docs/assets.md)。
+`run` 和 `build` 在所有平台、所有模式下都带上它们，并清掉不再声明的旧文件。代码里用 `@assets.load("logo.png")` 读取，`@assets.register_fonts(app)` 注册字体。路径不存在、跑出应用目录或同名冲突时，构建前就报错并指出是哪一条声明。Windows 和 Linux 的资源在可执行文件旁边的 `moonbow_assets/`，分发时要带上整个目录。倍率目录、各平台的位置和自定义构建脚本的接法见[应用资源和字体](../docs/assets.md)。
+
+### 桌面应用的名字和图标
+
+桌面应用没有原生工程，名字、标识和图标写在 `moonbow.json` 的 `desktop` 里，都可以省略：
+
+```json
+{
+  "desktop": { "name": "我的笔记", "id": "com.example.notes", "icon": "icon.png" }
+}
+```
+
+图标用边长至少 256 的正方形 PNG，macOS 和 Windows 需要的格式由 mb 生成。字段的含义、签名和各系统的运行要求见[发布桌面应用](../docs/desktop-release.md)。
 
 ### 链接
 

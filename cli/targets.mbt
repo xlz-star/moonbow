@@ -20,6 +20,8 @@ priv struct ProjectConfig {
   fonts : Json?
   /// 应用能打开的协议和域名，由框架的 scripts/lib/links.cjs 解析
   links : Json?
+  /// 桌面应用的名字、标识和图标，由框架的 scripts/lib/desktop.cjs 解析
+  desktop : Json?
 }
 
 ///|
@@ -33,6 +35,7 @@ async fn project_config() -> ProjectConfig {
       assets: None,
       fonts: None,
       links: None,
+      desktop: None,
     }
   }
   let data = @fs.read_file(path)
@@ -218,7 +221,7 @@ async fn prepare_build(
 /// 列出构建脚本报告的产物，路径相对应用根目录。
 async fn print_artifacts(prepared : Prepared) -> Unit {
   guard @fs.exists(prepared.artifacts) else { return }
-  let root = @fs.realpath(".") + "/"
+  let root = @fs.realpath(".")
   let lines = @fs.read_file(prepared.artifacts).text().split("\n").collect()
   let paths = lines.filter(line => !line.is_empty())
   guard !paths.is_empty() else { return }
@@ -227,8 +230,9 @@ async fn print_artifacts(prepared : Prepared) -> Unit {
     "\n✓ \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}\n",
   )
   for path in paths {
-    let shown = if path.has_prefix(root) {
-      path[root.length():].to_owned()
+    let shown = if path.has_prefix(root) &&
+      path[root.length():] is ['/' | '\\', .. rest] {
+      rest.to_owned()
     } else {
       path.to_owned()
     }
@@ -300,22 +304,13 @@ fn SizeAnalysis::add_env(
 }
 
 ///|
-/// 分析这次构建的第一个产物，返回退出码。桌面程序旁边的目录也在产物清单里，一起算。
+/// 分析这次构建的第一个产物，返回退出码。
 async fn SizeAnalysis::run(self : SizeAnalysis, prepared : Prepared) -> Int32 {
-  let paths = @fs.read_file(prepared.artifacts)
-    .text()
-    .split("\n")
-    .filter(line => !line.is_empty())
-    .map(line => line.to_owned())
-    .collect()
-  guard paths is [artifact, .. rest] else {
+  let text = @fs.read_file(prepared.artifacts).text()
+  guard text.split("\n").find_first(line => !line.is_empty()) is Some(artifact) else {
     raise Failure("构建脚本没有报告产物，无法分析大小")
   }
-  let params = [self.script, self.kind, self.dir, artifact]
-  if !(self.kind is ("apk" | "aab" | "hap" | "ios")) {
-    params.append(rest.to_owned())
-  }
-  @process.run("node", params)
+  @process.run("node", [self.script, self.kind, self.dir, artifact.to_owned()])
 }
 
 ///|
@@ -328,17 +323,20 @@ fn plugin_env(args : @argparse.Matches) -> Map[String, String] {
 }
 
 ///|
+fn has_framework(tree : PackageTree) -> Bool {
+  tree.nodes.any(node => {
+    node is Object({ "module": String("xlz-star/moonbow"), .. })
+  })
+}
+
+///|
 /// 框架负责生成编译器包装，旧框架和没有 Moonbow 依赖的测试包沿用 moon 默认行为。
 async fn desktop_plugins(
   tree : PackageTree,
   entry : String,
   env : Map[String, String],
 ) -> Unit {
-  guard tree.nodes.any(node => {
-    node is Object({ "module": String("xlz-star/moonbow"), .. })
-  }) else {
-    return
-  }
+  guard has_framework(tree) else { return }
   let (_, framework) = project_paths(tree)
   let script = "\{framework}/scripts/lib/plugins.cjs"
   guard @fs.exists(script) else { return }
@@ -368,6 +366,26 @@ async fn asset_script(config : ProjectConfig, framework : String) -> String? {
 async fn link_script(config : ProjectConfig, framework : String) -> String? {
   guard config.links is Some(_) else { return None }
   Some(checked_script(framework, "links", "links"))
+}
+
+///|
+/// 把可执行文件打包成应用的脚本，0.12.0 起的框架才有。编译前先校验 moonbow.json 的 `desktop`。
+/// 没有 Moonbow 依赖的包只编译，返回 `None`。
+async fn bundle_script(
+  config : ProjectConfig,
+  tree : PackageTree,
+) -> (String, String)? {
+  guard has_framework(tree) else { return None }
+  let (app, framework) = project_paths(tree)
+  if config.desktop is Some(_) {
+    return Some((app, checked_script(framework, "desktop", "desktop")))
+  }
+  let script = "\{framework}/scripts/lib/desktop.cjs"
+  if @fs.exists(script) {
+    Some((app, script))
+  } else {
+    None
+  }
 }
 
 ///|
@@ -520,6 +538,7 @@ async fn desktop(
     let links = link_script(config, framework)
     { assets, links: if host_os() == "macos" { None } else { links }, dir, }
   }
+  let bundler = if run { None } else { bundle_script(config, tree) }
   desktop_plugins(tree, "main", env)
   if run {
     if beside.is_empty() {
@@ -557,9 +576,23 @@ async fn desktop(
   @stdio.stdout.write(text)
   if status == 0 {
     let paths = moon_artifacts(text)
-    // 分发时 moonbow_assets、moonbow_links 要和可执行文件放在一起，一并列出
-    paths.append(beside.place(paths))
-    @fs.write_file(prepared.artifacts, paths.join("\n") + "\n")
+    if bundler is Some((app, script)) {
+      guard paths is [executable, ..] else {
+        raise Failure("moon build 没有报告可执行文件的路径")
+      }
+      let status = @process.run(
+        "node",
+        [script, "bundle", executable, app, prepared.artifacts],
+        extra_env=env,
+      )
+      if status != 0 {
+        return status
+      }
+    } else {
+      // 旧框架不打包。分发时 moonbow_assets、moonbow_links 要和可执行文件放在一起，一并列出
+      paths.append(beside.place(paths))
+      @fs.write_file(prepared.artifacts, paths.join("\n") + "\n")
+    }
     print_artifacts(prepared)
     if analysis is Some(analysis) {
       return analysis.run(prepared)

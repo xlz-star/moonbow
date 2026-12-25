@@ -69,15 +69,38 @@ async test "只选桌面时只生成桌面入口和 moonbow.json，不生成移�
   let base = @fs.tmpdir(prefix="moonbow")
   defer @fs.rmdir(base, recursive=true)
   let dest = "\{base}/Desk"
-  create_project(dest, platforms=["desktop"])
+  create_project(dest, platforms=["desktop"], org="com.my_team")
   assert_true(@fs.exists("\{dest}/main/moon.pkg"))
   assert_false(@fs.exists("\{dest}/cmd"))
   assert_true(
     @fs.read_file("\{dest}/main/moon.pkg").text().contains("\"local/Desk/app\""),
   )
   let config = @json.parse(@fs.read_file("\{dest}/moonbow.json").text())
-  assert_true(config is { "version": "1.0.0+1", "assets": ["assets/"], .. })
+  assert_true(
+    config
+    is {
+      "version": "1.0.0+1",
+      "assets": ["assets/"],
+      "desktop": { "id": "com.my-team.desk", .. },
+      ..
+    },
+  )
   assert_true(@fs.exists("\{dest}/assets/hint.txt"))
+}
+
+///|
+test "起始配置：没选桌面时不写 desktop，组织标识不合法时报错" {
+  assert_false(
+    starter_config("demo", "com.example", ["ios"]).contains("desktop"),
+  )
+  for org in ["", "com..example", "1com.example", "com.exa mple"] {
+    try starter_config("demo", org, ["desktop"]) catch {
+      Failure(text) => assert_true(text.contains("无效的组织标识"))
+      err => raise err
+    } noraise {
+      _ => fail("不应接受 \{org}")
+    }
+  }
 }
 
 ///|

@@ -155,7 +155,8 @@ if (ios) {
   // uuid、shlwapi：文件对话框和拖放（platform/windows_io.h.inc）
   link("platform", `${sdl} user32.lib shell32.lib gdi32.lib ole32.lib windowscodecs.lib uiautomationcore.lib oleaut32.lib advapi32.lib uuid.lib shlwapi.lib`);
 } else {
-  link("platform", "-lSDL3 -ldl");
+  // mb build 把 libSDL3 放在应用旁边的 lib/ 里（见 scripts/lib/desktop.cjs）
+  link("platform", "-lSDL3 -ldl '-Wl,-rpath,$ORIGIN/lib'");
   link("text", "-lfontconfig");
   link("background", "-pthread");
   // libcurl 由 dlopen 加载（见 http/curl/native.c），不经过 platform 的程序同样要链接 libdl。

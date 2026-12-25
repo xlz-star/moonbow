@@ -592,7 +592,7 @@ function contains(node, target) {
   return node === target || (node.children || []).some((child) => contains(child, target));
 }
 
-function analyze(type, directory, artifact, beside = []) {
+function analyze(type, directory, artifact) {
   const zipped = ["apk", "aab", "hap"].includes(type);
   // mb build ipa 的第一个产物是归档，应用在里面
   if (artifact.endsWith(".xcarchive")) {
@@ -609,14 +609,12 @@ function analyze(type, directory, artifact, beside = []) {
     const other = buffer.length - files.reduce((sum, file) => sum + file.size, 0);
     files.push({ path: "[ZIP 目录、对齐和签名]", size: other });
     mapOf = (file) => (path.posix.basename(file) === LIBRARY ? path.posix.basename(path.posix.dirname(file)) : undefined);
-  } else if (fs.statSync(artifact).isDirectory()) {
-    files = listFiles(artifact, "");
-    const executable = path.basename(artifact, ".app");
-    mapOf = (file) => (file === executable ? executable : undefined);
   } else {
-    files = [{ path: base, size: fs.statSync(artifact).size, read: () => fs.readFileSync(artifact) }];
-    for (const dir of beside) files.push(...listFiles(dir, path.basename(dir)));
-    mapOf = (file) => (file === base ? "main" : undefined);
+    files = listFiles(artifact, "");
+    const name = path.basename(artifact, ".app");
+    if (type === "ios") mapOf = (file) => (file === name ? name : undefined);
+    // 桌面应用见 desktop.cjs。.app 的名字是显示名，和里面的可执行文件不一定相同
+    else mapOf = (file) => (file === name || file === `${name}.exe` || file.startsWith("Contents/MacOS/") ? "main" : undefined);
   }
   const tree = buildTree(files);
   const libraries = new Map();
@@ -626,6 +624,9 @@ function analyze(type, directory, artifact, beside = []) {
     const map = path.join(directory, `${name}.map`);
     if (!fs.existsSync(map)) fail(`找不到 ${map}：这次构建没有链接出 ${file.path}`);
     const image = readImage(file.read());
+    // desktop.cjs 留的去符号之前的程序，地址相同
+    const unstripped = path.join(directory, `${name}.unstripped`);
+    if (fs.existsSync(unstripped)) image.symbols = readImage(fs.readFileSync(unstripped)).symbols;
     libraries.set(file.node, { total: image.total, owners: analyzeImage(image, parseMap(fs.readFileSync(map, "utf8"), image)) });
   }
   if (!libraries.size) fail(`${base} 里没有找到应用的二进制`);
@@ -645,9 +646,9 @@ module.exports = { readZip, readImage, parseMap, splitName, objectOwner, analyze
 
 if (require.main === module) {
   try {
-    const [type, directory, artifact, ...beside] = process.argv.slice(2);
-    if (!artifact) fail("用法：analyze-size.cjs <类型> <中间文件目录> <产物> [一起分发的目录...]");
-    const { table, json } = analyze(type, directory, artifact, beside);
+    const [type, directory, artifact] = process.argv.slice(2);
+    if (!artifact) fail("用法：analyze-size.cjs <类型> <中间文件目录> <产物>");
+    const { table, json } = analyze(type, directory, artifact);
     console.log(`\n${table}\n\n完整的分析结果在 ${json}`);
   } catch (error) {
     console.error(`错误：体积分析失败：${error.message}`);

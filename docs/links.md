@@ -45,7 +45,7 @@ pub fn mount(window : @ui.Window, app : @ui.App) -> Unit {
 | Android | 生成的 `:moonbow` 模块的 Manifest，合并进应用的启动界面，不改应用的文件 |
 | iOS | 工程的 `Info.plist` 和 entitlements，请一起提交。工程没有 entitlements 时建一份 `ios/Config/Moonbow.entitlements`，之后在 Xcode 里加的能力也写在它里面，照样保留 |
 | 鸿蒙 | `entry/src/main/module.json5` 里主界面的 `skills`，请一起提交 |
-| macOS | `scripts/app/macos.sh` 打包的 `.app` 的 `Info.plist`，只有协议 |
+| macOS | `mb build` 产出的 `.app` 的 `Info.plist`，只有协议 |
 | Windows、Linux | 可执行文件旁边的 `moonbow_links/`，只有协议，见[下文](#windows-和-linux) |
 | Web | 不用声明 |
 
@@ -69,7 +69,7 @@ pub fn mount(window : @ui.Window, app : @ui.App) -> Unit {
 
 ### macOS
 
-应用要打成 `.app`（`scripts/app/macos.sh`），直接运行可执行文件收不到链接。第一次启动或移动位置之后，系统自动登记协议。放在 `/tmp` 里的应用系统不认，测试时换个目录。
+要从 `mb build` 产出的 `.app` 启动，`mb run` 直接运行可执行文件，收不到链接。第一次启动或移动位置之后，系统自动登记协议。放在 `/tmp` 里的应用系统不认，测试时换个目录。
 
 ### Windows 和 Linux
 

@@ -337,7 +337,7 @@ moonbow run -w -d ohos                     # 需要可调试的 HAP，真机还�
 | Windows x64 | Visual Studio 2022 的 C++ 桌面开发工具、含 `fxc.exe` 的 Windows SDK 和 [SDL3 VC 开发包](https://github.com/libsdl-org/SDL/releases) |
 | Linux | glibc 2.29 及以上、GCC、SDL3 和 Fontconfig 开发包、Vulkan 驱动、X11 或 Wayland 会话。中文需要安装 CJK 字体 |
 
-Windows 在 x64 Native Tools 命令行里构建。启动窗口时使用 D3D11 和 DXGI 翻转交换链。设置 `MBT_WGPU_LINK_MODE=dynamic` 后，只使用窗口绘制的应用分发时带上 `SDL3.dll` 即可。使用 `render_offscreen` 或运行 GPU 测试时，还需解压 [wgpu-native Windows MSVC 开发包](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1)，并将 `MBT_WGPU_NATIVE_ROOT` 指向解压目录。
+Windows 在 x64 Native Tools 命令行里构建。启动窗口时使用 D3D11 和 DXGI 翻转交换链。设置 `MBT_WGPU_LINK_MODE=dynamic` 后，只使用窗口绘制的应用分发时带上 `SDL3.dll` 即可，`mb build` 会把它放进[产物](docs/desktop-release.md)。使用 `render_offscreen` 或运行 GPU 测试时，还需解压 [wgpu-native Windows MSVC 开发包](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1)，并将 `MBT_WGPU_NATIVE_ROOT` 指向解压目录。
 
 ```bat
 set "CC=cl"
