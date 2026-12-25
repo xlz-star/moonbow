@@ -309,8 +309,7 @@ SDL3 的 `SDL_EVENT_PINCH_BEGIN/UPDATE/END`（≥ 3.4）接到 `TrackpadGestures
   和 `void (*)(HWND, const char *params_json)`）；内置 `edit`（原生 EDIT 文本框，参数 `text`、`multiline`、`readonly`），`examples/desktop_host` 用它。
   没有注册的 `kind` 或创建失败，应用收到 `Failed`；
 - 键盘焦点：按在 Moonbow 画面上（视图之外，或被 `covers` 挖空处），或读屏让 Moonbow 元素取得焦点时，主窗口从原生视图收回焦点；
-- WebView2 没有做：要 WebView2 SDK 的头文件和随应用发布的 `WebView2Loader.dll`，框架不引入这个二进制依赖，示例用原生 EDIT。
-  要用时按同一个工厂接口接入（创建函数先返回宿主窗口，控制器异步建好后再改尺寸），框架不用改。
+- WebView2 不在框架里，用独立的插件 `xlz-star/moonbow_webview`，它按同一个工厂接口接入。示例用原生 EDIT。
 
 **Linux 不支持**：SDL 在 X11、Wayland 上都不公开子窗口、子表面的创建接口；自己向 X 服务器创建子窗口，窗口画面要和 wgpu 的 Vulkan 交换链
 合成（`covers` 的“挖空”在 X11 里要靠 `XShape`，Wayland 要子表面的混合），没有哪一种能在不同驱动上可靠工作，也没法验证。视图创建一律失败，

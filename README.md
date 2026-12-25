@@ -1479,12 +1479,12 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 
 - `@icons.icon(名字)` 是内置的 Lucide 图标，可用的名字见 `icons/pkg.generated.mbti`。
 - `@ui.svg(源码)` 可以画任意 SVG。
-- 两者都按 alpha 通道着色，颜色用 `text_color` 设置。矢量图按设备像素光栅化，并且有缓存。
+- 两者都按 alpha 通道着色，颜色用 `text_color` 设置。图形按设备像素光栅化，并且有缓存；跟着元素的变换放大时会变糊，要放大的图形用 `paint_path` 画。
 
 **画布**：`@ui.canvas` 在布局给定的 `bounds` 里自己画，可以用 `window` 上的这些方法：
 
 - `paint_quad`、`paint_shadow`、`paint_backdrop_blur(bounds, sigma, corner_radii=..., color_matrix=...)` 和 `with_content_mask` 都支持 `corner_shape=Continuous`。
-- `paint_path`（填充或描边；填充色可以是纯色或渐变，渐变相对路径的包围盒）、`paint_svg`、`paint_image`；
+- `paint_path`（填充或描边；填充色可以是纯色或渐变，渐变相对路径的包围盒）、`paint_svg`、`paint_image`。路径由 GPU 画，跟着变换放大时边缘仍然清晰，每帧都变的图表和手写笔迹也可以直接画；
 - `paint_text`、`paint_underline`（可以画波浪线）；
 - `with_content_mask`（裁剪）、`with_opacity`（逐图元透明度）、`with_group_opacity`（整体透明度）。
 
@@ -2718,6 +2718,8 @@ fn help_page() -> @ui.Div {
 ```
 
 `"webview"` 是种类，由应用在原生一侧登记工厂，框架不预先登记任何视图。`examples/macos_host`、`examples/ios_embed`、`examples/android_embed`、`examples/ohos_embed` 各登记了一个 WebView，可以照抄。
+
+要显示网页，用现成的插件 `xlz-star/moonbow_webview`：支持 iOS、macOS、Android、鸿蒙和 Windows，带跳转拦截、脚本调用、消息通道和 Cookie。
 
 ## HTTP 请求
 

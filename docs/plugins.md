@@ -377,4 +377,6 @@ secure_storage/android/…     宿主源码（只有需要时才有）
 
 存储格式使用带版本号的命名空间。服务名和键各为 1 至 100 个 UTF-8 字节，值最多 1024 个 UTF-8 字节，超限返回 `ValueTooLarge` 并保留原值。`read` 以 `Ok(None)` 表示缺失，以 `Ok(Some(""))` 表示空字符串，`delete` 可以重复调用。
 
+`xlz-star/moonbow_webview` 也独立发布，用各平台系统自带的 WebView。macOS、iOS 和 Windows 是 C 直接调用，Android 是一个 Java 类，鸿蒙是一个 ArkTS 类，后两者走消息通道。它可以当作“原生视图 + 消息通道”的完整例子。
+
 当前版本不生成类型化通道代码，不管理远程 Swift 包、ohpm 依赖和 iOS 扩展 target。
