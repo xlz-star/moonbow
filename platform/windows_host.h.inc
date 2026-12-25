@@ -684,7 +684,12 @@ static void win_view_destroy(WinView *view) {
   WinView **link = &win_views;
   while (*link && *link != view) link = &(*link)->next;
   if (*link) *link = view->next;
-  if (view->hwnd) DestroyWindow(view->hwnd);
+  if (view->hwnd) {
+    // 已经从列表里摘掉，win_view_proc 找不到它，会把 WM_DESTROY 交给系统默认处理。还回视图自己的
+    // 窗口过程，它才收得到，能在这里释放资源
+    SetWindowLongPtrW(view->hwnd, GWLP_WNDPROC, (LONG_PTR)view->prev);
+    DestroyWindow(view->hwnd);
+  }
   SDL_free(view->id);
   SDL_free(view);
 }
