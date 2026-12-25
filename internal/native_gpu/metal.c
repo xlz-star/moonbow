@@ -15,10 +15,10 @@ typedef NSView PlatformView;
 #include "waker.h"
 
 // 顺序与 WGSL 里 storage buffer 的绑定号一致，从 1 开始。
-enum { kFrames = 3, kKinds = 9 };
+enum { kFrames = 3, kKinds = 10 };
 static NSString *const names[kKinds] = {
     @"quad", @"shadow", @"sprite", @"poly_sprite", @"image", @"path_sprite", @"backdrop",
-    @"gradient_quad", @"gradient_sprite"};
+    @"gradient_quad", @"gradient_sprite", @"path"};
 
 typedef struct {
   id<MTLCommandBuffer> pending;

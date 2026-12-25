@@ -175,6 +175,7 @@ struct Renderer {
   staging : @encode.InstanceData
   blur : @encode.BlurPlan
   gradients : @encode.GradientPlan
+  paths : @encode.PathSlots
   mut backdrop : BackdropCache?
   mut atlas : @scene.Atlas?
   pages : Array[NativePage]
@@ -199,6 +200,7 @@ fn Renderer::create(
     staging: @encode.InstanceData::new(0),
     blur: @encode.BlurPlan::new(),
     gradients: @encode.GradientPlan::new(),
+    paths: @encode.PathSlots::new(),
     backdrop: None,
     atlas: None,
     pages: [],
@@ -412,6 +414,12 @@ fn Renderer::upload(
   let staging = self.staging
   staging.reset(count, stride)
   encode(staging)
+  self.upload_staging(binding)
+}
+
+///|
+fn Renderer::upload_staging(self : Renderer, binding : Int32) -> Unit raise {
+  let staging = self.staging
   guard native_instances(self.ctx, binding, staging.data, staging.pos) else {
     fail("创建 GPU 管线或实例缓冲失败，绑定号 \{binding}")
   }
@@ -603,6 +611,9 @@ pub fn Renderer::draw(
   self.upload(9, @encode.GRADIENT_STRIDE, slots.count(), out => {
     @encode.encode_gradient_sprites(out, slots, scene.gradient_sprites())
   })
+  if self.paths.encode(self.staging, scene.paths()) > 0 {
+    self.upload_staging(10)
+  }
   let blur = self.blur
   if !(self.atlas is Some(prev) && physical_equal(prev, atlas)) {
     self.clear_textures()
@@ -786,6 +797,12 @@ pub fn Renderer::draw(
       GradientSprite(page) => {
         let (first, slots) = gradients.sprites.range(start, count)
         native_draw(ctx, 9, self.pages[page].texture, first, slots)
+      }
+      Path => {
+        let (first, slots) = self.paths.range(start, count)
+        if slots > 0 {
+          native_draw(ctx, 10, none, first, slots)
+        }
       }
     }
   })

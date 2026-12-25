@@ -269,6 +269,8 @@ priv struct SceneRenderer {
   mut sprites : InstanceBuffer?
   mut path_sprites : InstanceBuffer?
   mut gradient_sprites : InstanceBuffer?
+  mut paths : InstanceBuffer?
+  path_slots : @encode.PathSlots
   mut poly_sprites : InstanceBuffer?
   mut images : InstanceBuffer?
   atlas_textures : Array[AtlasTexture]
@@ -315,6 +317,8 @@ fn SceneRenderer::new(
     sprites: None,
     path_sprites: None,
     gradient_sprites: None,
+    paths: None,
+    path_slots: @encode.PathSlots::new(),
     poly_sprites: None,
     images: None,
     atlas_textures: [],
@@ -732,6 +736,12 @@ fn SceneRenderer::upload(
     )
     buf.upload(self.device, self.queue, self.globals, staging, slots)
   }
+  let slots = self.path_slots.encode(staging, scene.paths())
+  if slots > 0 {
+    let buf = self.prepare(self.paths, "path", 10U, @encode.PATH_STRIDE, slots)
+    self.paths = Some(buf)
+    buf.upload(self.device, self.queue, self.globals, staging, slots)
+  }
   self.prepare_blur(scene)
   self.sync_atlas(atlas)
   if !images.is_empty() || self.image_textures.length() > 0 {
@@ -856,6 +866,14 @@ fn SceneRenderer::encode(
         draw_instances(pass, first, slots)
         return
       }
+      Path => {
+        let (first, slots) = self.path_slots.range(start, count)
+        if slots > 0 {
+          self.paths.unwrap().bind(pass)
+          draw_instances(pass, first, slots)
+        }
+        return
+      }
       PolychromeSprite(page) => {
         let buf = self.poly_sprites.unwrap()
         buf.bind(pass)
@@ -930,6 +948,7 @@ fn SceneRenderer::release(self : SceneRenderer) -> Unit {
       self.path_sprites,
       self.gradient_quads,
       self.gradient_sprites,
+      self.paths,
       self.poly_sprites,
       self.images,
     ] {

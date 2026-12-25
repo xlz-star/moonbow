@@ -129,13 +129,12 @@ pub fn MonochromeSprite::new(
 }
 
 ///|
-/// 路径精灵：和单色精灵一样按图集里的覆盖率绘制，但用背景（可以是渐变）着色。
-/// 纯色路径不用它，直接用 `MonochromeSprite`，和文字合批。
+/// 路径精灵：和单色精灵一样按图集里的覆盖率绘制，但用背景（可以是渐变）着色，用于
+/// 渐变文字，和太密、放不进 `PathPrimitive` 的路径。
 ///
-/// `bounds` 是图集图块（路径光栅化出来的整像素包围盒）在局部坐标里的位置，与
-/// `tile` 尺寸一致，按 1:1 纹素对齐采样；有变换时双线性采样。`gradient_bounds`
-/// 是渐变用的包围盒：路径几何（含描边）的精确浮点包围盒，对应 GPUI 里路径的
-/// 包围盒，不随光栅化取整，渐变的 0% 和 100% 就落在几何的边上。
+/// `bounds` 是图集图块在局部坐标里的位置，与 `tile` 尺寸一致，按 1:1 纹素对齐采样；
+/// 有变换时双线性采样。`gradient_bounds` 是渐变用的包围盒，渐变的 0% 和 100% 落在
+/// 它的边上。
 #derive(Eq, Debug)
 pub(all) struct PathSprite {
   bounds : Bounds
@@ -248,6 +247,8 @@ pub(all) enum PrimitiveKind {
   GradientQuad
   /// 用这些渐变着色的路径精灵，参数同 `PathSprite`。
   GradientSprite(Int32)
+  /// 矢量路径，见 `PathPrimitive`。
+  Path
   /// 参数是所用的图集彩色页。
   PolychromeSprite(Int32)
   /// 参数是图片编号；每张图片一张纹理，不同图片不能合批。
@@ -277,6 +278,7 @@ struct Scene {
   sprites : Array[MonochromeSprite]
   path_sprites : Array[PathSprite]
   gradient_sprites : Array[PathSprite]
+  paths : Array[PathPrimitive]
   polychrome_sprites : Array[PolychromeSprite]
   images : Array[ImageSprite]
   batches : Array[PrimitiveBatch]
@@ -301,6 +303,7 @@ pub fn Scene::new() -> Scene {
     polychrome_sprites: [],
     path_sprites: [],
     gradient_sprites: [],
+    paths: [],
     images: [],
     batches: [],
     has_layers: false,
@@ -322,6 +325,7 @@ pub fn Scene::clear(self : Scene) -> Unit {
   self.sprites.clear()
   self.path_sprites.clear()
   self.gradient_sprites.clear()
+  self.paths.clear()
   self.polychrome_sprites.clear()
   self.images.clear()
   self.batches.clear()

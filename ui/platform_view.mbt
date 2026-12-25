@@ -163,6 +163,7 @@ priv struct SceneCounts {
   sprites : Int32
   path_sprites : Int32
   gradient_sprites : Int32
+  paths : Int32
   polychrome_sprites : Int32
   images : Int32
 }
@@ -177,6 +178,7 @@ fn SceneCounts::of(scene : @scene.Scene) -> SceneCounts {
     sprites: scene.sprites().length(),
     path_sprites: scene.path_sprites().length(),
     gradient_sprites: scene.gradient_sprites().length(),
+    paths: scene.paths().length(),
     polychrome_sprites: scene.polychrome_sprites().length(),
     images: scene.images().length(),
   }
@@ -197,6 +199,7 @@ fn SceneCounts::shift(
     sprites: self.sprites + sign * by.sprites,
     path_sprites: self.path_sprites + sign * by.path_sprites,
     gradient_sprites: self.gradient_sprites + sign * by.gradient_sprites,
+    paths: self.paths + sign * by.paths,
     polychrome_sprites: self.polychrome_sprites + sign * by.polychrome_sprites,
     images: self.images + sign * by.images,
   }
@@ -474,6 +477,11 @@ fn Window::collect_covers(
       if s.background.max_alpha() >= cover_min_alpha {
         add(visible_rect(s.bounds, s.content_mask, s.transform, s.clip))
       }
+    }
+  }
+  for p in scene.paths()[after.paths:] {
+    if p.background.max_alpha() >= cover_min_alpha {
+      add(visible_rect(p.bounds(), p.content_mask, p.transform, p.clip))
     }
   }
   let polychrome = scene.polychrome_sprites()

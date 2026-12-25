@@ -63,6 +63,12 @@ pub fn Atlas::finish_frame(self : Atlas) -> Unit {
 }
 
 ///|
+/// 正在画第几帧，从 0 数起，`finish_frame` 加 1。
+pub fn Atlas::frame(self : Atlas) -> Int32 {
+  self.frame
+}
+
+///|
 /// 一段录制用到的可回收的页，见 `Atlas::recorded_pages`。
 struct RecordedPages {
   pages : Array[(Int32, AtlasPage)]

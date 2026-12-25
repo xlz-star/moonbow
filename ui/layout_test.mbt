@@ -816,9 +816,9 @@ test "canvas：绘制回调拿到布局后的位置，路径画在该位置" {
     ),
   )
   assert_eq(seen.val, Some(@scene.Bounds::new(8.0, 8.0, 40.0, 20.0)))
-  let sprite = window.scene().sprites()[0]
-  assert_eq(sprite.bounds, @scene.Bounds::new(8.0, 8.0, 20.0, 10.0))
-  assert_eq(sprite.color, color(3))
+  let path = window.scene().paths()[0]
+  assert_eq(path.bounds(), @scene.Bounds::new(8.0, 8.0, 20.0, 10.0))
+  assert_eq(path.background, Solid(color(3)))
 }
 
 ///|
@@ -847,16 +847,11 @@ test "underline 由子孙文字继承，按文字颜色画在文字下方；波�
   assert_true(line.bounds.width > 20.0)
   let glyph = window.scene().sprites()[0].bounds
   assert_true(line.bounds.y >= glyph.y + glyph.height / 2.0)
-  // 波浪线：一个精灵，宽度覆盖整段，高度是粗细的 4 倍
-  let wave = window
-    .scene()
-    .sprites()
-    .iter()
-    .find_first(s => s.color == color(5))
-    .unwrap()
-  assert_true((wave.bounds.width - 60.0).abs() <= 2.0)
-  // 抗锯齿边缘向外取整，上下各可能多出 1 像素
-  assert_true(wave.bounds.height >= 4.0 && wave.bounds.height <= 6.0)
+  // 波浪线：一条路径，宽度覆盖整段，高度是粗细的 4 倍
+  let wave = window.scene().paths()[0]
+  assert_eq(wave.background, Solid(color(5)))
+  assert_true((wave.bounds().width - 60.0).abs() <= 2.0)
+  assert_true((wave.bounds().height - 4.0).abs() <= 1.0)
 }
 
 ///|

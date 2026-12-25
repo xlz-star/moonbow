@@ -9,8 +9,9 @@ priv struct BackdropCache {
   shadows : Array[@scene.Shadow]
   backdrops : Array[@scene.BackdropBlur]
   sprites : Array[@scene.MonochromeSprite]
-  paths : Array[@scene.PathSprite]
+  path_sprites : Array[@scene.PathSprite]
   gradient_sprites : Array[@scene.PathSprite]
+  paths : Array[@scene.PathPrimitive]
   colors : Array[@scene.PolychromeSprite]
   images : Array[@scene.ImageSprite]
   samples : Array[GlassSample]
@@ -27,8 +28,9 @@ fn BackdropCache::new(background : @scene.Rgba) -> BackdropCache {
     shadows: [],
     backdrops: [],
     sprites: [],
-    paths: [],
+    path_sprites: [],
     gradient_sprites: [],
+    paths: [],
     colors: [],
     images: [],
     samples: [],
@@ -116,8 +118,9 @@ fn BackdropCache::update(
   let mut gradient_quads = scene.gradient_quads().length()
   let mut shadows = scene.shadows().length()
   let mut sprites = scene.sprites().length()
-  let mut paths = scene.path_sprites().length()
+  let mut path_sprites = scene.path_sprites().length()
   let mut gradient_sprites = scene.gradient_sprites().length()
+  let mut paths = scene.paths().length()
   let mut colors = scene.polychrome_sprites().length()
   let mut images = scene.images().length()
   while end > 0 {
@@ -128,8 +131,9 @@ fn BackdropCache::update(
       GradientQuad => gradient_quads = batch.start
       Shadow => shadows = batch.start
       MonochromeSprite(_) => sprites = batch.start
-      PathSprite(_) => paths = batch.start
+      PathSprite(_) => path_sprites = batch.start
       GradientSprite(_) => gradient_sprites = batch.start
+      Path => paths = batch.start
       PolychromeSprite(_) => colors = batch.start
       Image(_) => images = batch.start
     }
@@ -184,15 +188,21 @@ fn BackdropCache::update(
       damage_bounds(s.bounds, s.transform)
     }) &&
     same
-  same = self.update_items(self.paths, scene.path_sprites()[:paths], p => {
-      damage_bounds(p.bounds, p.transform)
-    }) &&
+  same = self.update_items(
+      self.path_sprites,
+      scene.path_sprites()[:path_sprites],
+      p => damage_bounds(p.bounds, p.transform),
+    ) &&
     same
   same = self.update_items(
       self.gradient_sprites,
       scene.gradient_sprites()[:gradient_sprites],
       p => damage_bounds(p.bounds, p.transform),
     ) &&
+    same
+  same = self.update_items(self.paths, scene.paths()[:paths], p => {
+      damage_bounds(p.bounds(), p.transform)
+    }) &&
     same
   same = self.update_items(self.colors, scene.polychrome_sprites()[:colors], s => {
       damage_bounds(s.bounds, s.transform)
@@ -248,9 +258,10 @@ fn BackdropCache::common_items(
         BackdropBlur => self.backdrops[x] == scene.backdrops()[y]
         MonochromeSprite(_) => self.sprites[x] == scene.sprites()[y]
         PolychromeSprite(_) => self.colors[x] == scene.polychrome_sprites()[y]
-        PathSprite(_) => self.paths[x] == scene.path_sprites()[y]
+        PathSprite(_) => self.path_sprites[x] == scene.path_sprites()[y]
         GradientSprite(_) =>
           self.gradient_sprites[x] == scene.gradient_sprites()[y]
+        Path => self.paths[x] == scene.paths()[y]
         Image(_) => self.images[x] == scene.images()[y]
         BeginLayer | EndLayer(_) => false
       }
@@ -326,12 +337,16 @@ fn BackdropCache::item_area(
       damage_bounds(s.bounds, s.transform)
     }
     PathSprite(_) => {
-      let s = self.paths[j]
+      let s = self.path_sprites[j]
       damage_bounds(s.bounds, s.transform)
     }
     GradientSprite(_) => {
       let s = self.gradient_sprites[j]
       damage_bounds(s.bounds, s.transform)
+    }
+    Path => {
+      let p = self.paths[j]
+      damage_bounds(p.bounds(), p.transform)
     }
     Image(_) => {
       let s = self.images[j]

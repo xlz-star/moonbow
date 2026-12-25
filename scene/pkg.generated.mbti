@@ -9,6 +9,12 @@ import {
 // Values
 pub const MAX_GRADIENT_STOPS : Int32 = 256
 
+pub const PATH_BLOCK_SLOTS : Int32 = 64
+
+pub const PATH_CUTS_UNIT : Int32 = 512
+
+pub const PATH_SLOT_FLOATS : Int32 = 32
+
 pub fn linear_color_stop(Rgba, Float) -> LinearColorStop
 
 pub fn linear_gradient(Float, LinearColorStop, LinearColorStop) -> Background
@@ -16,6 +22,8 @@ pub fn linear_gradient(Float, LinearColorStop, LinearColorStop) -> Background
 pub fn linear_gradient_stops(Float, ArrayView[LinearColorStop]) -> Background
 
 pub fn mip_size(Int32, Int32, Int32) -> (Int32, Int32)
+
+pub fn path_header_slots(Background) -> Int32
 
 pub fn radial_gradient(ArrayView[LinearColorStop], center_x? : Float, center_y? : Float, radius? : GradientRadius) -> Background
 
@@ -40,6 +48,7 @@ pub fn Atlas::color_page_count(Self) -> Int32
 pub fn Atlas::color_page_pixels(Self, Int32) -> Bytes
 pub fn Atlas::color_page_version(Self, Int32) -> Int32
 pub fn Atlas::finish_frame(Self) -> Unit
+pub fn Atlas::frame(Self) -> Int32
 pub fn Atlas::image(Self, Int32) -> ImageData?
 pub fn Atlas::image_ids(Self) -> Array[Int32]
 pub fn Atlas::insert(Self, Int32, Int32, BytesView) -> AtlasTile?
@@ -235,6 +244,43 @@ pub(all) struct MonochromeSprite {
 }
 pub fn MonochromeSprite::new(Bounds, Rgba, AtlasTile, content_mask? : ContentMask) -> Self
 
+pub struct PathMesh {
+  slots : FixedArray[Float]
+  offsets : FixedArray[Int32]
+  max_slots : Int32
+  even_odd : Bool
+  cell : Float
+  reach : Float
+  bounds : Bounds
+  outline : PathOutline
+}
+pub fn PathMesh::fits(Self, Background) -> Bool
+pub fn PathMesh::new(slots~ : FixedArray[Float], offsets~ : FixedArray[Int32], max_slots~ : Int32, even_odd~ : Bool, cell~ : Float, reach~ : Float, bounds~ : Bounds, outline~ : PathOutline) -> Self
+pub impl Eq for PathMesh
+pub impl @debug.Debug for PathMesh
+
+pub(all) struct PathOutline {
+  data : String
+  scale : Float
+  stroke : Float?
+  cap : String
+  join : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PathPrimitive {
+  mesh : PathMesh
+  x : Float
+  y : Float
+  background : Background
+  gradient_bounds : Bounds
+  content_mask : ContentMask
+  transform : Transform
+  clip : ContentMask
+}
+pub fn PathPrimitive::bounds(Self) -> Bounds
+pub fn PathPrimitive::new(PathMesh, Float, Float, Background, Bounds, content_mask? : ContentMask) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) struct PathSprite {
   bounds : Bounds
@@ -276,6 +322,7 @@ pub(all) enum PrimitiveKind {
   PathSprite(Int32)
   GradientQuad
   GradientSprite(Int32)
+  Path
   PolychromeSprite(Int32)
   Image(Int32)
 }
@@ -319,6 +366,7 @@ pub fn Scene::images(Self) -> ArrayView[ImageSprite]
 pub fn Scene::insert_backdrop_blur(Self, Bounds, Float, corner_radii? : Corners, corner_shape? : CornerShape, color_matrix? : ColorMatrix, glass? : LiquidGlass, content_mask? : ContentMask) -> Unit
 pub fn Scene::insert_gradient_quad(Self, Quad, Bounds) -> Unit
 pub fn Scene::insert_image(Self, ImageSprite) -> Unit
+pub fn Scene::insert_path(Self, PathPrimitive) -> Unit
 pub fn Scene::insert_path_sprite(Self, PathSprite) -> Unit
 pub fn Scene::insert_polychrome_sprite(Self, PolychromeSprite) -> Unit
 pub fn Scene::insert_quad(Self, Quad) -> Unit
@@ -329,6 +377,7 @@ pub fn Scene::move_since(Self, SceneMark, Self, Float, Float) -> Unit
 pub fn Scene::new() -> Self
 pub fn Scene::opacity(Self) -> Float
 pub fn Scene::path_sprites(Self) -> ArrayView[PathSprite]
+pub fn Scene::paths(Self) -> ArrayView[PathPrimitive]
 pub fn Scene::polychrome_sprites(Self) -> ArrayView[PolychromeSprite]
 pub fn Scene::quads(Self) -> ArrayView[Quad]
 pub fn Scene::record_since(Self, SceneMark) -> SceneRecording

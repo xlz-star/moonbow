@@ -21,7 +21,7 @@ fn square() -> @vector.Path {
 }
 
 ///|
-test "填充路径：按缩放系数放大，落在原点处，内部完全覆盖" {
+test "填充路径：按缩放系数放大，原点可以是小数" {
   let cache = @vector.VectorCache::new()
   let scene = @scene.Scene::new()
   let atlas = @scene.Atlas::new()
@@ -30,23 +30,22 @@ test "填充路径：按缩放系数放大，落在原点处，内部完全覆�
     @vector.PathStyle::fill(),
     scene,
     atlas,
-    10.0,
+    10.25,
     20.0,
     2.0,
     Solid(@scene.rgb(0xFF0000U)),
   )
-  let sprite = scene.sprites()[0]
-  assert_eq(sprite.bounds, @scene.Bounds::new(10.0, 20.0, 20.0, 20.0))
-  assert_eq(sprite.color, @scene.rgb(0xFF0000U))
-  assert_eq(coverage(atlas, sprite.tile, 10, 10), 255)
+  let path = scene.paths()[0]
+  assert_eq(path.bounds(), @scene.Bounds::new(10.25, 20.0, 20.0, 20.0))
+  assert_eq(path.background, Solid(@scene.rgb(0xFF0000U)))
 }
 
 ///|
-test "内容相同的路径只光栅化一次，重新构建也命中缓存" {
+test "内容相同的路径只分格一次，重新构建、换位置和颜色也命中缓存" {
   let cache = @vector.VectorCache::new()
   let scene = @scene.Scene::new()
   let atlas = @scene.Atlas::new()
-  let paint = (x : Float) => {
+  let paint = (x : Float, scale : Float, background : @scene.Background) => {
     cache.paint_path(
       square(),
       @vector.PathStyle::fill(),
@@ -54,24 +53,22 @@ test "内容相同的路径只光栅化一次，重新构建也命中缓存" {
       atlas,
       x,
       0.0,
-      2.0,
-      Solid(@scene.rgb(0)),
+      scale,
+      background,
     )
   }
-  paint(0.0)
-  let version = atlas.page_version(0)
-  // 平移整数个像素、或者小数部分落在同一档：复用同一个图块
-  paint(100.0)
-  paint(0.95)
-  assert_eq(atlas.page_version(0), version)
-  let sprites = scene.sprites()
-  assert_eq(sprites.length(), 3)
-  assert_eq(sprites[1].tile, sprites[0].tile)
-  assert_eq(sprites[1].bounds.x, 100.0)
-  assert_eq(sprites[2].bounds.x, 1.0)
-  // 小数部分落在另一档：重新光栅化
-  paint(0.5)
-  assert_true(atlas.page_version(0) != version)
+  paint(0.0, 2.0, Solid(@scene.rgb(0)))
+  paint(100.3, 2.0, Solid(@scene.rgb(0xFF0000U)))
+  paint(0.0, 2.0, red_blue())
+  paint(0.0, 1.5, Solid(@scene.rgb(0)))
+  let paths = scene.paths()
+  assert_eq(paths.length(), 4)
+  assert_eq(paths[1].mesh, paths[0].mesh)
+  assert_eq(paths[2].mesh, paths[0].mesh)
+  assert_true(paths[3].mesh != paths[0].mesh)
+  // 连着画的路径合成一批，不占图集
+  assert_eq(scene.batches().length(), 1)
+  assert_eq(atlas.page_count(), 0)
 }
 
 ///|
@@ -90,29 +87,7 @@ test "描边宽度随缩放放大，平端点不超出端点" {
     2.0,
     Solid(@scene.rgb(0)),
   )
-  let sprite = scene.sprites()[0]
-  assert_eq(sprite.bounds, @scene.Bounds::new(0.0, 8.0, 20.0, 4.0))
-}
-
-///|
-test "圆：圆心覆盖、外接正方形的角不覆盖" {
-  let cache = @vector.VectorCache::new()
-  let scene = @scene.Scene::new()
-  let atlas = @scene.Atlas::new()
-  cache.paint_path(
-    @vector.Path::new().circle(10.0, 10.0, 10.0),
-    @vector.PathStyle::fill(),
-    scene,
-    atlas,
-    0.0,
-    0.0,
-    1.0,
-    Solid(@scene.rgb(0)),
-  )
-  let tile = scene.sprites()[0].tile
-  assert_eq(tile.width, 20)
-  assert_eq(coverage(atlas, tile, 10, 10), 255)
-  assert_eq(coverage(atlas, tile, 0, 0), 0)
+  assert_eq(scene.paths()[0].bounds(), @scene.Bounds::new(0.0, 8.0, 20.0, 4.0))
 }
 
 ///|
@@ -165,13 +140,25 @@ fn red_blue() -> @scene.Background {
 }
 
 ///|
-test "渐变填充的路径画成路径精灵，位置、图块和纯色路径一致，不进单色精灵" {
+/// 一小块地方里来回走很多次，线段多到放不进实例缓冲。
+fn dense() -> @vector.Path {
+  let path = @vector.Path::new().move_to(0.0, 0.0)
+  for i in 1..<600 {
+    let x = Float::from_int(i * 7 % 13)
+    let y = Float::from_int(i * 5 % 11)
+    path.line_to(x, y) |> ignore
+  }
+  path
+}
+
+///|
+test "线段太密的路径画成遮罩：纯色是单色精灵，渐变是路径精灵，位置和图块一致" {
   let cache = @vector.VectorCache::new()
   let scene = @scene.Scene::new()
   let atlas = @scene.Atlas::new()
   let paint = (background : @scene.Background) => {
     cache.paint_path(
-      square(),
+      dense(),
       @vector.PathStyle::fill(),
       scene,
       atlas,
@@ -183,6 +170,7 @@ test "渐变填充的路径画成路径精灵，位置、图块和纯色路径�
   }
   paint(Solid(@scene.rgb(0xFF0000U)))
   paint(red_blue())
+  assert_eq(scene.paths().length(), 0)
   assert_eq(scene.sprites().length(), 1)
   assert_eq(scene.path_sprites().length(), 1)
   let solid = scene.sprites()[0]
@@ -190,34 +178,12 @@ test "渐变填充的路径画成路径精灵，位置、图块和纯色路径�
   assert_eq(gradient.bounds, solid.bounds)
   assert_eq(gradient.tile, solid.tile)
   assert_eq(gradient.background, red_blue())
-  // 同一条路径只光栅化一次：渐变和纯色共用图块
-  assert_eq(atlas.page_version(0), 1)
-  let kinds = scene.batches().iter().map(b => b.kind).to_array()
-  assert_eq(kinds, [
-    @scene.PrimitiveKind::MonochromeSprite(0),
-    @scene.PrimitiveKind::PathSprite(0),
-  ])
-}
-
-///|
-test "渐变描边的路径：包围盒含描边宽度，渐变相对它计算" {
-  let cache = @vector.VectorCache::new()
-  let scene = @scene.Scene::new()
-  let atlas = @scene.Atlas::new()
-  let line = @vector.Path::new().move_to(0.0, 5.0).line_to(40.0, 5.0)
-  cache.paint_path(
-    line,
-    @vector.PathStyle::stroke(4.0),
-    scene,
-    atlas,
-    0.0,
-    0.0,
-    1.0,
-    red_blue(),
+  assert_eq(
+    gradient.gradient_bounds,
+    @scene.Bounds::new(10.0, 20.0, 24.0, 20.0),
   )
-  let sprite = scene.path_sprites()[0]
-  assert_true(sprite.bounds.height >= 4.0)
-  assert_true(sprite.bounds.width >= 40.0)
+  // 渐变和纯色共用图块，只光栅化一次
+  assert_eq(atlas.page_version(0), 1)
 }
 
 ///|
@@ -291,13 +257,13 @@ test "几何包围盒：描边的是描边轮廓，平头、方头、圆头的�
 }
 
 ///|
-test "渐变路径：渐变包围盒是几何的精确包围盒，按浮点原点和缩放换算，图块盒另算" {
+test "渐变路径：渐变包围盒是几何的精确包围盒，按浮点原点和缩放换算" {
   let cache = @vector.VectorCache::new()
   let scene = @scene.Scene::new()
   let atlas = @scene.Atlas::new()
   cache.paint_path(
     square(),
-    @vector.PathStyle::fill(),
+    @vector.PathStyle::stroke(1.0, join=Miter),
     scene,
     atlas,
     10.25,
@@ -305,16 +271,10 @@ test "渐变路径：渐变包围盒是几何的精确包围盒，按浮点原�
     2.0,
     red_blue(),
   )
-  let sprite = scene.path_sprites()[0]
   assert_eq(
-    sprite.gradient_bounds,
-    @scene.Bounds::new(10.25, 20.75, 20.0, 20.0),
+    scene.paths()[0].gradient_bounds,
+    @scene.Bounds::new(9.25, 19.75, 22.0, 22.0),
   )
-  // 图块是整像素盒，包住几何
-  assert_true(sprite.bounds.x <= 10.25 && sprite.bounds.y <= 20.75)
-  assert_true(sprite.bounds.x + sprite.bounds.width >= 30.25)
-  assert_true(sprite.bounds.y + sprite.bounds.height >= 40.75)
-  assert_true(sprite.bounds != sprite.gradient_bounds)
 }
 
 ///|
@@ -339,36 +299,33 @@ fn covered(
 }
 
 ///|
-test "放不进一页的路径切成小块画出来，拼起来和整张遮罩一致" {
-  let path = @vector.Path::new()
-    .move_to(0.0, 0.0)
-    .line_to(150.0, 0.0)
-    .line_to(0.0, 90.0)
-    .close()
-  let paint = (page_size : Int32, background : @scene.Background) => {
-    let scene = @scene.Scene::new()
-    let atlas = @scene.Atlas::new(page_size~)
-    @vector.VectorCache::new().paint_path(
-      path,
-      @vector.PathStyle::fill(),
-      scene,
-      atlas,
-      3.0,
-      5.0,
-      1.0,
-      background,
-    )
-    (scene, atlas)
-  }
-  let (whole_scene, whole_atlas) = paint(256, Solid(@scene.rgb(0)))
-  let whole = whole_scene
-    .sprites()
-    .iter()
-    .map(s => (s.bounds, s.tile))
-    .to_array()
+/// 在 (3, 5) 处画 `width` x `height` 的 SVG。
+fn paint_svg(
+  source : String,
+  width : Float,
+  height : Float,
+  page_size : Int32,
+) -> (@scene.Atlas, Array[(@scene.Bounds, @scene.AtlasTile)]) {
+  let scene = @scene.Scene::new()
+  let atlas = @scene.Atlas::new(page_size~)
+  @vector.VectorCache::new().paint_svg(
+    source,
+    scene,
+    atlas,
+    @scene.Bounds::new(3.0, 5.0, width, height),
+    @scene.rgb(0),
+  )
+  (atlas, scene.sprites().iter().map(s => (s.bounds, s.tile)).to_array())
+}
+
+///|
+test "放不进一页的图形切成小块画出来，拼起来和整张遮罩一致" {
+  let triangle =
+    #|<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 90">
+    #|<path d="M0 0H150L0 90Z"/></svg>
+  let (whole_atlas, whole) = paint_svg(triangle, 150.0, 90.0, 256)
   assert_eq(whole.length(), 1)
-  let (scene, atlas) = paint(64, Solid(@scene.rgb(0)))
-  let tiles = scene.sprites().iter().map(s => (s.bounds, s.tile)).to_array()
+  let (atlas, tiles) = paint_svg(triangle, 150.0, 90.0, 64)
   // 右下一半是空的，不占图集
   assert_true(tiles.length() > 1 && tiles.length() < 12 * 7)
   for y in 0..<100 {
@@ -376,30 +333,16 @@ test "放不进一页的路径切成小块画出来，拼起来和整张遮罩�
       assert_eq(covered(atlas, tiles, x, y), covered(whole_atlas, whole, x, y))
     }
   }
-  // 渐变相对整条路径计算，不是相对每一块
-  let (scene, _) = paint(64, red_blue())
-  assert_eq(scene.path_sprites().length(), tiles.length())
-  for sprite in scene.path_sprites() {
-    assert_eq(sprite.gradient_bounds, @scene.Bounds::new(3.0, 5.0, 150.0, 90.0))
-  }
 }
 
 ///|
 test "切开的块四周带着相邻的内容，缩放时取到的不是空隙" {
-  let scene = @scene.Scene::new()
-  let atlas = @scene.Atlas::new(page_size=64)
-  @vector.VectorCache::new().paint_path(
-    @vector.Path::from_svg("M0 0H100V20H0Z"),
-    @vector.PathStyle::fill(),
-    scene,
-    atlas,
-    0.0,
-    0.0,
-    1.0,
-    Solid(@scene.rgb(0)),
-  )
-  let first = scene.sprites()[0].tile
-  let second = scene.sprites()[1].tile
+  let bar =
+    #|<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 20">
+    #|<rect width="100" height="20"/></svg>
+  let (atlas, tiles) = paint_svg(bar, 100.0, 20.0, 64)
+  let first = tiles[0].1
+  let second = tiles[1].1
   assert_eq(coverage(atlas, first, first.width, 0), 255)
   assert_eq(coverage(atlas, second, -1, 0), 255)
   // 图形自己的边缘外面仍是 0
@@ -408,56 +351,38 @@ test "切开的块四周带着相邻的内容，缩放时取到的不是空隙" 
 }
 
 ///|
-test "放不进一页的 SVG 同样切块" {
-  let scene = @scene.Scene::new()
-  let atlas = @scene.Atlas::new(page_size=64)
-  let half =
-    #|<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-    #|<rect x="0" y="0" width="12" height="24" fill="#3366ff"/></svg>
-  @vector.VectorCache::new().paint_svg(
-    half,
-    scene,
-    atlas,
-    @scene.Bounds::new(4.0, 6.0, 100.0, 100.0),
-    @scene.rgb(0),
-  )
-  let tiles = scene.sprites().iter().map(s => (s.bounds, s.tile)).to_array()
-  assert_eq(covered(atlas, tiles, 4 + 25, 6 + 50), 255)
-  assert_eq(covered(atlas, tiles, 4 + 75, 6 + 50), 0)
-}
-
-///|
-test "每帧都变的路径不会让图集一直变大，停下来以后照常命中缓存" {
+test "每帧都变的大 SVG 不会让图集一直变大，停下来以后照常命中缓存" {
   let cache = @vector.VectorCache::new()
-  let atlas = @scene.Atlas::new(page_size=64)
+  let atlas = @scene.Atlas::new(page_size=256)
   let scene = @scene.Scene::new()
+  let bar =
+    #|<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none">
+    #|<rect width="1" height="1"/></svg>
+  // 宽超过 128，不算图标，放在可回收的页里
   let paint = (width : Int32) => {
     scene.clear()
-    cache.paint_path(
-      @vector.Path::from_svg("M0 0H\{width}V30H0Z"),
-      @vector.PathStyle::fill(),
+    cache.paint_svg(
+      bar,
       scene,
       atlas,
-      0.0,
-      0.0,
-      1.0,
-      red_blue(),
+      @scene.Bounds::new(0.0, 0.0, Float::from_int(width), 30.0),
+      @scene.rgb(0),
     )
     atlas.use_scene(scene)
     atlas.finish_frame()
   }
   for i in 0..<600 {
-    paint(20 + i % 30)
-    let tile = scene.path_sprites()[0].tile
-    assert_eq(tile.width, 20 + i % 30)
-    assert_eq(coverage(atlas, tile, tile.width - 1, 29), 255)
+    paint(130 + i % 70)
+    let tile = scene.sprites()[0].tile
+    assert_eq(tile.width, 130 + i % 70)
+    assert_eq(coverage(atlas, tile, tile.width / 2, 15), 255)
   }
   assert_true(atlas.page_count() <= 5)
-  paint(40)
-  let page = scene.path_sprites()[0].tile.page
+  paint(240)
+  let page = scene.sprites()[0].tile.page
   let version = atlas.page_version(page)
   for _ in 0..<5 {
-    paint(40)
+    paint(240)
   }
   assert_eq(atlas.page_version(page), version)
 }

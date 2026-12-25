@@ -511,3 +511,83 @@ test "wgpu 设备丢失后，创建命令编码器会留下记录" {
   adapter.release()
   instance.release()
 }
+
+///|
+/// 在 (`x`, `y`) 起的 160 见方里画一条自相交的长折线，格子多到要重复图元头。
+fn insert_scribble(
+  scene : @scene.Scene,
+  cache : @vector.VectorCache,
+  atlas : @scene.Atlas,
+  style : @vector.PathStyle,
+  x : Float,
+  y : Float,
+  background : @scene.Background,
+) -> Unit {
+  let path = @vector.Path::new().move_to(80.0, 80.0)
+  for i in 1..<60 {
+    let px = Float::from_int(i * 67 % 160)
+    let py = Float::from_int(i * 41 % 155)
+    path.quad_to(py, px, px, py) |> ignore
+  }
+  cache.paint_path(path, style, scene, atlas, x, y, 1.0, background)
+}
+
+///|
+test "原生和 wgpu 的矢量路径一致：描边、奇偶规则、渐变、旋转，和其他图元交替" {
+  guard @host.MACOS || @host.WINDOWS else { return }
+  let renderer = @native_gpu.Renderer::offscreen(480U, 320U)
+  defer renderer.release()
+  let atlas = @scene.Atlas::new(page_size=16)
+  let cache = @vector.VectorCache::new()
+  let scene = @scene.Scene::new()
+  let bg = @scene.rgb(0x203040U)
+  let red = @scene.linear_color_stop(@scene.rgb(0xFF2020U), 0.0)
+  let blue = @scene.linear_color_stop(@scene.rgb(0x2040FFU), 1.0)
+  let scribble = (style, x, y, background) => {
+    insert_scribble(scene, cache, atlas, style, x, y, background)
+  }
+  for _ in 0..<2 {
+    scene.clear()
+    scribble(@vector.PathStyle::stroke(2.5), 0.25, 0.0, Solid(red.color))
+    scribble(
+      Fill(EvenOdd),
+      160.5,
+      0.75,
+      @scene.linear_gradient(30.0, red, blue),
+    )
+    scene.insert_quad(
+      @scene.Quad::new(
+        @scene.Bounds::new(150.0, 60.0, 30.0, 30.0),
+        background=Solid(blue.color.opacity(0.5)),
+      ),
+    )
+    scene.set_transform(
+      @scene.Transform::rotate(0.4).then(
+        @scene.Transform::translate(330.0, 120.0),
+      ),
+      @scene.unmasked,
+    )
+    scribble(
+      Fill(NonZero),
+      0.0,
+      0.0,
+      @scene.radial_gradient([
+        red,
+        @scene.linear_color_stop(@scene.rgb(0x20FF40U), 0.5),
+        blue,
+      ]),
+    )
+    assert_eq(scene.paths().length(), 3)
+    renderer.draw(scene, atlas, bg)
+    let actual = renderer.read_pixels()
+    let expected = render_offscreen(scene, atlas, bg, 480U, 320U)
+    assert_eq(actual.length(), expected.length())
+    for i in 0..<actual.length() {
+      if (actual[i].to_int() - expected[i].to_int()).abs() > 3 {
+        fail(
+          "(\{i / 4 % 480}, \{i / 1920}) 原生 \{actual[i]}，wgpu \{expected[i]}",
+        )
+      }
+    }
+  }
+}

@@ -28,7 +28,8 @@ static const struct {
 } shaders[] = {
     SHADERS(1, quad), SHADERS(2, shadow), SHADERS(3, sprite),
     SHADERS(4, poly_sprite), SHADERS(5, image), SHADERS(6, path_sprite),
-    SHADERS(7, backdrop), SHADERS(8, gradient_quad), SHADERS(9, gradient_sprite)};
+    SHADERS(7, backdrop), SHADERS(8, gradient_quad), SHADERS(9, gradient_sprite),
+    SHADERS(10, path)};
 
 typedef struct {
   GLuint program, instances;
@@ -309,7 +310,7 @@ static int create_pipeline(Pipeline *p, int index) {
     glDeleteProgram(program);
     return 0;
   }
-  // 视口的 UBO 绑定到 0，图元实例绑定到和 WGSL 相同的 1..9。
+  // 视口的 UBO 绑定到 0，图元实例绑定到和 WGSL 相同的 1..10。
   GLint blocks;
   glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
   for (GLint i = 0; i < blocks; i++) {

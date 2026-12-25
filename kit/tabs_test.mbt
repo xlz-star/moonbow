@@ -310,12 +310,13 @@ test "折叠夹样式：标签条两端留出曲线的位置，标签之间隔 4
     assert_eq(separators().length(), 1)
     assert_eq(separators()[0].x, t1.right() + 1.0)
     assert_eq(separators()[0].y, t1.y + 6.0)
-    // 选中的路径底：图元里没有文字，唯一的精灵就是它，两侧各伸出 8 像素的曲线
-    let sprites = window.scene().sprites()
-    assert_eq(sprites.length(), 1)
-    assert_true((sprites[0].bounds.x - (t0.x - 8.0)).abs() <= 1.0)
-    assert_true((sprites[0].bounds.width - (t0.width + 16.0)).abs() <= 2.0)
-    assert_true((sprites[0].bounds.height - 32.0).abs() <= 1.0)
+    // 选中的路径底：两侧各伸出 8 像素的曲线
+    let paths = window.scene().paths()
+    assert_eq(paths.length(), 1)
+    let shape = paths[0].bounds()
+    assert_true((shape.x - (t0.x - 8.0)).abs() <= 1.0)
+    assert_true((shape.width - (t0.width + 16.0)).abs() <= 2.0)
+    assert_true((shape.height - 32.0).abs() <= 1.0)
     // 选中第 1 个：它两边都不画分隔线
     selected.val = 1
     tabs_settle(t)
@@ -1044,7 +1045,7 @@ test "滚动：键盘把焦点移到被裁掉的标签上时，标签条跟着�
 }
 
 ///|
-test "折叠夹：选中标签的底按 `tab.active.background` 令牌画，渐变的令牌画成带渐变的路径精灵；浏览器式的底色也用同一个令牌" {
+test "折叠夹：选中标签的底按 `tab.active.background` 令牌画，渐变的令牌画成带渐变的路径；浏览器式的底色也用同一个令牌" {
   let theme = @kit.Theme::global()
   let restore = () => {
     theme.apply_config(@kit.ThemeConfig::default_dark())
@@ -1070,13 +1071,12 @@ test "折叠夹：选中标签的底按 `tab.active.background` 令牌画，渐�
         .selected_index(0),
       )
     }
-    // 纯色令牌：画成单色精灵，没有路径精灵
+    // 纯色令牌
     t.mount_element(() => folder().into_any())
     tabs_settle(t)
-    assert_eq(window.scene().path_sprites().length(), 0)
-    let solid = window.scene().sprites()
+    let solid = window.scene().paths()
     assert_eq(solid.length(), 1)
-    assert_eq(solid[0].color, theme.colors.tab_active)
+    assert_eq(solid[0].background, Solid(theme.colors.tab_active))
     // 渐变令牌
     let from = parsed("#4F46E5")
     let to = parsed("#06B6D4")
@@ -1092,10 +1092,9 @@ test "折叠夹：选中标签的底按 `tab.active.background` 令牌画，渐�
     )
     assert_eq(theme.tokens.tab_active.background, gradient)
     tabs_settle(t)
-    let sprites = window.scene().path_sprites()
-    assert_eq(sprites.length(), 1)
-    assert_eq(sprites[0].background, gradient)
-    assert_eq(window.scene().sprites().length(), 0)
+    let paths = window.scene().paths()
+    assert_eq(paths.length(), 1)
+    assert_eq(paths[0].background, gradient)
     // 浏览器式：选中标签的矩形底也是这个渐变
     t.mount_element(() => browser().into_any())
     tabs_settle(t)

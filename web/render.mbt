@@ -41,6 +41,11 @@ const KIND_GRADIENT_QUAD : Int32 = 8
 const KIND_GRADIENT_SPRITE : Int32 = 9
 
 ///|
+/// 矢量路径。`count` 是槽数，见 `@encode.PathSlots`；Canvas2D 只收图元头，轮廓用
+/// `js_gfx_path` 传，绘制时按第几条路径算。
+const KIND_PATH : Int32 = 10
+
+///|
 const EFFECT_BEGIN_LAYER : Int32 = 0
 
 ///|
@@ -59,6 +64,7 @@ priv struct Gfx {
   staging : @encode.InstanceData
   blur : @encode.BlurPlan
   gradients : @encode.GradientPlan
+  paths : @encode.PathSlots
   /// 已经同步到 JS 的图集页版本
   mono_versions : Array[Int32]
   color_versions : Array[Int32]
@@ -73,6 +79,7 @@ fn Gfx::new(renderer : Int32) -> Gfx {
     staging: @encode.InstanceData::new(4),
     blur: @encode.BlurPlan::new(),
     gradients: @encode.GradientPlan::new(),
+    paths: @encode.PathSlots::new(),
     mono_versions: [],
     color_versions: [],
     images: @hashset.HashSet([]),
@@ -219,6 +226,39 @@ fn Gfx::upload_backdrop_shapes(
 }
 
 ///|
+fn Gfx::upload_paths(
+  self : Gfx,
+  paths : ArrayView[@scene.PathPrimitive],
+) -> Unit {
+  if paths.is_empty() {
+    return
+  }
+  if self.renderer == RENDERER_WEBGPU {
+    self.flush(KIND_PATH, self.paths.encode(self.staging, paths))
+    return
+  }
+  self.flush(KIND_PATH, @encode.encode_path_headers(self.staging, paths))
+  let mut head = 0
+  for path in paths {
+    let outline = path.mesh.outline
+    let b = path.bounds()
+    js_gfx_path(
+      outline.data,
+      head,
+      outline.scale.to_double(),
+      outline.stroke.unwrap_or(-1.0).to_double(),
+      outline.cap,
+      outline.join,
+      b.x.to_double(),
+      b.y.to_double(),
+      b.width.to_double(),
+      b.height.to_double(),
+    )
+    head += @scene.path_header_slots(path.background)
+  }
+}
+
+///|
 /// 编码并上传本帧的全部实例数据，随后规划背景模糊。
 fn Gfx::upload(
   self : Gfx,
@@ -245,11 +285,11 @@ fn Gfx::upload(
     @encode.encode_sprites(staging, sprites)
     self.flush(KIND_SPRITE, sprites.length())
   }
-  let paths = scene.path_sprites()
-  if !paths.is_empty() {
-    staging.reset(paths.length(), @encode.PATH_SPRITE_STRIDE)
-    @encode.encode_path_sprites(staging, paths)
-    self.flush(KIND_PATH_SPRITE, paths.length())
+  let path_sprites = scene.path_sprites()
+  if !path_sprites.is_empty() {
+    staging.reset(path_sprites.length(), @encode.PATH_SPRITE_STRIDE)
+    @encode.encode_path_sprites(staging, path_sprites)
+    self.flush(KIND_PATH_SPRITE, path_sprites.length())
   }
   let colors = scene.polychrome_sprites()
   if !colors.is_empty() {
@@ -285,6 +325,7 @@ fn Gfx::upload(
     )
     self.flush(KIND_GRADIENT_SPRITE, slots)
   }
+  self.upload_paths(scene.paths())
   if self.renderer == RENDERER_WEBGPU {
     let blur = self.blur
     blur.prepare(
@@ -356,6 +397,16 @@ fn Gfx::present(
       GradientSprite(page) => {
         let (first, slots) = gradients.sprites.range(start, count)
         js_gfx_draw(KIND_GRADIENT_SPRITE, page, first, slots)
+      }
+      Path => {
+        let (first, count) = if self.renderer == RENDERER_WEBGPU {
+          self.paths.range(start, count)
+        } else {
+          (start, count)
+        }
+        if count > 0 {
+          js_gfx_draw(KIND_PATH, 0, first, count)
+        }
       }
       PolychromeSprite(page) =>
         js_gfx_draw(KIND_POLY_SPRITE, page, start, count)

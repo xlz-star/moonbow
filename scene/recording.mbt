@@ -10,6 +10,7 @@ struct SceneMark {
   sprites : Int32
   path_sprites : Int32
   gradient_sprites : Int32
+  paths : Int32
   polychrome_sprites : Int32
   images : Int32
   batches : Int32
@@ -28,6 +29,7 @@ pub fn Scene::mark(self : Scene) -> SceneMark {
     sprites: self.sprites.length(),
     path_sprites: self.path_sprites.length(),
     gradient_sprites: self.gradient_sprites.length(),
+    paths: self.paths.length(),
     polychrome_sprites: self.polychrome_sprites.length(),
     images: self.images.length(),
     batches: self.batches.length(),
@@ -48,6 +50,7 @@ struct SceneRecording {
   sprites : Array[MonochromeSprite]
   path_sprites : Array[PathSprite]
   gradient_sprites : Array[PathSprite]
+  paths : Array[PathPrimitive]
   polychrome_sprites : Array[PolychromeSprite]
   images : Array[ImageSprite]
   /// 插入顺序：（图元种类，连续几个）
@@ -83,6 +86,7 @@ pub fn Scene::record_since(self : Scene, mark : SceneMark) -> SceneRecording {
     sprites: self.sprites[mark.sprites:].to_owned(),
     path_sprites: self.path_sprites[mark.path_sprites:].to_owned(),
     gradient_sprites: self.gradient_sprites[mark.gradient_sprites:].to_owned(),
+    paths: self.paths[mark.paths:].to_owned(),
     polychrome_sprites: self.polychrome_sprites[mark.polychrome_sprites:].to_owned(),
     images: self.images[mark.images:].to_owned(),
     runs,
@@ -99,8 +103,9 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
   let mut shadow = 0
   let mut backdrop = 0
   let mut sprite = 0
-  let mut path = 0
+  let mut path_sprite = 0
   let mut gradient_sprite = 0
+  let mut path = 0
   let mut polychrome = 0
   let mut image = 0
   for run in recording.runs {
@@ -147,8 +152,15 @@ pub fn Scene::replay(self : Scene, recording : SceneRecording) -> Unit {
       }
       PathSprite(_) => {
         self.push_run(kind, self.path_sprites.length(), n)
-        for i in path..<(path + n) {
+        for i in path_sprite..<(path_sprite + n) {
           self.path_sprites.push(recording.path_sprites[i])
+        }
+        path_sprite += n
+      }
+      Path => {
+        self.push_run(kind, self.paths.length(), n)
+        for i in path..<(path + n) {
+          self.paths.push(recording.paths[i])
         }
         path += n
       }
@@ -254,6 +266,14 @@ pub fn Scene::transform_since(
   for i in mark.gradient_sprites..<self.gradient_sprites.length() {
     let p = self.gradient_sprites[i]
     self.gradient_sprites[i] = {
+      ..p,
+      transform: placed(p.transform),
+      clip: clipped(p.clip),
+    }
+  }
+  for i in mark.paths..<self.paths.length() {
+    let p = self.paths[i]
+    self.paths[i] = {
       ..p,
       transform: placed(p.transform),
       clip: clipped(p.clip),
@@ -392,6 +412,27 @@ fn Scene::translate_since(
       clip: shift_mask(p.clip),
     }
   }
+  for i in mark.paths..<self.paths.length() {
+    let p = self.paths[i]
+    let moves = p.transform.is_identity()
+    self.paths[i] = {
+      ..p,
+      x: if moves {
+        p.x + dx
+      } else {
+        p.x
+      },
+      y: if moves {
+        p.y + dy
+      } else {
+        p.y
+      },
+      gradient_bounds: bounds(p.transform, p.gradient_bounds),
+      content_mask: mask(p.transform, p.content_mask),
+      transform: transform(p.transform),
+      clip: shift_mask(p.clip),
+    }
+  }
   for i in mark.polychrome_sprites..<self.polychrome_sprites.length() {
     let p = self.polychrome_sprites[i]
     self.polychrome_sprites[i] = {
@@ -432,6 +473,7 @@ pub fn Scene::move_since(
   self.sprites.truncate(mark.sprites)
   self.path_sprites.truncate(mark.path_sprites)
   self.gradient_sprites.truncate(mark.gradient_sprites)
+  self.paths.truncate(mark.paths)
   self.polychrome_sprites.truncate(mark.polychrome_sprites)
   self.images.truncate(mark.images)
   self.batches.truncate(mark.batches)

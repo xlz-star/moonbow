@@ -14,6 +14,8 @@ pub const IMAGE_STRIDE : Int32 = 128
 
 pub const PATH_SPRITE_STRIDE : Int32 = 192
 
+pub const PATH_STRIDE : Int32 = 128
+
 pub const POLY_SPRITE_STRIDE : Int32 = 144
 
 pub const QUAD_STRIDE : Int32 = 208
@@ -31,6 +33,8 @@ pub fn encode_gradient_quads(InstanceData, GradientSlots, ArrayView[@scene.Gradi
 pub fn encode_gradient_sprites(InstanceData, GradientSlots, ArrayView[@scene.PathSprite]) -> Unit
 
 pub fn encode_images(InstanceData, ArrayView[@scene.ImageSprite]) -> Unit
+
+pub fn encode_path_headers(InstanceData, ArrayView[@scene.PathPrimitive]) -> Int32
 
 pub fn encode_path_sprites(InstanceData, ArrayView[@scene.PathSprite]) -> Unit
 
@@ -88,6 +92,13 @@ pub struct InstanceData {
 }
 pub fn InstanceData::new(Int32) -> Self
 pub fn InstanceData::reset(Self, Int32, Int32) -> Unit
+
+pub struct PathSlots {
+  // private fields
+}
+pub fn PathSlots::encode(Self, InstanceData, ArrayView[@scene.PathPrimitive]) -> Int32
+pub fn PathSlots::new() -> Self
+pub fn PathSlots::range(Self, Int32, Int32) -> (Int32, Int32)
 
 // Type aliases
 

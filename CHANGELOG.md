@@ -2,6 +2,22 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 未发布
+
+**升级前先看**
+
+- `Window::paint_path` 画出来的不再是精灵。测试里用 `window.scene().sprites()`、`path_sprites()` 找路径的，改用 `window.scene().paths()`，范围是 `path.bounds()`。
+- `@scene.PrimitiveKind` 新增 `Path`，自己对它做完整匹配的代码要补上这一种。
+
+**新增**
+
+- 矢量路径改由 GPU 画：跟着元素的变换放大时边缘仍然清晰，位置可以是任意小数，每帧都变的图表和手写笔迹快很多（200 点的折线每帧的 CPU 开销从 1.4 毫秒降到 0.2 毫秒，1000 点的手写从 108 毫秒降到 2 毫秒）。写法不变。
+
+**修复**
+
+- 曲线的边缘比原来准确。
+- Windows：销毁原生视图时，视图自己的窗口过程能收到 `WM_DESTROY`。
+
 ## 框架 0.12.0、CLI 0.13.0（2026-12-25）
 
 **升级前先看**

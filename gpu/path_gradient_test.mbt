@@ -1,5 +1,4 @@
-// 渐变填充的路径：路径光栅化成覆盖率遮罩放进图集，用路径精灵管线按背景着色，
-// 渐变相对路径光栅化出来的包围盒计算，规则和矩形上的渐变相同。期望值用
+// 渐变填充的路径：渐变相对路径几何的包围盒计算，规则和矩形上的渐变相同。期望值用
 // `gradient_test.mbt` 里的模型算（容差见那里的说明）。
 
 ///|
@@ -13,7 +12,7 @@ fn rect_path(w : Float, h : Float) -> @vector.Path {
 }
 
 ///|
-/// 把 `path` 画在 (`x`, `y`)，返回渲染结果和路径精灵。64x64、黑底。
+/// 把 `path` 画在 (`x`, `y`)，返回渲染结果和路径图元。64x64、黑底。
 fn render_path(
   path : @vector.Path,
   background : @scene.Background,
@@ -25,7 +24,7 @@ fn render_path(
   transform~ : @scene.Transform = @scene.Transform::identity(),
   scale~ : Float = 1.0,
   style~ : @vector.PathStyle = @vector.PathStyle::fill(),
-) -> (Bytes, @scene.PathSprite) raise {
+) -> (Bytes, @scene.PathPrimitive) raise {
   let scene = @scene.Scene::new()
   let atlas = @scene.Atlas::new()
   let cache = @vector.VectorCache::new()
@@ -43,12 +42,11 @@ fn render_path(
     content_mask~,
   )
   let rgba = @gpu.render_offscreen(scene, atlas, backdrop, 64U, 64U)
-  (rgba, scene.path_sprites()[0])
+  (rgba, scene.paths()[0])
 }
 
 ///|
-/// 核对像素 (`x`, `y`)：期望值是渐变相对精灵包围盒（局部坐标，`scale` 倍放大
-/// 之前）算出来的。
+/// 核对像素 (`x`, `y`)：期望值是渐变相对路径包围盒算出来的。
 fn check_path_points(
   rgba : Bytes,
   gradient : @scene.Background,
@@ -80,13 +78,13 @@ fn check_path_points(
 ///|
 test "渐变路径：矩形路径两端是起点色和终点色，中间按位置插值，路径外是底色" {
   let gradient = red_to_blue(90.0, Srgb)
-  let (rgba, sprite) = render_path(rect_path(40.0, 24.0), gradient, 12.0, 10.0)
-  assert_eq(sprite.bounds, @scene.Bounds::new(12.0, 10.0, 40.0, 24.0))
+  let (rgba, path) = render_path(rect_path(40.0, 24.0), gradient, 12.0, 10.0)
+  assert_eq(path.bounds(), @scene.Bounds::new(12.0, 10.0, 40.0, 24.0))
   // 左端像素接近纯红，右端接近纯蓝
   let (r0, _, b0) = pixel(rgba, SIZE, 12, 20)
   let (r1, _, b1) = pixel(rgba, SIZE, 51, 20)
   assert_true(r0 > 245 && b0 < 10 && r1 < 10 && b1 > 245)
-  check_path_points(rgba, gradient, sprite.gradient_bounds, [
+  check_path_points(rgba, gradient, path.gradient_bounds, [
     (12, 20),
     (51, 20),
     (12, 10),
@@ -107,8 +105,8 @@ test "渐变路径：矩形路径两端是起点色和终点色，中间按位�
 test "渐变路径：圆形路径按覆盖率画，渐变相对圆的包围盒，Oklab 和 45 度也一致" {
   let gradient = red_to_blue(45.0, Oklab)
   let circle = @vector.Path::new().circle(16.0, 16.0, 14.0)
-  let (rgba, sprite) = render_path(circle, gradient, 16.0, 16.0)
-  check_path_points(rgba, gradient, sprite.gradient_bounds, [
+  let (rgba, path) = render_path(circle, gradient, 16.0, 16.0)
+  check_path_points(rgba, gradient, path.gradient_bounds, [
     (32, 32),
     (22, 32),
     (42, 32),
@@ -123,14 +121,14 @@ test "渐变路径：圆形路径按覆盖率画，渐变相对圆的包围盒�
       pixel(
         rgba,
         SIZE,
-        sprite.bounds.x.to_int() + 1,
-        sprite.bounds.y.to_int() + 1,
+        path.bounds().x.to_int() + 1,
+        path.bounds().y.to_int() + 1,
       ),
       (0, 0, 0),
     ),
   )
-  let right = (sprite.bounds.x + sprite.bounds.width).to_int() - 2
-  let bottom = (sprite.bounds.y + sprite.bounds.height).to_int() - 2
+  let right = (path.bounds().x + path.bounds().width).to_int() - 2
+  let bottom = (path.bounds().y + path.bounds().height).to_int() - 2
   assert_true(within(pixel(rgba, SIZE, right, bottom), (0, 0, 0)))
 }
 
@@ -138,7 +136,7 @@ test "渐变路径：圆形路径按覆盖率画，渐变相对圆的包围盒�
 test "渐变路径：场景不透明度乘到两个色标，和底色混合" {
   let backdrop = @scene.rgb(0x204060U)
   let gradient = red_to_blue(90.0, Srgb)
-  let (rgba, sprite) = render_path(
+  let (rgba, path) = render_path(
     rect_path(40.0, 24.0),
     gradient,
     12.0,
@@ -149,7 +147,7 @@ test "渐变路径：场景不透明度乘到两个色标，和底色混合" {
   check_path_points(
     rgba,
     gradient.opacity(0.5),
-    sprite.gradient_bounds,
+    path.gradient_bounds,
     [(12, 20), (31, 22), (51, 20), (40, 12)],
     backdrop~,
   )
@@ -163,7 +161,7 @@ test "渐变路径：内容遮罩外不画，遮罩内的渐变仍相对整条�
   let gradient = red_to_blue(90.0, Srgb)
   let backdrop = @scene.rgb(0x102030U)
   let mask = @scene.ContentMask::new(@scene.Bounds::new(0.0, 0.0, 32.0, 64.0))
-  let (rgba, sprite) = render_path(
+  let (rgba, path) = render_path(
     rect_path(40.0, 24.0),
     gradient,
     12.0,
@@ -174,7 +172,7 @@ test "渐变路径：内容遮罩外不画，遮罩内的渐变仍相对整条�
   check_path_points(
     rgba,
     gradient,
-    sprite.gradient_bounds,
+    path.gradient_bounds,
     [(12, 12), (20, 20), (31, 30)],
     backdrop~,
   )
@@ -198,7 +196,7 @@ test "渐变路径：内容遮罩外不画，遮罩内的渐变仍相对整条�
   check_path_points(
     rgba,
     gradient,
-    sprite.gradient_bounds,
+    path.gradient_bounds,
     [(32, 22), (20, 22)],
     backdrop~,
   )
@@ -207,14 +205,14 @@ test "渐变路径：内容遮罩外不画，遮罩内的渐变仍相对整条�
 ///|
 test "渐变路径：跟着元素的变换，渐变在局部坐标里相对包围盒，放大后拉伸" {
   let gradient = red_to_blue(90.0, Srgb)
-  let (rgba, sprite) = render_path(
+  let (rgba, path) = render_path(
     rect_path(20.0, 12.0),
     gradient,
     6.0,
     5.0,
     transform=@scene.Transform::scale(2.0, 2.0),
   )
-  assert_eq(sprite.bounds, @scene.Bounds::new(6.0, 5.0, 20.0, 12.0))
+  assert_eq(path.bounds(), @scene.Bounds::new(6.0, 5.0, 20.0, 12.0))
   // 窗口像素 (x, y) 的中心对应局部 ((x + 0.5) / 2, (y + 0.5) / 2)
   for point in [(14, 12), (30, 20), (46, 30), (24, 26)] {
     let (x, y) = point
@@ -287,8 +285,8 @@ test "渐变路径与纯色路径、矩形按插入顺序叠放" {
   // 只有绿
   assert_true(within(pixel(rgba, SIZE, 8, 8), (0, 255, 0)))
   // 渐变盖住绿
-  let sprite = scene.path_sprites()[0]
-  check_path_points(rgba, gradient, sprite.gradient_bounds, [
+  let path = scene.paths()[1]
+  check_path_points(rgba, gradient, path.gradient_bounds, [
     (22, 22),
     (40, 25),
     (30, 48),
@@ -297,7 +295,7 @@ test "渐变路径与纯色路径、矩形按插入顺序叠放" {
   assert_true(within(pixel(rgba, SIZE, 30, 30), (255, 255, 255)))
   // 矩形最后画
   assert_true(within(pixel(rgba, SIZE, 50, 50), (255, 255, 0)))
-  assert_eq(scene.batches().length(), 4)
+  assert_eq(scene.batches().length(), 2)
 }
 
 ///|
@@ -326,32 +324,18 @@ fn expected_covered(
 }
 
 ///|
-test "渐变路径：几何从小数位置 10.25 开始，0% 和 100% 落在几何的边上而不是取整后的图块边上" {
+test "渐变路径：几何从小数位置 10.25 开始，0% 和 100% 落在几何的边上" {
   let gradient = red_to_blue(90.0, Srgb)
   // 几何 x 从 10.25 到 18.25：像素 10 覆盖 75%，11 到 17 全覆盖，18 覆盖 25%
-  let (rgba, sprite) = render_path(rect_path(8.0, 6.0), gradient, 10.25, 20.75)
-  assert_eq(sprite.gradient_bounds, @scene.Bounds::new(10.25, 20.75, 8.0, 6.0))
-  // 图块是取整后的整像素盒，比几何大
-  assert_true(sprite.bounds.width > sprite.gradient_bounds.width)
-  assert_true(sprite.bounds.x < sprite.gradient_bounds.x)
-  let geometry = sprite.gradient_bounds
+  let (rgba, path) = render_path(rect_path(8.0, 6.0), gradient, 10.25, 20.75)
+  assert_eq(path.gradient_bounds, @scene.Bounds::new(10.25, 20.75, 8.0, 6.0))
+  let geometry = path.gradient_bounds
   // 全覆盖的列：t = (x + 0.5 - 10.25) / 8
   for x in [11, 13, 14, 17] {
     let actual = pixel(rgba, SIZE, x, 23)
     let expected = expected_covered(gradient, geometry, x, 23, 1.0)
     assert_true(within(actual, expected))
   }
-  // 若按取整后的图块盒算，列 17 的颜色差得远超容差：这个断言钉住了差别
-  let tile = sprite.bounds
-  let old_expected = expected_at(
-    gradient,
-    tile.width.to_double(),
-    tile.height.to_double(),
-    17.5 - tile.x.to_double(),
-    23.5 - tile.y.to_double(),
-    @scene.rgb(0),
-  )
-  assert_false(within(pixel(rgba, SIZE, 17, 23), old_expected))
   // 边上的半覆盖像素：左边 75%，t 在 0 附近；右边 25%，中心已过 100%，是纯蓝的 25%
   assert_true(
     within(
@@ -368,8 +352,8 @@ test "渐变路径：几何从小数位置 10.25 开始，0% 和 100% 落在几�
 ///|
 test "渐变路径：纵向也一样，几何 y 从 20.75 开始，180 度自上向下" {
   let gradient = red_to_blue(180.0, Srgb)
-  let (rgba, sprite) = render_path(rect_path(8.0, 6.0), gradient, 10.25, 20.75)
-  let geometry = sprite.gradient_bounds
+  let (rgba, path) = render_path(rect_path(8.0, 6.0), gradient, 10.25, 20.75)
+  let geometry = path.gradient_bounds
   // 行 21 到 25 全覆盖，t = (y + 0.5 - 20.75) / 6
   for y in [21, 22, 23, 25] {
     let expected = expected_covered(gradient, geometry, 14, y, 1.0)
@@ -389,22 +373,16 @@ test "渐变路径：纵向也一样，几何 y 从 20.75 开始，180 度自上
 test "渐变路径：放大 2 倍、位置是小数的设备像素，几何包围盒按缩放和精确位置换算" {
   let gradient = red_to_blue(90.0, Oklab)
   // 局部 4 x 3，放大 2 倍是设备像素 8 x 6，原点 (10.25, 20.75)
-  let (rgba, sprite) = render_path(
+  let (rgba, path) = render_path(
     rect_path(4.0, 3.0),
     gradient,
     10.25,
     20.75,
     scale=2.0,
   )
-  assert_eq(sprite.gradient_bounds, @scene.Bounds::new(10.25, 20.75, 8.0, 6.0))
+  assert_eq(path.gradient_bounds, @scene.Bounds::new(10.25, 20.75, 8.0, 6.0))
   for x in [11, 13, 15, 17] {
-    let expected = expected_covered(
-      gradient,
-      sprite.gradient_bounds,
-      x,
-      23,
-      1.0,
-    )
+    let expected = expected_covered(gradient, path.gradient_bounds, x, 23, 1.0)
     assert_true(within(pixel(rgba, SIZE, x, 23), expected))
   }
 }
@@ -413,7 +391,7 @@ test "渐变路径：放大 2 倍、位置是小数的设备像素，几何包�
 test "渐变路径：描边路径的包围盒含描边宽度，渐变相对描边轮廓" {
   let gradient = red_to_blue(90.0, Srgb)
   let line = @vector.Path::new().move_to(0.0, 0.0).line_to(10.0, 0.0)
-  let (rgba, sprite) = render_path(
+  let (rgba, path) = render_path(
     line,
     gradient,
     10.5,
@@ -421,19 +399,13 @@ test "渐变路径：描边路径的包围盒含描边宽度，渐变相对描�
     style=@vector.PathStyle::stroke(4.0, cap=Butt),
   )
   // 平头端点：横向 10.5 到 20.5，纵向 18.5 到 22.5
-  assert_eq(sprite.gradient_bounds, @scene.Bounds::new(10.5, 18.5, 10.0, 4.0))
+  assert_eq(path.gradient_bounds, @scene.Bounds::new(10.5, 18.5, 10.0, 4.0))
   for x in [11, 13, 15, 19] {
-    let expected = expected_covered(
-      gradient,
-      sprite.gradient_bounds,
-      x,
-      20,
-      1.0,
-    )
+    let expected = expected_covered(gradient, path.gradient_bounds, x, 20, 1.0)
     assert_true(within(pixel(rgba, SIZE, x, 20), expected))
   }
   // 圆端点各向外延伸半个线宽：整体 (8.5, 18.5) 到 (22.5, 22.5)
-  let (_, round_sprite) = render_path(
+  let (_, round_path) = render_path(
     line,
     gradient,
     10.5,
@@ -441,7 +413,7 @@ test "渐变路径：描边路径的包围盒含描边宽度，渐变相对描�
     style=@vector.PathStyle::stroke(4.0, cap=Round),
   )
   assert_eq(
-    round_sprite.gradient_bounds,
+    round_path.gradient_bounds,
     @scene.Bounds::new(8.5, 18.5, 14.0, 4.0),
   )
 }
@@ -454,17 +426,11 @@ test "渐变路径：曲线按真正的极值取包围盒，不是控制点：�
     .move_to(0.0, 0.0)
     .quad_to(10.0, 10.0, 20.0, 0.0)
     .close()
-  let (rgba, sprite) = render_path(arc, gradient, 10.0, 20.0)
-  assert_eq(sprite.gradient_bounds, @scene.Bounds::new(10.0, 20.0, 20.0, 5.0))
+  let (rgba, path) = render_path(arc, gradient, 10.0, 20.0)
+  assert_eq(path.gradient_bounds, @scene.Bounds::new(10.0, 20.0, 20.0, 5.0))
   // 中间一列从上到下 t = (y + 0.5 - 20) / 5，行 21 到 23 全在弧内（行 24 被弧顶切掉一点）
   for y in [21, 22, 23] {
-    let expected = expected_covered(
-      gradient,
-      sprite.gradient_bounds,
-      20,
-      y,
-      1.0,
-    )
+    let expected = expected_covered(gradient, path.gradient_bounds, 20, y, 1.0)
     assert_true(within(pixel(rgba, SIZE, 20, y), expected))
   }
 }

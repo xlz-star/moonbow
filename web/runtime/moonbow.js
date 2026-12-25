@@ -27,6 +27,7 @@ export const KIND = {
   BACKDROP_SHAPE: 7,
   GRADIENT_QUAD: 8,
   GRADIENT_SPRITE: 9,
+  PATH: 10,
 };
 
 // 图层和背景模糊，和 web/render.mbt 的 EFFECT_* 一致。
@@ -657,9 +658,10 @@ export class Host {
           ),
         gfx_image_remove: (id) => draw((renderer) => renderer.imageRemove(id)),
         gfx_instances: (kind, count, packed) => {
-          const strides = [52, 40, 36, 48, 36, 32, 64, 36, 64, 64];
+          const strides = [52, 40, 36, 48, 36, 32, 64, 36, 64, 64, 32];
           draw((renderer) => renderer.instances(kind, count, unpackFloats(packed, count * strides[kind])));
         },
+        gfx_path: (...args) => draw((renderer) => renderer.path(...args)),
         gfx_blur: (width, height, layers, count, packed) => {
           const plan = unpackFloats(packed, count * 5);
           const passes = [];

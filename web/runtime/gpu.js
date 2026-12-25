@@ -16,6 +16,7 @@ const KINDS = {
   [KIND.BACKDROP]: { name: "backdrop", binding: 7, stride: 256 },
   [KIND.GRADIENT_QUAD]: { name: "gradient_quad", binding: 8, stride: 256 },
   [KIND.GRADIENT_SPRITE]: { name: "gradient_sprite", binding: 9, stride: 256 },
+  [KIND.PATH]: { name: "path", binding: 10, stride: 128 },
 };
 
 const INITIAL_CAPACITY = 16;

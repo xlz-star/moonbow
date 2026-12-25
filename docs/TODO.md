@@ -34,7 +34,7 @@
 | 语法高亮 | `bobzhang/codemirror-lang` 0.1.1 | 121 种 CodeMirror 语言模式，`tokenize(语言名, 源码)` 按行给出 UTF-16 区间和样式名；只依赖标准库，全部模式使 native 可执行文件增大约 3.5 MB。`bobzhang/pygments` 体积 13.8 MB，没用。`highlight` 包把样式名收敛成 `Token` 枚举，配上深浅两套配色（GitHub Dark / Light） |
 | 字形簇 | `moonbit-community/unicode-segmentation` | 光标按字形簇移动 |
 | 剪贴板 | `moonbit-community/clipboard`、SDL3 和系统 API | macOS 文字走 `pbcopy` / `pbpaste`，Windows 和 Linux 文字走 SDL3 |
-| 矢量路径 | `Milky2018/moon_zeno` 0.1.6 | zeno 移植：SVG 路径语法、填充 / 描边、变换，光栅化成覆盖率遮罩 |
+| 矢量路径 | `Milky2018/moon_zeno` 0.1.6 | zeno 移植：SVG 路径语法、填充 / 描边轮廓、变换，太密的路径也用它光栅化成遮罩 |
 | SVG | `Milky2018/svg` 0.6.0 | SVG 解析和软件渲染；图标取 alpha 通道当遮罩 |
 | 图片解码 | Wuffs v0.4（单文件 C 库，放在 `vendor/wuffs`） | PNG、JPEG、GIF、BMP、WebP，在后台线程上解码。mooncakes 上没有图片解码的 C 绑定；纯 MoonBit 的解码器不能放到后台线程（MoonBit 的引用计数不是原子操作），所以自己绑。Wuffs 由内存安全的语言生成，解码器实例之间不共享状态。`moonbitstack/moonimage` 只在测试里用来编码测试图片 |
 | 子进程 | 自己写（`process` 包） | mooncakes 上的子进程包要么同步阻塞读，要么依赖 `moonbitlang/async` 自己的事件循环，和主线程上的 AppKit 事件循环没法共存 |
@@ -193,8 +193,18 @@
 ### MVP 之后：矢量图形 ✅
 
 - [x] `vector` 包：`Path` 构建器（`move_to` / `line_to` / `quad_to` / `cubic_to` / `arc_to` / `circle`，或 `Path::from_svg`），`PathStyle` 填充或描边（端点、拐角）
-- [x] 光栅化走 CPU：路径用 moon_zeno、SVG 用 Milky2018/svg，结果放进单色字形图集，按单色精灵着色绘制，和文字共用 GPU 管线，不新增着色器
-  - `VectorCache` 按路径内容 + 样式 + 缩放 + 1/4 像素位置分档缓存，每帧重新构建相同的路径也只光栅化一次。图块放在可回收的页里，不再显示后整页重用；128 像素以内的 SVG 和字形放在一起，不回收（0.11.2）
+- [x] 路径由 GPU 画：moon_zeno 生成填充或描边的轮廓，CPU 拆成线段、按 16 像素的方格分好，着色器对每个像素算它那一格的线段盖住的面积。放大时仍然清晰，每帧都变也不占图集
+  - 按路径内容 + 样式 + 缩放缓存分好的格子，换位置和颜色不用重算；不再显示后清掉
+  - 一格里线段太密、放不进实例缓冲（每次绑定 64 个槽）时退回 CPU 光栅化的遮罩
+  - `examples/path_bench` 量 CPU 开销，2 倍缩放、每帧都变（原来是 CPU 光栅化）：
+
+    | 图形 | 原来 | 现在 |
+    |---|---|---|
+    | 折线 200 点 | 1415 us | 195 us |
+    | 面积图 200 点 | 673 us | 110 us |
+    | 饼图扇形 | 64 us | 6 us |
+    | 手写 1000 点 | 107660 us | 2000 us |
+- [x] SVG 用 Milky2018/svg 光栅化，结果放进单色字形图集，按单色精灵着色绘制，和文字共用 GPU 管线。大的放在可回收的页里，不再显示后整页重用；128 像素以内的和字形放在一起，不回收（0.11.2）
   - SVG 按 alpha 着色（与 GPUI 一致），镂空只能靠不画，不能靠白色填充遮住
 - [x] 元素：`svg(source)`（颜色默认继承文字颜色）、`canvas(paint)`（绘制回调里直接输出图元）；`Window::paint_path` / `paint_svg` / `paint_underline`（可画波浪线）
 - [x] 文字装饰：`TextStyle` 加 `underline` / `strikethrough`，`Div::underline()` / `line_through()` 由子孙继承；位置和粗细取自字体，回退字体拆开的相邻区段合成一条线
@@ -642,7 +652,7 @@ AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，�
 
 文字排版。Flutter 的做法读自 Skia 的 `modules/skparagraph`，没有实际运行对比。
 
-- [ ] 单个字形的宽或高超过图集一页（1023 个设备像素，3 倍屏上约 340 逻辑像素）时不显示。打算和 Flutter 一样，超过一定字号就按轮廓当路径画，路径已经能切块绘制，还缺各平台取字形轮廓的代码
+- [ ] 单个字形的宽或高超过图集一页（1023 个设备像素，3 倍屏上约 340 逻辑像素）时不显示。打算和 Flutter 一样，超过一定字号就按轮廓当路径画，还缺各平台取字形轮廓的代码
 - [ ] 部分文字的个别合字和 HarfBuzz 不同。用 Android 自带的 22 款字体（Noto 和 Roboto）的 316 个词逐字形对照，297 个一致；鸿蒙自带的 11 款字体 218 个词，204 个一致。已知不同的：孟加拉文词首的 `ে`（如 `কোন`，缺 `init` 特性），鸿蒙字体里孟加拉文的 `শ্রী`、`রাষ্ট্র` 类合字，泰卢固文、卡纳达文的 `క్తి` 类叠字，僧伽罗文带 ZWJ 的合字，马拉雅拉姆文的 `ന്ത്ര്യ`，奥里亚文的 `କ୍ଷେ`，阿拉伯文 `ٱللَّهِ` 的元音符号偏左。这些单独成段时也这样，0.9.0 也这样
 - [ ] 汉字开头的一段里，后面的拉丁字母不用连字（如 `中office` 的 `ffi`）。汉字、假名、谚文、拉丁、希腊、西里尔字母合在一个片段里塑形，用第一个文种的规则。0.9.0 也这样
 - [ ] iOS 上汉字字距和系统不同：17 pt 的 `直骨写今` 宽 66.27 pt，`UILabel` 是 67.40 pt。`trak` 字距表取自 SF，也套到了回退来的汉字上。大字号时系统换用 `.PingFangUIDisplay`，框架没有换，差多少没有重新量。改了会影响所有汉字的宽度和换行。Flutter 有同类问题（[flutter#150824](https://github.com/flutter/flutter/issues/150824)）

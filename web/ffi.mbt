@@ -103,6 +103,23 @@ extern "wasm" fn js_gfx_image_remove(id : Int32) = "moonbow" "gfx_image_remove"
 extern "wasm" fn js_gfx_instances(kind : Int32, count : Int32, packed : String) = "moonbow" "gfx_instances"
 
 ///|
+/// 只给 Canvas2D 渲染器：下一条路径的原文，一帧里按绘制顺序逐条传。`head` 是它的图元头在
+/// `KIND_PATH` 的第几个槽，`stroke` 是描边宽度（负数是填充），其余见 `@scene.PathOutline`；
+/// 最后四个数是轮廓的包围盒。
+extern "wasm" fn js_gfx_path(
+  data : String,
+  head : Int32,
+  scale : Double,
+  stroke : Double,
+  cap : String,
+  join : String,
+  x : Double,
+  y : Double,
+  width : Double,
+  height : Double,
+) = "moonbow" "gfx_path"
+
+///|
 /// 背景模糊的计划：工作区尺寸、图层数，以及 `passes` 个 pass（每个 pass 五个数：
 /// 源、目标、宽、高、是否保留已有内容）。
 extern "wasm" fn js_gfx_blur(

@@ -27,6 +27,12 @@ const STRIDE = {
 
 const MAX_TINTS = 16;
 
+/** 最多记住这么多条解析好的路径。 */
+const MAX_SHAPES = 256;
+
+/** 转折超过 90 度的尖角削平，和其他渲染器用的 moon_zeno 一致。画布默认是 10。 */
+const MITER_LIMIT = Math.SQRT2;
+
 function makeCanvas(width, height) {
   if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
   const canvas = document.createElement("canvas");
@@ -68,19 +74,24 @@ function oklabToSrgb([l, a, b, alpha]) {
 /** Oklab 渐变的每一段分成这么多小段，小段里按 sRGB 插值。 */
 const OKLAB_STEPS = 16;
 
+/** 用第 `index` 个槽里的渐变填充 `c` 的当前路径，槽的布局见 `GradientSlot`。 */
+function fillSlotGradient(c, d, index, dx, dy) {
+  const params = d.subarray(index * 64 + 24, index * 64 + 34);
+  fillGradient(c, params, d.subarray((index + params[8]) * 64), dx, dy);
+}
+
 /**
- * 用第 `index` 个槽里的渐变填充 `c` 的当前路径；(`dx`, `dy`) 是画布原点在图元局部坐标里的
- * 位置。椭圆靠缩放圆形渐变画出来，路径已经按原来的变换定好，不受影响。
+ * 用渐变填充 `c` 的当前路径。`params` 是着色器 `GradientSlot` 的第 6 到 8 个 vec4，`colors` 从
+ * 第一个色标开始；(`dx`, `dy`) 是画布原点在图元局部坐标里的位置。椭圆靠缩放圆形渐变画出来，
+ * 路径已经按原来的变换定好，不受影响。
  */
-function fillGradient(c, d, index, dx, dy) {
-  const o = index * 64;
-  const [cx, cy, a, b, shape, space, opacity, turn, relative, count] = d.subarray(o + 24, o + 34);
+function fillGradient(c, params, colors, dx, dy) {
+  const [cx, cy, a, b, shape, space, opacity, turn, , count] = params;
   const x = cx - dx;
   const y = cy - dy;
   const stops = [];
   for (let k = 0; k < count; k++) {
-    const at = (index + relative + (k >> 3)) * 64 + (k & 7) * 8;
-    stops.push({ color: d.subarray(at, at + 4), at: d[at + 4] });
+    stops.push({ color: colors.subarray(k * 8, k * 8 + 4), at: colors[k * 8 + 4] });
   }
   const mix = (from, to, t) => from.color.map((v, i) => v + (to.color[i] - v) * t);
   const colorAt = (t) => {
@@ -213,6 +224,10 @@ class CanvasRenderer {
     this.mono = [];
     this.color = [];
     this.images = new Map();
+    /** 解析好的路径，按 SVG 原文找 */
+    this.shapes = new Map();
+    /** 这一帧的路径 */
+    this.paths = [];
     this.layers = [];
     this.width = 0;
     this.height = 0;
@@ -319,14 +334,10 @@ class CanvasRenderer {
   /**
    * 进入一个图元的坐标系：保存状态，先在窗口坐标里裁剪，再套上变换，再在局部坐标里
    * 按内容遮罩裁剪。调用方用完要 `restore`。没有变换并且裁剪范围已经包含整个图元时
-   * 不建裁剪路径。
+   * 不建裁剪路径。图元的外框一般在最前面。
    */
-  enter(d, o, boundsOffset, maskOffset, transformOffset, clipOffset) {
+  enter(d, o, maskOffset, transformOffset, clipOffset, [bx, by, bw, bh] = d.subarray(o, o + 4)) {
     const c = this.ctx;
-    const bx = d[o + boundsOffset];
-    const by = d[o + boundsOffset + 1];
-    const bw = d[o + boundsOffset + 2];
-    const bh = d[o + boundsOffset + 3];
     const t = transformOffset;
     const identity =
       d[o + t] === 1 &&
@@ -399,7 +410,7 @@ class CanvasRenderer {
       const widths = d.subarray(o + 32, o + 36);
       const r = radii(d, o + 28);
       const hasBorder = widths[0] > 0 || widths[1] > 0 || widths[2] > 0 || widths[3] > 0;
-      this.enter(d, o, 0, 4, 36, 44);
+      this.enter(d, o, 4, 36, 44);
       const fill = this.fillFor(c, d.subarray(o + 12, o + 16), d.subarray(o + 16, o + 20), d.subarray(o + 20, o + 24), x, y, w, h);
       if (d[o + 15] > 0 || d[o + 20 + 3] !== 0) {
         this.roundRect(c, x, y, w, h, r);
@@ -444,9 +455,9 @@ class CanvasRenderer {
       const [x, y, w, h] = d.subarray(o, o + 4);
       const r = radii(d, o + 16);
       const widths = d.subarray(o + 20, o + 24);
-      this.enter(d, o, 0, 4, 36, 44);
+      this.enter(d, o, 4, 36, 44);
       this.roundRect(c, x, y, w, h, r);
-      fillGradient(c, d, i, 0, 0);
+      fillSlotGradient(c, d, i, 0, 0);
       if (widths.some((width) => width > 0)) this.border(c, x, y, w, h, r, widths, d.subarray(o + 12, o + 16));
       c.restore();
     }
@@ -459,7 +470,7 @@ class CanvasRenderer {
     for (let i = start; i < start + count; i++) {
       const o = i * 40;
       const sigma = d[o + 20];
-      this.enter(d, o, 0, 8, 24, 32);
+      this.enter(d, o, 8, 24, 32);
       const color = css(d[o + 16], d[o + 17], d[o + 18], d[o + 19]);
       c.fillStyle = color;
       if (sigma > 0) {
@@ -493,7 +504,7 @@ class CanvasRenderer {
     const c = this.ctx;
     for (let i = start; i < start + count; i++) {
       const o = i * 36;
-      const { identity } = this.enter(d, o, 0, 4, 20, 28);
+      const { identity } = this.enter(d, o, 4, 20, 28);
       const surface = this.tinted(entry, d[o + 12], d[o + 13], d[o + 14]);
       c.globalAlpha = d[o + 15];
       c.imageSmoothingEnabled = !identity;
@@ -513,7 +524,7 @@ class CanvasRenderer {
       const by = d[o + 1];
       const bw = d[o + 2];
       const bh = d[o + 3];
-      const { identity } = this.enter(d, o, 0, 4, 32, 40);
+      const { identity } = this.enter(d, o, 4, 32, 40);
       c.imageSmoothingEnabled = !identity;
       const params = d.subarray(o + 20, o + 24);
       if (params[3] === 0) {
@@ -556,7 +567,7 @@ class CanvasRenderer {
       const o = i * 64;
       if (d[o + 63] !== 1) continue;
       const [bx, by, bw, bh] = d.subarray(o, o + 4);
-      const { identity } = this.enter(d, o, 0, 4, 36, 44);
+      const { identity } = this.enter(d, o, 4, 36, 44);
       c.imageSmoothingEnabled = !identity;
       const w = Math.max(1, Math.ceil(bw));
       const h = Math.max(1, Math.ceil(bh));
@@ -566,8 +577,64 @@ class CanvasRenderer {
       sc.globalCompositeOperation = "source-in";
       sc.beginPath();
       sc.rect(0, 0, w, h);
-      fillGradient(sc, d, i, bx, by);
+      fillSlotGradient(sc, d, i, bx, by);
       c.drawImage(scratch, bx, by, bw, bh);
+      c.restore();
+    }
+  }
+
+  /** 下一条路径，参数见 web/ffi.mbt 的 `js_gfx_path`。 */
+  path(data, head, scale, stroke, cap, join, x, y, width, height) {
+    let shape = this.shapes.get(data);
+    if (!shape) {
+      if (this.shapes.size >= MAX_SHAPES) this.shapes.clear();
+      shape = new Path2D(data);
+      this.shapes.set(data, shape);
+    }
+    this.paths.push({ shape, head, scale, stroke, cap, join, bounds: [x, y, width, height] });
+  }
+
+  /** 图元头的布局见着色器的 `PathSlot`；格子不用，直接让浏览器画原来的路径。 */
+  pathShapes(start, count) {
+    const d = this.inst[KIND.PATH];
+    const c = this.ctx;
+    for (const { shape, head, scale, stroke, cap, join, bounds } of this.paths.slice(start, start + count)) {
+      const o = head * 32;
+      const draw = (target, dx, dy, color) => {
+        target.save();
+        target.translate(d[o] - dx, d[o + 1] - dy);
+        target.scale(scale, scale);
+        if (stroke < 0) {
+          target.fillStyle = color;
+          target.fill(shape, d[o + 3] === 1 ? "evenodd" : "nonzero");
+        } else {
+          target.strokeStyle = color;
+          target.lineWidth = stroke;
+          target.lineCap = cap;
+          target.lineJoin = join;
+          target.miterLimit = MITER_LIMIT;
+          target.stroke(shape);
+        }
+        target.restore();
+      };
+      this.enter(d, o, 4, 12, 20, bounds);
+      if (d[o + 18] === 0) {
+        draw(c, 0, 0, css(d[o + 28], d[o + 29], d[o + 30], d[o + 19]));
+      } else {
+        // 渐变着色：先把形状画进临时画布，再按渐变用 source-in 着色
+        const x = Math.floor(bounds[0]);
+        const y = Math.floor(bounds[1]);
+        const w = Math.max(1, Math.ceil(bounds[0] + bounds[2]) - x);
+        const h = Math.max(1, Math.ceil(bounds[1] + bounds[3]) - y);
+        const scratch = makeCanvas(w, h);
+        const sc = scratch.getContext("2d");
+        draw(sc, x, y, "#fff");
+        sc.globalCompositeOperation = "source-in";
+        sc.beginPath();
+        sc.rect(0, 0, w, h);
+        fillGradient(sc, d.subarray(o + 32, o + 42), d.subarray(o + 64), x, y);
+        c.drawImage(scratch, x, y);
+      }
       c.restore();
     }
   }
@@ -579,7 +646,7 @@ class CanvasRenderer {
     const c = this.ctx;
     for (let i = start; i < start + count; i++) {
       const o = i * 36;
-      const { identity } = this.enter(d, o, 0, 4, 20, 28);
+      const { identity } = this.enter(d, o, 4, 20, 28);
       c.globalAlpha = d[o + 16];
       c.imageSmoothingEnabled = !identity;
       c.drawImage(entry.surface, d[o + 12], d[o + 13], d[o + 14], d[o + 15], d[o], d[o + 1], d[o + 2], d[o + 3]);
@@ -598,7 +665,7 @@ class CanvasRenderer {
       // 按缩放比例选 mip 层，缩小时画质更好
       const scale = Math.max(1e-6, w / image.width);
       const level = Math.min(image.levels.length - 1, Math.max(0, Math.floor(-Math.log2(scale))));
-      this.enter(d, o, 0, 4, 16, 24);
+      this.enter(d, o, 4, 16, 24);
       c.globalAlpha = d[o + 12];
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = "high";
@@ -645,7 +712,7 @@ class CanvasRenderer {
       // 先把这一块背景拷出来，再以模糊的方式画回形状里
       const copy = makeCanvas(sw, sh);
       copy.getContext("2d").drawImage(surface, sx, sy, sw, sh, 0, 0, sw, sh);
-      this.enter(d, o, 0, 8, 20, 28);
+      this.enter(d, o, 8, 20, 28);
       c.beginPath();
       const r = radii(d, o + 4);
       if (zero(r)) c.rect(d[o], d[o + 1], d[o + 2], d[o + 3]);
@@ -672,6 +739,7 @@ class CanvasRenderer {
     this.ctx = this.root;
     this.layers = [];
     this.inst = [];
+    this.paths = [];
     const c = this.ctx;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = 1;
@@ -699,6 +767,8 @@ class CanvasRenderer {
         return this.gradientQuads(start, count);
       case KIND.GRADIENT_SPRITE:
         return this.gradientSprites(arg, start, count);
+      case KIND.PATH:
+        return this.pathShapes(start, count);
     }
   }
 

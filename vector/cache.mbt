@@ -1,15 +1,12 @@
-// 矢量图形的光栅化：路径用 moon_zeno 画成覆盖率遮罩，SVG 用 Milky2018/svg
-// 渲染后取 alpha 通道。遮罩放进图集的单通道页，按单色精灵绘制（颜色在绘制时
-// 着色），和文字共用一条 GPU 管线。放不进一页的遮罩切成小块，各画一个精灵。
+// 矢量图形的缓存。路径按方格分好线段（`cells.mbt`），由着色器算覆盖率；线段太密、放不进
+// 实例缓冲的路径用 moon_zeno 画成覆盖率遮罩。SVG 用 Milky2018/svg 渲染后取 alpha 通道。
+// 遮罩放进图集的单通道页，按单色精灵绘制（颜色在绘制时着色），和文字共用一条 GPU 管线。
+// 放不进一页的遮罩切成小块，各画一个精灵。
 
 ///|
 /// 光栅化结果。没有可见像素时 `tiles` 为空。
 priv struct Raster {
   tiles : Array[RasterTile]
-  /// 整个遮罩相对绘制原点的位置（设备像素）
-  bounds : @scene.Bounds
-  /// 路径几何的精确包围盒（逻辑像素），第一次画渐变时才算
-  mut geometry : @scene.Bounds?
 }
 
 ///|
@@ -23,16 +20,31 @@ priv struct RasterTile {
 }
 
 ///|
-let empty_raster : Raster = {
-  tiles: [],
-  bounds: @scene.Bounds::new(0.0, 0.0, 0.0, 0.0),
-  geometry: None,
+let empty_raster : Raster = { tiles: [], }
+
+///|
+#derive(Eq, Hash)
+priv struct PathKey {
+  data : String
+  style : PathStyle
+  scale : UInt32
+  detail : Detail
 }
 
 ///|
-/// 路径光栅化缓存的键。原点的小数部分按 1/4 像素分档，档位不同光栅化结果不同。
+priv struct CachedPath {
+  /// 没有可见的部分时是 `None`
+  mesh : @scene.PathMesh?
+  /// 路径几何的精确包围盒（逻辑像素），第一次画渐变时才算
+  mut geometry : @scene.Bounds?
+  /// 上一次用到是第几帧，见 `@scene.Atlas::frame`
+  mut used : Int32
+}
+
+///|
+/// 路径遮罩的键。原点的小数部分按 1/4 像素分档，档位不同光栅化结果不同。
 #derive(Eq, Hash)
-priv struct PathKey {
+priv struct MaskKey {
   data : String
   style : PathStyle
   scale : UInt32
@@ -49,16 +61,21 @@ priv struct SvgKey {
 }
 
 ///|
-/// 矢量图形的光栅化缓存。缓存的图块属于某一个图集，一个图集配一个缓存。
+/// 矢量图形的缓存。缓存的图块属于某一个图集，一个图集配一个缓存。
 ///
-/// 路径放在图集可回收的页里，不再显示之后腾出来，每帧形状都不同的路径（动画中的
-/// 图表等）不会让图集一直变大。图标大小的 SVG 和字形放在一起，能和文字合成一批，
-/// 但不回收，见 `ICON_SIZE`。
+/// 不再显示的路径会清掉，每帧形状都不同的路径（动画中的图表等）不会让缓存一直变大。
+/// 路径遮罩和大的 SVG 放在图集可回收的页里；图标大小的 SVG 和字形放在一起，能和文字合成
+/// 一批，但不回收，见 `ICON_SIZE`。
 struct VectorCache {
-  paths : @hashmap.HashMap[PathKey, Raster]
+  builder : CellBuilder
+  paths : @hashmap.HashMap[PathKey, CachedPath]
+  /// 缓存的路径大约占多少个浮点数，到 `prune_paths_at` 时清掉不再显示的
+  mut path_floats : Int32
+  mut prune_paths_at : Int32
+  masks : @hashmap.HashMap[MaskKey, Raster]
   svgs : @hashmap.HashMap[SvgKey, Raster]
   /// 登记到这么多时清掉图块已经不在的
-  mut prune_paths_at : Int32
+  mut prune_masks_at : Int32
   mut prune_svgs_at : Int32
 }
 
@@ -70,15 +87,23 @@ const ICON_SIZE : Int32 = 128
 const PRUNE_FLOOR : Int32 = 256
 
 ///|
+/// 缓存的路径少于这么多个浮点数（4 MB）时不清理。
+const PATH_FLOATS_FLOOR : Int32 = 1048576
+
+///|
 /// 遮罩的像素数上限（8192 x 8192）。
 const MAX_MASK_PIXELS : Int64 = 67108864L
 
 ///|
 pub fn VectorCache::new() -> VectorCache {
   {
+    builder: CellBuilder::new(),
     paths: @hashmap.HashMap([]),
+    path_floats: 0,
+    prune_paths_at: PATH_FLOATS_FLOOR,
+    masks: @hashmap.HashMap([]),
     svgs: @hashmap.HashMap([]),
-    prune_paths_at: PRUNE_FLOOR,
+    prune_masks_at: PRUNE_FLOOR,
     prune_svgs_at: PRUNE_FLOOR,
   }
 }
@@ -123,10 +148,37 @@ fn split_position(v : Float) -> (Int32, Int32) {
 }
 
 ///|
+/// 这条缓存大约占多少个浮点数，字符串按 UTF-16 折算，再加上表项本身。
+fn CachedPath::floats(self : CachedPath, key : PathKey) -> Int32 {
+  key.data.length() / 2 +
+  32 +
+  (match self.mesh {
+    Some(mesh) => mesh.slots.length() + mesh.offsets.length()
+    None => 0
+  })
+}
+
+///|
+fn VectorCache::prune_paths(self : VectorCache, frame : Int32) -> Unit {
+  let mut floats = 0
+  self.paths.retain((key, path) => {
+    // 缓存视图会原样重放上一帧的图元，上一帧用到的也留着
+    let keep = path.used >= frame - 1
+    if keep {
+      floats += path.floats(key)
+    }
+    keep
+  })
+  self.path_floats = floats
+  self.prune_paths_at = PATH_FLOATS_FLOOR.max(floats * 2)
+}
+
+///|
 /// 把 `path` 按 `style` 画进 `scene`：路径原点位于设备像素 (`x`, `y`)，
-/// `scale` 为缩放系数（设备像素 / 逻辑像素），`background` 是填充：纯色画成单色
-/// 精灵（和文字合批），渐变画成路径精灵，渐变相对路径几何的精确包围盒（含描边，
-/// 按 `x`、`y`、`scale` 换算，不随光栅化取整）计算。
+/// `scale` 为缩放系数（设备像素 / 逻辑像素），`background` 是填充。渐变相对路径几何的
+/// 精确包围盒（含描边，按 `x`、`y`、`scale` 换算）计算。
+///
+/// 曲线按场景当前的变换放大后的精细程度拆成线段，先设好变换再调用。
 pub fn VectorCache::paint_path(
   self : VectorCache,
   path : Path,
@@ -140,61 +192,106 @@ pub fn VectorCache::paint_path(
   content_mask~ : @scene.ContentMask = @scene.unmasked,
 ) -> Unit {
   guard !path.is_empty() else { return }
-  let (ix, x_bin) = split_position(x)
-  let (iy, y_bin) = split_position(y)
   let key = {
     data: path.to_svg(),
     style,
     scale: scale.reinterpret_as_uint(),
-    x_bin,
-    y_bin,
+    detail: Detail::of(scene.transform()),
   }
-  let raster = match self.paths.get(key) {
+  let frame = atlas.frame()
+  let cached = match self.paths.get(key) {
+    Some(cached) => {
+      cached.used = frame
+      cached
+    }
+    None => {
+      let mesh = self.builder.build(key.data, style, scale, key.detail)
+      let cached = { mesh, geometry: None, used: frame, }
+      self.paths.set(key, cached)
+      self.path_floats += cached.floats(key)
+      if self.path_floats > self.prune_paths_at {
+        self.prune_paths(frame)
+      }
+      cached
+    }
+  }
+  guard cached.mesh is Some(mesh) else { return }
+  let gradient_bounds = if background is Solid(_) {
+    // 纯色用不到，不为它再算一遍几何
+    { ..mesh.bounds, x: mesh.bounds.x + x, y: mesh.bounds.y + y, }
+  } else {
+    if cached.geometry is None {
+      cached.geometry = path.geometry_bounds(style)
+    }
+    let g = cached.geometry.unwrap()
+    @scene.Bounds::new(
+      x + g.x * scale,
+      y + g.y * scale,
+      g.width * scale,
+      g.height * scale,
+    )
+  }
+  if mesh.fits(background) {
+    scene.insert_path(
+      @scene.PathPrimitive::new(
+        mesh,
+        x,
+        y,
+        background,
+        gradient_bounds,
+        content_mask~,
+      ),
+    )
+  } else {
+    self.paint_mask(
+      key, scene, atlas, x, y, scale, background, gradient_bounds, content_mask,
+    )
+  }
+}
+
+///|
+/// 把太密的路径画成遮罩：纯色画成单色精灵，渐变画成路径精灵。
+fn VectorCache::paint_mask(
+  self : VectorCache,
+  path : PathKey,
+  scene : @scene.Scene,
+  atlas : @scene.Atlas,
+  x : Float,
+  y : Float,
+  scale : Float,
+  background : @scene.Background,
+  gradient_bounds : @scene.Bounds,
+  content_mask : @scene.ContentMask,
+) -> Unit {
+  let (ix, x_bin) = split_position(x)
+  let (iy, y_bin) = split_position(y)
+  let { data, style, .. } = path
+  let key = { data, style, scale: path.scale, x_bin, y_bin, }
+  let raster = match self.masks.get(key) {
     Some(cached) if cached.reuse(atlas) => cached
     _ => {
-      let raster = rasterize_path(atlas, key.data, style, scale, x_bin, y_bin)
-      self.paths.set(key, raster)
-      if self.paths.length() > self.prune_paths_at {
-        self.prune_paths_at = prune(self.paths, atlas)
+      let raster = rasterize_path(atlas, data, style, scale, x_bin, y_bin)
+      self.masks.set(key, raster)
+      if self.masks.length() > self.prune_masks_at {
+        self.prune_masks_at = prune(self.masks, atlas)
       }
       raster
     }
   }
-  guard !raster.tiles.is_empty() else { return }
-  match background {
-    Solid(color) => insert_raster(scene, raster, ix, iy, color, content_mask)
-    LinearGradient(..) | Gradient(_) => {
-      if raster.geometry is None {
-        raster.geometry = path.geometry_bounds(style)
-      }
-      // 几何包围盒按精确的浮点原点换算：光栅化把原点取整到 1/4 像素，渐变不跟着取整
-      let gradient_bounds = match raster.geometry {
-        Some(g) =>
-          @scene.Bounds::new(
-            x + g.x * scale,
-            y + g.y * scale,
-            g.width * scale,
-            g.height * scale,
-          )
-        None =>
-          {
-            ..raster.bounds,
-            x: raster.bounds.x + Float::from_int(ix),
-            y: raster.bounds.y + Float::from_int(iy),
-          }
-      }
-      for t in raster.tiles {
-        scene.insert_path_sprite(
-          @scene.PathSprite::new(
-            t.bounds(ix, iy),
-            gradient_bounds,
-            background,
-            t.tile,
-            content_mask~,
-          ),
-        )
-      }
-    }
+  if background is Solid(color) {
+    insert_raster(scene, raster, ix, iy, color, content_mask)
+    return
+  }
+  for t in raster.tiles {
+    scene.insert_path_sprite(
+      @scene.PathSprite::new(
+        t.bounds(ix, iy),
+        gradient_bounds,
+        background,
+        t.tile,
+        content_mask~,
+      ),
+    )
   }
 }
 
@@ -308,16 +405,7 @@ fn insert_mask(
       }
     }
   }
-  {
-    tiles,
-    bounds: @scene.Bounds::new(
-      Float::from_int(left),
-      Float::from_int(top),
-      Float::from_int(width),
-      Float::from_int(height),
-    ),
-    geometry: None,
-  }
+  { tiles, }
 }
 
 ///|

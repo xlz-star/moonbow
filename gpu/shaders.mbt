@@ -149,6 +149,19 @@ let shaders_wgsl : String =
   #|  v: array<vec4<f32>, 16>,
   #|}
   #|
+  #|// 矢量路径的实例缓冲也由等长的槽组成：图元头后面跟着它的格子，排法见
+  #|// `internal/gpu_encode/path.mbt`。只有格子槽的 v[7].w 是 1。
+  #|//
+  #|// 图元头：0 (原点 x, 原点 y, 像素最大算多大, 1 是奇偶规则), 1 content_mask, 2 mask_radii,
+  #|//   3 transform, 4 (平移 x, 平移 y, 1 是渐变, 纯色的 alpha), 5 clip, 6 clip_radii, 7 纯色的 rgb
+  #|//   渐变接着一个槽，0 到 2 同 GradientSlot 的 6 到 8；再后面是色标槽，一槽 4 个色标
+  #|// 格子槽：0 矩形，1 到 6 先是线段 (起点, 终点)，再是轮廓和格子左边界的交点，一条两个
+  #|//   (y, 从这里往下绕数变多少)，7 (图元头相对本槽的位置, 线段数 + 交点条数 * 512, 绕数, 1)
+  #|//   超过 6 条时接着溢出槽，一槽 7 条。坐标都相对路径原点
+  #|struct PathSlot {
+  #|  v: array<vec4<f32>, 8>,
+  #|}
+  #|
   #|@group(0) @binding(1) var<storage, read> b_quads: array<Quad>;
   #|@group(0) @binding(2) var<storage, read> b_shadows: array<Shadow>;
   #|@group(0) @binding(3) var<storage, read> b_sprites: array<Sprite>;
@@ -158,6 +171,7 @@ let shaders_wgsl : String =
   #|@group(0) @binding(7) var<storage, read> b_backdrops: array<Backdrop>;
   #|@group(0) @binding(8) var<storage, read> b_gradient_quads: array<GradientSlot>;
   #|@group(0) @binding(9) var<storage, read> b_gradient_sprites: array<GradientSlot>;
+  #|@group(0) @binding(10) var<storage, read> b_paths: array<PathSlot>;
   #|
   #|// 精灵的图集页：单色精灵用单通道覆盖率纹理，彩色精灵用 RGBA 纹理（sRGB 编码、
   #|// 非预乘）。精灵与纹素 1:1 对齐，用 textureLoad 直接取值；有变换时双线性采样。
@@ -466,7 +480,7 @@ let shaders_wgsl : String =
   #|  return vec4<f32>(rgb + vec3<f32>(dither / 255.0), saturate(color.a * params.z + dither * 1.5 / 255.0));
   #|}
   #|
-  #|// 两类图元的缓冲不能当参数传，查色标的循环各写一份。取第一个位置大于 t 的色标，和它前
+  #|// 各类图元的缓冲不能当参数传，查色标的循环各写一份。取第一个位置大于 t 的色标，和它前
   #|// 一个插值，都不大于 t 时是最后一个的颜色；位置相同的两个色标之间没有像素，就是硬边。
   #|fn gradient_quad_color(id: u32, point: vec2<f32>, position: vec2<f32>) -> vec4<f32> {
   #|  let params = b_gradient_quads[id].v[7];
@@ -901,6 +915,135 @@ let shaders_wgsl : String =
   #|  let identity = is_identity(b_gradient_sprites[id].v[9], b_gradient_sprites[id].v[10]);
   #|  let value = sample_atlas(input.texel, identity).r;
   #|  let fill = gradient_sprite_color(id, input.local, input.position.xy);
+  #|  return vec4<f32>(fill.rgb, fill.a * value * mask);
+  #|}
+  #|
+  #|// ---- Path ----
+  #|
+  #|struct PathVarying {
+  #|  @builtin(position) position: vec4<f32>,
+  #|  @location(0) @interpolate(flat) id: u32,
+  #|  @location(1) @interpolate(flat) head: u32,
+  #|  // 一个屏幕像素在路径坐标里的宽和高
+  #|  @location(2) @interpolate(flat) pixel: vec2<f32>,
+  #|  // 相对路径原点的坐标
+  #|  @location(3) point: vec2<f32>,
+  #|}
+  #|
+  #|@vertex
+  #|fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> PathVarying {
+  #|  var out: PathVarying;
+  #|  out.id = instance_id;
+  #|  out.head = 0u;
+  #|  out.pixel = vec2<f32>(1.0);
+  #|  out.point = vec2<f32>(0.0);
+  #|  out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  #|  let info = b_paths[instance_id].v[7];
+  #|  if (info.w == 1.0) {
+  #|    let head = u32(i32(instance_id) + i32(info.x));
+  #|    let place = b_paths[head].v[0];
+  #|    let m = b_paths[head].v[3];
+  #|    let rect = b_paths[instance_id].v[0];
+  #|    out.head = head;
+  #|    out.point = rect.xy + unit_vertex(vertex_id) * rect.zw;
+  #|    out.position = to_ndc(transform_point(place.xy + out.point, m, b_paths[head].v[4]));
+  #|    let det = max(abs(m.x * m.w - m.y * m.z), 1.0e-6);
+  #|    out.pixel = min(vec2<f32>(length(m.zw), length(m.xy)) / det, vec2<f32>(place.z));
+  #|  }
+  #|  return out;
+  #|}
+  #|
+  #|// 边长为 1 的像素里，线段 ab 右边的面积；往下走为正，往上走为负。只算线段那一段高度。
+  #|fn area_right_of(a: vec2<f32>, b: vec2<f32>) -> f32 {
+  #|  let y = clamp(vec2<f32>(a.y, b.y), vec2<f32>(0.0), vec2<f32>(1.0));
+  #|  let height = y.y - y.x;
+  #|  if (height == 0.0) {
+  #|    return 0.0;
+  #|  }
+  #|  let t = clamp((y - vec2<f32>(a.y)) / (b.y - a.y), vec2<f32>(0.0), vec2<f32>(1.0));
+  #|  let x = vec2<f32>(a.x) + t * (b.x - a.x);
+  #|  let low = min(x.x, x.y);
+  #|  let high = max(x.x, x.y);
+  #|  // 接近竖直时下面的除法不准，取中点
+  #|  if (high - low < 1.0e-3) {
+  #|    return height * saturate(1.0 - 0.5 * (low + high));
+  #|  }
+  #|  // saturate(1 - x) 从 low 到 high 的平均值
+  #|  let e = min(vec2<f32>(low, high), vec2<f32>(1.0));
+  #|  let c = max(e, vec2<f32>(0.0));
+  #|  let f = e - 0.5 * c * c;
+  #|  return height * (f.y - f.x) / (high - low);
+  #|}
+  #|
+  #|fn path_color(head: u32, point: vec2<f32>, position: vec2<f32>) -> vec4<f32> {
+  #|  let info = b_paths[head].v[4];
+  #|  if (info.z == 0.0) {
+  #|    return vec4<f32>(b_paths[head].v[7].xyz, info.w);
+  #|  }
+  #|  let params = b_paths[head + 1u].v[1];
+  #|  let t = gradient_position(point, b_paths[head + 1u].v[0], params);
+  #|  let base = head + 2u;
+  #|  let count = u32(b_paths[head + 1u].v[2].y);
+  #|  for (var i = 1u; i < count; i += 1u) {
+  #|    let stop = b_paths[base + i / 4u].v[(i % 4u) * 2u + 1u];
+  #|    if (t < stop.x) {
+  #|      let j = i - 1u;
+  #|      let start = b_paths[base + j / 4u].v[(j % 4u) * 2u + 1u].x;
+  #|      return gradient_output(mix(b_paths[base + j / 4u].v[(j % 4u) * 2u],
+  #|                                 b_paths[base + i / 4u].v[(i % 4u) * 2u],
+  #|                                 saturate((t - start) * stop.y)), params, position);
+  #|    }
+  #|  }
+  #|  let last = count - 1u;
+  #|  return gradient_output(b_paths[base + last / 4u].v[(last % 4u) * 2u], params, position);
+  #|}
+  #|
+  #|// 格子 `id` 的第 `i` 条
+  #|fn path_item(id: u32, i: u32) -> vec4<f32> {
+  #|  if (i < 6u) {
+  #|    return b_paths[id].v[i + 1u];
+  #|  }
+  #|  return b_paths[id + 1u + (i - 6u) / 7u].v[(i - 6u) % 7u];
+  #|}
+  #|
+  #|@fragment
+  #|fn fs_path(input: PathVarying) -> @location(0) vec4<f32> {
+  #|  let id = input.id;
+  #|  let head = input.head;
+  #|  let aa = pixels_per_local(input.point);
+  #|  let place = b_paths[head].v[0];
+  #|  let local = place.xy + input.point;
+  #|  let mask = coverage(local, b_paths[head].v[1], b_paths[head].v[2], aa,
+  #|                      input.position.xy, b_paths[head].v[5], b_paths[head].v[6]);
+  #|  if (mask <= 0.0) {
+  #|    return vec4<f32>(0.0);
+  #|  }
+  #|  // 换到以像素左上角为原点、像素边长为 1 的坐标
+  #|  let scale = vec4<f32>(1.0 / input.pixel, 1.0 / input.pixel);
+  #|  let corner = input.point - 0.5 * input.pixel;
+  #|  let origin = vec4<f32>(corner, corner);
+  #|  let info = b_paths[id].v[7];
+  #|  let lines = u32(info.y) % 512u;
+  #|  let count = lines + u32(info.y) / 512u;
+  #|  var winding = info.z;
+  #|  for (var i = 0u; i < lines; i += 1u) {
+  #|    let line = (path_item(id, i) - origin) * scale;
+  #|    winding += area_right_of(line.xy, line.zw);
+  #|  }
+  #|  for (var i = lines; i < count; i += 1u) {
+  #|    let cut = path_item(id, i);
+  #|    // 像素里在交点以下的部分
+  #|    let below = saturate(vec2<f32>(1.0) - (cut.xz - vec2<f32>(corner.y)) * scale.y);
+  #|    winding += dot(below, cut.yw);
+  #|  }
+  #|  var value = min(abs(winding), 1.0);
+  #|  if (place.w == 1.0) {
+  #|    value = abs(winding - 2.0 * floor(0.5 * winding + 0.5));
+  #|  }
+  #|  if (value <= 0.0) {
+  #|    return vec4<f32>(0.0);
+  #|  }
+  #|  let fill = path_color(head, local, input.position.xy);
   #|  return vec4<f32>(fill.rgb, fill.a * value * mask);
   #|}
   #|

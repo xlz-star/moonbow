@@ -28,8 +28,10 @@
 #include "fs_gradient_quad.h"
 #include "vs_gradient_sprite.h"
 #include "fs_gradient_sprite.h"
+#include "vs_path.h"
+#include "fs_path.h"
 
-// 与 WGSL 的实例缓冲 t1..t9 一一对应。t0 留给采样纹理。
+// 与 WGSL 的实例缓冲 t1..t10 一一对应。t0 留给采样纹理。
 #define SHADERS(kind) {vs_##kind, sizeof(vs_##kind), fs_##kind, sizeof(fs_##kind)}
 static const struct {
   const BYTE *vs;
@@ -39,7 +41,7 @@ static const struct {
 } shaders[] = {
     SHADERS(quad), SHADERS(shadow), SHADERS(sprite),
     SHADERS(poly_sprite), SHADERS(image), SHADERS(path_sprite), SHADERS(backdrop),
-    SHADERS(gradient_quad), SHADERS(gradient_sprite)};
+    SHADERS(gradient_quad), SHADERS(gradient_sprite), SHADERS(path)};
 
 typedef struct {
   ID3D11VertexShader *vs;

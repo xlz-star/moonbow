@@ -31,7 +31,7 @@ function d3d11Shaders() {
   const dir = path.join(root, `dxbc-${hash.slice(0, 16)}`);
   fs.mkdirSync(dir, { recursive: true });
   const kinds = ["quad", "shadow", "sprite", "poly_sprite", "image", "path_sprite", "backdrop",
-    "gradient_quad", "gradient_sprite"];
+    "gradient_quad", "gradient_sprite", "path"];
   for (const kind of kinds) {
     for (const stage of ["vs", "ps"]) {
       const entry = `${stage === "vs" ? "vs" : "fs"}_${kind}`;
