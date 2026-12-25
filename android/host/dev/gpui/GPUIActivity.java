@@ -210,6 +210,8 @@ public class GPUIActivity extends Activity implements SurfaceHolder.Callback2,
         };
         view.getHolder().addCallback(this);
         view.setFocusableInTouchMode(true);
+        // 画布得到键盘焦点时，系统默认给整个 View 罩一层高亮。焦点由框架自己画
+        view.setDefaultFocusHighlightEnabled(false);
         root.addView(view);
         // 原生视图放在画布上方的透明容器里；触摸先问框架该交给谁
         platformViews = new GPUIPlatformViews(this, platformListener);
