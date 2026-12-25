@@ -2,16 +2,19 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.13.0、CLI 0.14.0（2026-12-25）
 
 **升级前先看**
 
+- 清单里写着 `<0.13.0` 的第三方插件要换成适配的版本，否则构建时报版本范围不符。`moonbow_secure_storage` 用 0.5.0，接口和已保存的数据不变。
 - `Window::paint_path` 画出来的不再是精灵。测试里用 `window.scene().sprites()`、`path_sprites()` 找路径的，改用 `window.scene().paths()`，范围是 `path.bounds()`。
 - `@scene.PrimitiveKind` 新增 `Path`，自己对它做完整匹配的代码要补上这一种。
 
 **新增**
 
 - 矢量路径改由 GPU 画：跟着元素的变换放大时边缘仍然清晰，位置可以是任意小数，每帧都变的图表和手写笔迹快很多（200 点的折线每帧的 CPU 开销从 1.4 毫秒降到 0.2 毫秒，1000 点的手写从 108 毫秒降到 2 毫秒）。写法不变。
+- 独立插件 `moonbow_webview` 0.1.0：用系统自带的 WebView 显示网页，支持 iOS、macOS、Android、鸿蒙和 Windows，带跳转拦截、脚本调用、消息通道和 Cookie。
+- CLI：`mb create` 新建的应用使用框架 0.13.x。
 
 **修复**
 

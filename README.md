@@ -17,7 +17,7 @@ moonbow run --watch
 
 要链接自己编译的 C、Go、Rust 静态库，在插件清单里写 `static_libs`，各平台、各 ABI 一份，见[接入 C 库](docs/native-libs.md)。
 
-安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.12.x 用它的 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.13.x 用它的 0.5.x，0.12.x 用 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
@@ -537,7 +537,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.12.0",
+  "xlz-star/moonbow@0.13.0",
 }
 ```
 

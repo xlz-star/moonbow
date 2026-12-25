@@ -92,7 +92,7 @@ function parseManifest(data, where, own = false) {
     if (key !== "moonbow" && !PLATFORMS.includes(key)) fail(`${where}：未知字段 ${key}`);
   }
   if (!(own && data.moonbow === undefined) && (typeof data.moonbow !== "string" || !parseRange(data.moonbow))) {
-    fail(`${where}：moonbow 字段必填，写兼容的框架版本范围，例如 ">=0.12.0 <0.13.0"`);
+    fail(`${where}：moonbow 字段必填，写兼容的框架版本范围，例如 ">=0.13.0 <0.14.0"`);
   }
   const manifest = { moonbow: data.moonbow, platforms: {} };
   for (const platform of PLATFORMS) {

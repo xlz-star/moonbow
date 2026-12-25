@@ -6,7 +6,7 @@
 - [触摸、文字选择和原生视图嵌入](touch-and-platform-views.md)
 - [国际化](i18n.md)
 
-适用于框架 0.12.x，Android 10（API 29）及以上，需要 OpenGL ES 3.0。读屏、编辑菜单、放大镜不需要 AndroidX：`GPUIActivity` 继承的是 `android.app.Activity`。
+适用于框架 0.13.x，Android 10（API 29）及以上，需要 OpenGL ES 3.0。读屏、编辑菜单、放大镜不需要 AndroidX：`GPUIActivity` 继承的是 `android.app.Activity`。
 
 ## 文件
 
