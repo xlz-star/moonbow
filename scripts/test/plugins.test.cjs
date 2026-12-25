@@ -1,5 +1,6 @@
 // node --test scripts/test/*.test.cjs：插件收集（依赖闭包、清单校验、版本范围、锁文件）和 Android 生成。
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -253,6 +254,30 @@ test("自带的静态库：路径从包目录算，按目标换占位符，找�
   put("_build/other/main.exe", "linked");
   plugins.relinkIfChanged(other, []);
   assert.deepEqual(fs.readdirSync(other), ["main.exe"]);
+});
+
+test("macOS 最低版本：只删掉要求更高系统的目标文件和程序", { skip: process.platform !== "darwin" }, (t) => {
+  const build = fs.mkdtempSync(path.join(os.tmpdir(), "macos target-"));
+  t.after(() => fs.rmSync(build, { recursive: true, force: true }));
+  const source = path.join(build, "main.c");
+  fs.writeFileSync(source, "int main(void) { return 0; }");
+  const compile = (version) => {
+    execFileSync("cc", [`-mmacosx-version-min=${version}`, "-c", source, "-o", path.join(build, `${version}.o`)]);
+    execFileSync("cc", [`-mmacosx-version-min=${version}`, source, "-o", path.join(build, `${version}.exe`)]);
+  };
+  for (const version of ["11.0", "12.0", "12.4"]) compile(version);
+  const left = () => fs.readdirSync(build).filter((name) => !name.endsWith(".c")).sort();
+  const before = process.env.MACOSX_DEPLOYMENT_TARGET;
+  t.after(() => {
+    if (before === undefined) delete process.env.MACOSX_DEPLOYMENT_TARGET;
+    else process.env.MACOSX_DEPLOYMENT_TARGET = before;
+  });
+  process.env.MACOSX_DEPLOYMENT_TARGET = "12.3";
+  assert.deepEqual(plugins.macosTarget(build), { MACOSX_DEPLOYMENT_TARGET: "12.3" });
+  assert.deepEqual(left(), ["11.0.exe", "11.0.o", "12.0.exe", "12.0.o"]);
+  delete process.env.MACOSX_DEPLOYMENT_TARGET;
+  assert.deepEqual(plugins.macosTarget(build), { MACOSX_DEPLOYMENT_TARGET: "11.0" });
+  assert.deepEqual(left(), ["11.0.exe", "11.0.o"]);
 });
 
 test("自带的静态库：清单校验", () => {

@@ -516,6 +516,42 @@ function removeExecutables(build) {
   for (const file of listFiles(build)) if (file.endsWith(".exe")) fs.unlinkSync(file);
 }
 
+// 和 moon 自带的运行库相同
+const MACOS_TARGET = "11.0";
+
+// Mach-O 文件里写的最低系统版本，例如 [11, 0]。没有写时返回 undefined。
+function machOTarget(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const head = Buffer.alloc(32);
+    if (fs.readSync(fd, head, 0, 32, 0) < 32 || head.readUInt32LE(0) !== 0xfeedfacf) return undefined;
+    const commands = Buffer.alloc(head.readUInt32LE(20));
+    fs.readSync(fd, commands, 0, commands.length, 32);
+    for (let i = head.readUInt32LE(16), at = 0; i > 0; i--, at += commands.readUInt32LE(at + 4)) {
+      // LC_BUILD_VERSION
+      if (commands.readUInt32LE(at) === 0x32) return [commands.readUInt16LE(at + 14), commands[at + 13]];
+    }
+    return undefined;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// 不指定最低系统版本时 clang 用本机的版本，构建出的应用在旧一点的 macOS 上打不开。moon 不会因为环境变量变了
+// 重新编译，所以先删掉要求更高版本的产物，例如直接运行 moon build 留下的。
+function macosTarget(build) {
+  const target = process.env.MACOSX_DEPLOYMENT_TARGET || MACOS_TARGET;
+  const [major, minor = 0] = target.split(".").map(Number);
+  if (fs.existsSync(build)) {
+    for (const file of listFiles(build)) {
+      if (!/\.(?:o|exe)$/.test(file)) continue;
+      const found = machOTarget(file);
+      if (found && (found[0] > major || (found[0] === major && found[1] > minor))) fs.unlinkSync(file);
+    }
+  }
+  return { MACOSX_DEPLOYMENT_TARGET: target };
+}
+
 // 平台脚本读的内容：路径都解析成绝对路径。
 function resultFor(platform, plugins) {
   return plugins
@@ -607,8 +643,11 @@ function desktopEnv(result) {
     if (extra.length) env._LINK_ = [process.env._LINK_, ...extra.map((arg) => `"${arg}"`)].filter(Boolean).join(" ");
     return env;
   }
-  const linker = size ? mapLinker(cc, size) : {};
-  if (!result.plugins.length) return linker;
+  const shared = {
+    ...(result.platform === "macos" ? macosTarget(path.join(result.app, "_build/native")) : {}),
+    ...(size ? mapLinker(cc, size) : {}),
+  };
+  if (!result.plugins.length) return shared;
   const root = frameworkRoot();
   const flags = result.ldflags.join(" ");
   const key = crypto.createHash("sha256").update(JSON.stringify([cc, root, flags])).digest("hex").slice(0, 16);
@@ -620,7 +659,7 @@ function desktopEnv(result) {
   const archive = path.isAbsolute(ar) ? ar : execFileSync("sh", ["-c", 'command -v "$1"', "sh", ar], { encoding: "utf8" }).trim();
   return {
     MOON_CC: file, MOON_AR: archive, MOONBOW_DESKTOP_CC: cc, MOONBOW_ROOT: root, MOONBOW_PLUGIN_LDFLAGS: flags,
-    MOONBOW_PLUGIN_STATIC_LIBS: libs.join("\n"), ...linker,
+    MOONBOW_PLUGIN_STATIC_LIBS: libs.join("\n"), ...shared,
   };
 }
 
@@ -731,7 +770,7 @@ function main(argv) {
 
 module.exports = {
   PluginError, satisfies, parseManifest, closure, discover, checkConflicts, lockRecord,
-  describeChange, syncLock, linkFlags, staticLibs, relinkIfChanged, resultFor, prepare, readLock,
+  describeChange, syncLock, linkFlags, staticLibs, relinkIfChanged, macosTarget, resultFor, prepare, readLock,
 };
 
 if (require.main === module) {
