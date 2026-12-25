@@ -2,10 +2,12 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.12.0、CLI 0.13.0（2026-12-25）
 
-**不兼容的改动**
+**升级前先看**
 
+- 框架和 CLI 要一起升级，桌面打包两边都要新版。
+- 清单里写着 `<0.12.0` 的第三方插件要换成适配的版本，否则构建时报版本范围不符。`moonbow_secure_storage` 用 0.4.0，接口和已保存的数据不变。
 - 框架的原生库改名：Android 和鸿蒙的 `libgpui.so` 改为 `libmoonbow.so`，iOS 构建中间的 `libgpui_moon.a` 改为 `libmoonbow.a`。升级后第一次运行 `mb build`、`mb run` 或 `mb plugins` 时，会自动更新应用 `ohos/`、`ios/` 工程里的旧名字并列出改过的文件，请一起提交。升级后直接在 Xcode 里构建之前，也要先运行一次。
 - 以下情况要自己改：
   - 自己复制了 Android 或鸿蒙宿主文件的工程，把宿主文件和库一起更新。

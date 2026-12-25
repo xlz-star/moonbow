@@ -294,7 +294,7 @@ fn starter_config(
 
 ///|
 /// 起始代码按这个版本写成。新项目用同一个 minor 里最新的补丁版，见 `newest_patch`。
-const FRAMEWORK_VERSION : String = "0.11.2"
+const FRAMEWORK_VERSION : String = "0.12.0"
 
 ///|
 /// `x.y.z` 拆成 `x.y` 和 `z`，预发布版本等其他写法返回 `None`。

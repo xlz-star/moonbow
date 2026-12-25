@@ -1,6 +1,6 @@
 name = "xlz-star/moonbow"
 
-version = "0.11.2"
+version = "0.12.0"
 
 readme = "README.md"
 
