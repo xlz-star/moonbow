@@ -2,6 +2,12 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 未发布
+
+**新增**
+
+- [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：教 AI 用 Moonbow 写界面、不开窗口测试和看画面、打包。源文件在 `skills/moonbow/`，下载方法见 README 的“Moonbow CLI”。
+
 ## 框架 0.13.0、CLI 0.14.0（2026-12-25）
 
 **升级前先看**

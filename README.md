@@ -277,6 +277,13 @@ moonbow upgrade                # 更新项目中的框架依赖
 
 `moonbow upgrade` 只更新当前项目的框架依赖。更新命令行工具请重新执行对应的 `moon install`。设备选择、构建产物和已有移动工程的接入方式见 [CLI 手册](https://github.com/xlz-star/moonbow/tree/main/cli)。
 
+**让 AI 写 Moonbow 应用**时，给它装上 [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：开发流程、容易写错的规则、不开窗口就能看到界面的办法，以及带测试的完整示例。接口和教程它直接查项目里装好的那份框架，版本不会错位。在应用根目录下载，目录换成所用工具读取 skill 的位置：
+
+```bash
+mkdir -p .claude/skills
+moonx moonbit-community/skills download xlz-star/moonbow --extract .claude/skills/moonbow
+```
+
 ### 打包与发布
 
 打包对齐 Flutter 的体验，详细选项见 [CLI 手册的“打包”](https://github.com/xlz-star/moonbow/tree/main/cli#打包)：
@@ -3221,11 +3228,13 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 3. **README.md**：核对依赖示例里的版本号、支持的平台、特性、包一览、示例和限制。`docs/` 里“适用于框架”的版本和插件的版本范围示例一起改，CLI 命令有变化时更新 `cli/README.md`。
 4. **查漏**：用 `rg -F '旧版本号'` 搜一遍。
 5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。
-6. **发布**：提交并推送，先发框架，再发 CLI。第一次发布前用 `moon login` 登录 mooncakes。
+6. **skill**：框架升 minor，或 `skills/moonbow/` 里写到的接口、命令有变化时，更新它和开头写的适用版本。`references/` 里的示例放进 `mb create` 新建的应用，`mb test` 要能通过。版本号和框架用同一个 minor，已发布的版本不能覆盖。
+7. **发布**：提交并推送，先发框架，再发 CLI，最后发 skill。第一次发布前用 `moon login` 登录 mooncakes。
 
 ```bash
 moon publish
 (cd cli && moon publish)
+moonx moonbit-community/skills --moon-home ~/.moon publish skills/moonbow --version x.y.z
 ```
 
 ## 现状与路线
