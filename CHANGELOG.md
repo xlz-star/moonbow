@@ -6,7 +6,16 @@
 
 **新增**
 
-- [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：教 AI 用 Moonbow 写界面、不开窗口测试和看画面、打包。源文件在 `skills/moonbow/`，下载方法见 README 的“Moonbow CLI”。
+- [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：教 AI 用 Moonbow 写界面、不开窗口测试和看画面、打包。源文件在 `skills/moonbow/`，用 `npx skills add xlz-star/moonbow` 安装，其他装法见 README 的“Moonbow CLI”。
+
+**改进**
+
+- 示例改用现在的写法：界面导出 `mount_*` 给各平台入口共用，控件和颜色用 `kit`，跟随系统的深浅色，多步流程用 `async`。`examples/snapshot` 输出 PNG，不再是 BMP。
+- agent_chat：文件选择用框架的对话框，点系统通知切到对应的线程，图标按钮都有读屏名字。
+
+**修复**
+
+- agent_chat：分支还没推送时直接创建 PR，只推送一次，不再反复推送。
 
 ## 框架 0.13.0、CLI 0.14.0（2026-12-25）
 

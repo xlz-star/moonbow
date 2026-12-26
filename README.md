@@ -77,7 +77,7 @@ moonbow run --watch
 
 ### 待办页构建一帧场景
 
-使用[触屏待办视图](examples/showcase) `Todo::touch`，固定逻辑视口为 402 × 780，缩放 3 倍。每项连续预热 24 帧，再测 500 帧。P50 是中位数，P99 是第 99 百分位，耗时越低越好。
+使用基准自带的[触屏待办视图](tools/mobile_bench/todo.mbt.in)，固定逻辑视口为 402 × 780，缩放 3 倍。每项连续预热 24 帧，再测 500 帧。P50 是中位数，P99 是第 99 百分位，耗时越低越好。
 
 | 操作 | iOS P50 (µs) | iOS P99 (µs) | Android P50 (µs) | Android P99 (µs) | 鸿蒙 P50 (µs) | 鸿蒙 P99 (µs) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -277,7 +277,15 @@ moonbow upgrade                # 更新项目中的框架依赖
 
 `moonbow upgrade` 只更新当前项目的框架依赖。更新命令行工具请重新执行对应的 `moon install`。设备选择、构建产物和已有移动工程的接入方式见 [CLI 手册](https://github.com/xlz-star/moonbow/tree/main/cli)。
 
-**让 AI 写 Moonbow 应用**时，给它装上 [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：开发流程、容易写错的规则、不开窗口就能看到界面的办法，以及带测试的完整示例。接口和教程它直接查项目里装好的那份框架，版本不会错位。在应用根目录下载，目录换成所用工具读取 skill 的位置：
+**让 AI 写 Moonbow 应用**时，给它装上 [moonbow skill](https://mooncakes.io/skills/xlz-star/moonbow)：开发流程、容易写错的规则、不开窗口就能看到界面的办法，以及带测试的完整示例。接口和教程它直接查项目里装好的那份框架，版本不会错位。在应用根目录运行，两种装法任选一种：
+
+```bash
+npx skills add xlz-star/moonbow
+```
+
+需要 Node.js。它从 GitHub 上的本仓库取最新的 skill，按提示选择所用的工具（Claude Code、Codex、Cursor 等），装进各工具读取 skill 的目录；`-g` 装给当前用户的所有项目，更新用 `npx skills update moonbow`。
+
+没有 Node.js 时用 MoonBit 自带的 `moonx` 从 Mooncakes 下载，目录换成所用工具读取 skill 的位置：
 
 ```bash
 mkdir -p .claude/skills
@@ -389,16 +397,12 @@ ANDROID_ABI=x86_64 scripts/android.sh run        # x86_64 模拟器
 
 #### 在自己的应用中使用
 
-以 [android_todo](examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/moonbow/android`、`xlz-star/moonbow/ui`、`xlz-star/moonbow/scene` 和 `xlz-star/moonbow/examples/showcase`。把 `Todo::touch` 换成自己的根视图即可复用桌面或 iOS 的业务代码。
+以 [android_todo](examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/moonbow/android`、`xlz-star/moonbow/ui` 和 `xlz-star/moonbow/examples/showcase`。`mount_todo(window, app)` 登记按键、跟随系统的深浅色、设置根视图，各平台的入口都调用它；换成自己应用的同类函数，就能复用桌面或 iOS 的业务代码。
 
 ```moonbit
 ///|
 fn main {
-  let app = @ui.App::new()
-  @showcase.bind_todo_keys(app)
-  @android.run(app, background=@scene.rgb(0xF8FAFCU), (window, app) => {
-    window.set_root(app.new_entity(@showcase.Todo::touch))
-  })
+  @android.run(@ui.App::new(), @showcase.mount_todo)
 }
 ```
 
@@ -2121,7 +2125,7 @@ test "浅色和深色、鼠标和触屏下都能加一" {
 
 `testing` 建立在下面这些更底层的接口上，需要时也可以直接用：`Window::new(app)` 创建不接平台层的窗口，照样布局、绘制、分发事件；`window.dispatch_mouse_event`、`dispatch_key_down`、`dispatch_ime_commit` 注入输入；`app.set_clock` 换时钟；`app.set_deterministic_background(种子)` 让后台任务在当前线程执行；`window.set_inspect(true)` 之后 `window.inspect()` 返回元素树。
 
-要看画出来的像素，用 `window.scene()` 里的图元（`quads()` 等），或者 `@gpu.render_offscreen(scene, atlas, 背景色, 宽, 高)` 得到 RGBA 像素。完整例子见 `examples/snapshot`：它渲染一个视图并写成 BMP 文件。这个仓库里的界面改动都是这样截图核对的，不用打开窗口。
+要看画出来的像素，用 `window.scene()` 里的图元（`quads()` 等），或者 `@gpu.render_offscreen(scene, atlas, 背景色, 宽, 高)` 得到 RGBA 像素。完整例子见 `examples/snapshot`：它渲染一个视图并写成 PNG 文件。这个仓库里的界面改动都是这样截图核对的，不用打开窗口。
 
 ### 15. 组件库：kit
 
@@ -3186,11 +3190,11 @@ fn machine_prefix() -> Bytes? {
 | `web_counter`、`web_lab` | 浏览器里的计数器；文本框、密码框、多指手势和拖放文件的验收页 | `scripts/web.sh serve examples/web_counter 8000` |
 | `macos_host`、`desktop_host` | 读屏、菜单栏、托盘、通知、自绘标题栏、原生视图和触控板手势，前者只在 macOS 上运行 | `moon run examples/desktop_host --target native` |
 | `ios_embed`、`android_embed`、`ohos_embed` | 移动端的双指手势、文字选择和 WebView | `scripts/ios.sh run examples/ios_embed`、`scripts/android.sh run examples/android_embed`、`scripts/ohos.sh hap examples/ohos_embed` |
-| `snapshot` | 离屏渲染一个视图并写成 BMP；`motion` 用假时钟画出动画进行到某一毫秒的样子；`kit`、`kit-dark`（加 `-rtl` 从右往左）是组件库展示页，`kit/7` 截第 7 页的整页，`kit-interact` 经由真实输入打开弹出框、显示提示气泡和焦点环 | `moon run examples/snapshot --target native -- out.bmp 2 todo` |
+| `snapshot` | 离屏渲染一个视图并写成 PNG，视图名加 `-dark` 换成深色；`motion` 用假时钟画出动画进行到某一毫秒的样子；`kit`（加 `-rtl` 从右往左）是组件库展示页，`kit/7` 截第 7 页的整页，`kit-interact` 经由真实输入打开弹出框、显示提示气泡和焦点环 | `moon run examples/snapshot --target native -- out.png 2 todo` |
 | `agent_chat` | 完整的应用：和 ACP agent 对话的桌面客户端，详见下文 | `moon run examples/agent_chat --target native -- [目录...]` |
 | `frame_bench`、`text_bench`、`highlight_bench`、`table_bench` | 每帧重建、文字排版、语法高亮和表格滚动的基准测试 | `moon run examples/frame_bench --target native --release` |
 
-`examples/showcase` 是 `hello_window`、`counter`、`todo` 共用的视图代码，读起来比 agent_chat 简单，适合作为第一份参考。
+`examples/showcase` 是 `hello_window`、`counter`、`todo` 和手机、网页入口共用的视图代码：每个示例导出一个 `mount_*(window, app)`，各平台的 `main` 只调用它。读起来比 agent_chat 简单，适合作为第一份参考。
 
 **agent_chat** 是这个框架目前最大的应用，参考 T3 Code 和 Orca 的界面：
 
@@ -3198,9 +3202,9 @@ fn machine_prefix() -> Bytes? {
 - **线程**：按项目文件夹分组，可以为每个线程开独立的 git worktree；支持分叉和旁聊，可以重命名、归档、置顶。macOS 用 Cmd+K 搜索，Windows 和 Linux 用 Ctrl+K。新建线程、切换面板和提交等快捷键也相应使用 Cmd 或 Ctrl。
 - **对话**：可折叠的工作过程、工具调用详情、插话，以及编辑旧消息后回退重发。
 - **改动**：改动面板带语法高亮和词级 diff，可以给 diff 加批注，可以提交、推送、开 PR。
-- **系统集成**：附件（粘贴、拖放）、系统通知；重启后自动恢复线程。
+- **系统集成**：附件（粘贴、拖放、系统文件选择框）；系统通知，点通知切到对应的线程（macOS 上要用打包的 `.app`）；重启后自动恢复线程。
 
-Windows 下用系统 PowerShell 选择文件和浏览非 Git 目录。工作树、快照和差异预览需要 Git for Windows，默认查找 `%ProgramFiles%\Git\bin\sh.exe`，自定义安装时把 `sh.exe` 加入 `PATH`。Linux 下选择文件需要 `zenity`。各平台都从 `PATH` 查找已安装的 agent，Windows 可以直接使用 npm 安装的 `.cmd` 命令。
+Windows 下用系统 PowerShell 浏览非 Git 目录。工作树、快照和差异预览需要 Git for Windows，默认查找 `%ProgramFiles%\Git\bin\sh.exe`，自定义安装时把 `sh.exe` 加入 `PATH`。Linux 下选择文件需要桌面门户或 `zenity`。各平台都从 `PATH` 查找已安装的 agent，Windows 可以直接使用 npm 安装的 `.cmd` 命令。
 
 `scripts/bundle-agent-chat.sh` 把它打包成 `dist/Agent Chat.app`。macOS 窗口程序在链接时会移除未使用的代码。打包脚本还会在签名前去掉应用副本里的符号，调试时用 `_build` 里的原始可执行文件。
 

@@ -45,4 +45,4 @@ app.set_text_scale(1.0) // 应用自己定，之后不再跟随系统
 t.set_text_scale(1.3) // 运行中改，等于系统设置变了
 ```
 
-看大字号下的画面：`moon run examples/snapshot --target native -- out.bmp 1 kit/0 0 2`，最后一个参数是文字倍数。
+看大字号下的画面：`moon run examples/snapshot --target native -- out.png 1 kit/0 0 2`，最后一个参数是文字倍数。
