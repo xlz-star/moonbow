@@ -230,9 +230,7 @@ fn file_page_view(view : FileView, cx : @ui.Context[Workspace]) -> @ui.Div {
     .pr(8.0)
     .border_b(1.0)
     .border_color(border)
-    .child(
-      @icons.icon(file_icon(basename(path))).size(14.0).text_color(text_subtle),
-    )
+    .child(glyph(file_icon(basename(path))).size(14.0).text_color(text_subtle))
     .child(
       @ui.div()
       .flex_1()
@@ -245,7 +243,19 @@ fn file_page_view(view : FileView, cx : @ui.Context[Workspace]) -> @ui.Div {
   // Markdown 文件：在渲染结果和源码之间切换
   if view.markdown is Some(_) {
     header.child(
-      icon_button("file-preview", if view.preview { FileText } else { Eye })
+      icon_button(
+        "file-preview",
+        if view.preview {
+          FileText
+        } else {
+          Eye
+        },
+        if view.preview {
+          "看源码"
+        } else {
+          "看渲染结果"
+        },
+      )
       .size(24.0)
       .on_click(
         cx.listener((this, _, _, cx) => {
@@ -260,18 +270,14 @@ fn file_page_view(view : FileView, cx : @ui.Context[Workspace]) -> @ui.Div {
   }
   header
   .child(
-    icon_button("file-copy-path", Copy)
+    icon_button("file-copy-path", Copy, "复制路径")
     .size(24.0)
     .on_click(cx.listener((this, _, _, cx) => this.copy_file_path(path, cx))),
   )
   .child(
-    icon_button("file-open", ExternalLink)
+    icon_button("file-open", ExternalLink, "用默认程序打开")
     .size(24.0)
-    .on_click(
-      cx.listener((_, _, _, _) => {
-        (@process.spawn(@host.opener(), [path]) catch { _ => return }) |> ignore
-      }),
-    ),
+    .on_click((_, _, _) => @process.open(path)),
   )
   |> ignore
   let body = match view.content {
@@ -285,7 +291,7 @@ fn file_page_view(view : FileView, cx : @ui.Context[Workspace]) -> @ui.Div {
       .gap(8.0)
       .text_size(13.0)
       .text_color(text_subtle)
-      .child(@icons.icon(File).size(24.0))
+      .child(glyph(File).size(24.0))
       .child(message)
     Picture(path) =>
       @ui.div()
@@ -294,6 +300,7 @@ fn file_page_view(view : FileView, cx : @ui.Context[Workspace]) -> @ui.Div {
       .p(16.0)
       .child(
         @ui.img(@ui.ImageSource::File(path))
+        .alt(basename(path))
         .w_full()
         .object_fit(ScaleDown)
         .fallback(

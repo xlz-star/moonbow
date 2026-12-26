@@ -44,8 +44,13 @@ fn Workspace::sidebar(self : Workspace, cx : @ui.Context[Workspace]) -> @ui.Div 
       }),
     )
   }
-  let mode = (id : String, icon : @icons.IconName, value : GroupMode) => {
-    let button = icon_button(id, icon)
+  let mode = (
+    id : String,
+    icon : @icons.IconName,
+    label : String,
+    value : GroupMode,
+  ) => {
+    let button = icon_button(id, icon, label)
       .size(24.0)
       .on_click(
         cx.listener((this, _, _, cx) => {
@@ -72,8 +77,8 @@ fn Workspace::sidebar(self : Workspace, cx : @ui.Context[Workspace]) -> @ui.Div 
     .child(@ui.div().flex_1())
   if self.sidebar_tab is Threads {
     tabs
-    .child(mode("group-project", FolderTree, ByProject))
-    .child(mode("group-status", ListTree, ByStatus))
+    .child(mode("group-project", FolderTree, "按项目分组", ByProject))
+    .child(mode("group-status", ListTree, "按状态分组", ByStatus))
     |> ignore
   }
   let body = match self.sidebar_tab {
@@ -97,13 +102,13 @@ fn Workspace::sidebar(self : Workspace, cx : @ui.Context[Workspace]) -> @ui.Div 
     .pr(10.0)
     .child(@ui.div().flex_1().font_weight(600).child("Agent Chat"))
     .child(
-      icon_button("add-project", FolderPlus).on_click(
-        cx.listener((this, _, _, cx) => this.pick_project(cx)),
+      icon_button("add-project", FolderPlus, "添加项目").on_click(
+        cx.listener((_, _, window, cx) => pick_project(window, cx)),
       ),
     )
     .child(
       // 在当前线程的项目里开新线程
-      icon_button("new-thread", Plus).on_click(
+      icon_button("new-thread", Plus, "新线程").on_click(
         cx.listener((this, _, _, cx) => {
           this.open_thread(this.threads[this.active].project, false, cx)
         }),
@@ -235,13 +240,11 @@ fn section_header(
         cx.notify()
       }),
     )
-    .child(
-      @icons.icon(if open { ChevronDown } else { ChevronRight }).size(13.0),
-    )
+    .child(glyph(if open { ChevronDown } else { ChevronRight }).size(13.0))
     |> ignore
   }
   header
-  .child(@icons.icon(icon).size(14.0))
+  .child(glyph(icon).size(14.0))
   .child(
     @ui.div()
     .flex_1()
@@ -361,14 +364,24 @@ fn Workspace::thread_row(
     }
     column
   }
-  row.child(@icons.icon(icon).size(14.0).text_color(color)).child(title)
+  let state_icon = @icons.icon(icon).size(14.0).text_color(color)
+  row
+  .child(
+    if thread.archived {
+      state_icon.alt("已归档")
+    } else if label.is_empty() || two_line {
+      state_icon.decorative()
+    } else {
+      state_icon.alt(label)
+    },
+  )
+  .child(title)
   |> ignore
   if self.multi_agent() {
     row.child(agent_label(chat.agent_spec.name)) |> ignore
   }
   if chat.branch() is Some(_) {
-    row.child(@icons.icon(GitBranch).size(12.0).text_color(text_subtle))
-    |> ignore
+    row.child(glyph(GitBranch).size(12.0).text_color(text_subtle)) |> ignore
   }
   if thread.unread {
     row.child(@ui.div().flex_none().size(7.0).rounded(3.5).bg(accent)) |> ignore
@@ -376,7 +389,11 @@ fn Workspace::thread_row(
   if !renaming {
     if hovered {
       row.child(
-        icon_button("thread-more-\{index}", Ellipsis)
+        icon_button(
+          "thread-more-\{index}",
+          Ellipsis,
+          "\{thread.display_title(app)} 的更多操作",
+        )
         .size(22.0)
         .on_click(
           cx.listener((this, event, window, cx) => {
@@ -431,7 +448,7 @@ fn Workspace::menu_do(
     DoArchive => self.set_archived(thread, !thread.archived, cx)
     DoReveal => {
       let cwd = thread.chat.read(cx.app()).cwd
-      (@process.spawn(@host.opener(), [cwd]) catch { _ => return }) |> ignore
+      @process.open(cwd)
       cx.notify()
     }
     DoCopyPath => {
@@ -486,7 +503,7 @@ fn menu_overlay(
       }),
     )
     .child(
-      @icons.icon(icon)
+      glyph(icon)
       .size(14.0)
       .text_color(if danger_item { danger } else { text_muted }),
     )
@@ -572,7 +589,7 @@ fn confirm_overlay(
       .gap(8.0)
       .text_size(15.0)
       .font_weight(600)
-      .child(@icons.icon(Trash).size(16.0).text_color(danger))
+      .child(glyph(Trash).size(16.0).text_color(danger))
       .child("删除线程？"),
     )
     .child(
@@ -607,6 +624,7 @@ fn confirm_overlay(
     card.child(
       @ui.div()
       .id("confirm-worktree")
+      .a11y_checked(checked)
       .flex_row()
       .items_start()
       .gap(10.0)
@@ -639,7 +657,7 @@ fn confirm_overlay(
         .text_color(on_accent)
         .child(
           if checked {
-            @icons.icon(Check).size(12.0).into_any()
+            glyph(Check).size(12.0).into_any()
           } else {
             @ui.div().into_any()
           },
@@ -672,7 +690,7 @@ fn confirm_overlay(
       .text_size(12.0)
       .line_height(18.0)
       .text_color(text_muted)
-      .child(@icons.icon(GitFork).size(14.0).text_color(text_subtle))
+      .child(glyph(GitFork).size(14.0).text_color(text_subtle))
       .child(
         @ui.div()
         .flex_1()
@@ -737,6 +755,7 @@ fn confirm_overlay(
   @ui.deferred(
     @ui.div()
     .id("confirm-backdrop")
+    .a11y_ignore_click()
     .absolute()
     .top(0.0)
     .left(0.0)

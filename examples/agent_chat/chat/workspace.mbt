@@ -311,40 +311,48 @@ fn Workspace::add_project(
   }
   let index = self.projects.length()
   self.projects.push({ path, repo: None, collapsed: false, })
-  run_command(self, cx, "git", ["rev-parse", "--show-toplevel"], path, (
-    this,
-    result,
-    cx,
-  ) => {
-    if result.code == 0 && result.out.length() > 0 {
-      this.projects[index].repo = Some(result.out[0])
+  cx.spawn((this, app) => {
+    let result = run_command(app, "git", ["rev-parse", "--show-toplevel"], path)
+    guard result.code == 0 && result.out.get(0) is Some(root) else { return }
+    this.update(app, (this, cx) => {
+      this.projects[index].repo = Some(root)
       cx.notify()
-    }
+    })
   })
+  |> ignore
   index
 }
 
 ///|
 /// 用系统的文件夹选择框加项目，加好后在里面开一个线程。
-fn Workspace::pick_project(
-  self : Workspace,
-  cx : @ui.Context[Workspace],
-) -> Unit {
-  let (program, args, cwd) = file_dialog(true)
-  run_command(self, cx, program, args, cwd, (this, result, cx) => {
-    // 取消时退出状态不是 0
-    guard result.code == 0 && result.out.length() > 0 else { return }
-    let index = this.add_project(result.out[0], cx)
-    this.projects[index].collapsed = false
-    this.open_thread(index, false, cx)
-  })
+fn pick_project(window : @ui.Window, cx : @ui.Context[Workspace]) -> Unit {
+  let entity = cx.weak_entity()
+  window.prompt_files(
+    OpenFolder,
+    (selection, _, app) => {
+      entity.update(app, (this, cx) => {
+        match selection {
+          Selected([path, ..]) => {
+            let index = this.add_project(path, cx)
+            this.projects[index].collapsed = false
+            this.open_thread(index, false, cx)
+          }
+          Unavailable =>
+            this.show_toast("系统的文件选择框打不开", cx)
+          Selected([]) | Cancelled => ()
+        }
+      })
+    },
+    title="选择项目文件夹",
+  )
+  |> ignore
 }
 
 ///|
 /// 登记线程，订阅它的事件：点了改动卡就打开面板的改动页，要存盘的状态变了
-/// 就存盘，要分叉或开旁聊就交给 `fork_thread`、`start_side`；观察它的通知，记最后
-/// 活动的时间和未读（见 `Workspace::chat_changed`）。给了 `at` 时插在列表的这个
-/// 位置，否则加在末尾。
+/// 就存盘，要分叉或开旁聊就交给 `fork_thread`、`start_side`，点了系统通知就切过去
+/// （见 `Workspace::reveal`）；它每次刷新时，记最后活动的时间和未读（见
+/// `Workspace::chat_changed`）。给了 `at` 时插在列表的这个位置，否则加在末尾。
 fn Workspace::add_thread(
   self : Workspace,
   project : Int32,
@@ -383,6 +391,7 @@ fn Workspace::add_thread(
         Changed => this.save(cx)
         Fork => this.fork_thread(thread, cx)
         Side(question) => this.start_side(thread, question, cx)
+        Reveal => this.reveal(thread, cx)
       }
     }),
   )
@@ -454,6 +463,32 @@ fn Workspace::activate(
   self.sync_panel(cx)
   self.save(cx)
   cx.notify()
+}
+
+///|
+/// 切到 `thread`；它是旁聊时切到主线程，在右面板里选中它。
+fn Workspace::reveal(
+  self : Workspace,
+  thread : Thread,
+  cx : @ui.Context[Workspace],
+) -> Unit {
+  let app = cx.app()
+  let shown = match thread.chat.read(app).side {
+    Some(side) => side.parent
+    None => thread.chat.read(app).thread_id
+  }
+  for i, owner in self.threads {
+    guard owner.chat.read(app).thread_id == shown else { continue }
+    if physical_equal(owner, thread) {
+      self.focus_active = true
+    } else {
+      owner.side_pick = Some(thread)
+      self.panel_open = true
+      self.panel_tab = Side
+      self.focus_side = true
+    }
+    return self.activate(i, cx)
+  }
 }
 
 ///|
@@ -688,7 +723,11 @@ fn Workspace::project_row(
   first : Bool,
   cx : @ui.Context[Workspace],
 ) -> @ui.Div {
-  let add = icon_button("project-add-\{index}", Plus)
+  let add = icon_button(
+      "project-add-\{index}",
+      Plus,
+      "在 \{basename(project.path)} 里开新线程",
+    )
     .size(22.0)
     .on_click(
       cx.listener((this, _, window, cx) => {
@@ -728,11 +767,9 @@ fn Workspace::project_row(
     }),
   )
   .child(
-    @icons.icon(if project.collapsed { ChevronRight } else { ChevronDown }).size(
-      13.0,
-    ),
+    glyph(if project.collapsed { ChevronRight } else { ChevronDown }).size(13.0),
   )
-  .child(@icons.icon(Folder).size(14.0))
+  .child(glyph(Folder).size(14.0))
   .child(
     @ui.div()
     .flex_1()
@@ -791,7 +828,7 @@ fn Workspace::top_bar(
     .border_b(1.0)
     .border_color(border)
     .child(
-      icon_button("toggle-sidebar", PanelLeft).on_click(
+      icon_button("toggle-sidebar", PanelLeft, "切换侧栏").on_click(
         cx.listener((this, _, _, cx) => {
           this.sidebar_open = !this.sidebar_open
           cx.notify()
@@ -818,7 +855,7 @@ fn Workspace::top_bar(
       .bg(surface)
       .text_size(12.0)
       .text_color(text_muted)
-      .child(@icons.icon(GitBranch).size(12.0))
+      .child(glyph(GitBranch).size(12.0))
       .child(@ui.div().min_w(0.0).max_w(160.0).truncate().child(branch)),
     )
     |> ignore
@@ -846,7 +883,7 @@ fn Workspace::top_bar(
     .child(usage_text(chat.transcript.usage())),
   )
   .child(
-    icon_button("toggle-panel", PanelRight).on_click(
+    icon_button("toggle-panel", PanelRight, "切换右面板").on_click(
       cx.listener((this, _, _, cx) => {
         this.panel_open = !this.panel_open
         this.sync_panel(cx)
@@ -912,7 +949,7 @@ fn Workspace::panel(
     tabs
     .child(@ui.div().flex_1())
     .child(
-      icon_button("close-panel", X).on_click(
+      icon_button("close-panel", X, "关闭右面板").on_click(
         cx.listener((this, _, _, cx) => {
           this.panel_open = false
           this.sync_panel(cx)
@@ -991,10 +1028,17 @@ fn splitter(id : String, edge : SplitterEdge) -> @ui.Div {
 }
 
 ///|
-/// 方形的图标按钮，悬停时加底色。
-fn icon_button(id : String, icon : @icons.IconName) -> @ui.Div {
+/// 装饰用的图标：旁边有文字，或者所在的按钮有名字，读屏跳过它。
+fn glyph(name : @icons.IconName) -> @ui.Svg {
+  @icons.icon(name).decorative()
+}
+
+///|
+/// 方形的图标按钮，悬停时加底色。`label` 给读屏念。
+fn icon_button(id : String, icon : @icons.IconName, label : String) -> @ui.Div {
   @ui.div()
   .id(id)
+  .a11y_label(label)
   .flex_none()
   .flex_row()
   .items_center()
@@ -1004,7 +1048,7 @@ fn icon_button(id : String, icon : @icons.IconName) -> @ui.Div {
   .text_color(text_muted)
   .cursor_pointer()
   .hover(s => s.bg(surface_hover))
-  .child(@icons.icon(icon))
+  .child(glyph(icon))
 }
 
 ///|

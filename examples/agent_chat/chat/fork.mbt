@@ -587,7 +587,7 @@ fn side_action(
     .py(3.0)
     .rounded(6.0)
     .text_size(12.0)
-    .child(@icons.icon(icon).size(13.0))
+    .child(glyph(icon).size(13.0))
     .child(label)
   if enabled {
     button
@@ -628,7 +628,7 @@ fn Workspace::side_empty(
       .items_center()
       .gap(8.0)
       .font_weight(600)
-      .child(@icons.icon(MessageSquarePlus).size(16.0).text_color(text_muted))
+      .child(glyph(MessageSquarePlus).size(16.0).text_color(text_muted))
       .child("旁聊"),
     )
     .child(
@@ -724,7 +724,7 @@ fn Workspace::side_panel(
     }
     chips.child(chip) |> ignore
   }
-  let add = icon_button("side-add-new", Plus).size(24.0)
+  let add = icon_button("side-add-new", Plus, "新旁聊").size(24.0)
   let add = match blocker {
     None =>
       add.on_click(

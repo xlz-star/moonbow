@@ -379,6 +379,28 @@ fn list_directory_command(mentions~ : Bool) -> (String, Array[String]) {
 }
 
 ///|
+/// 列出 `cwd` 里的文件，返回结果和它是不是 git 仓库：仓库里取没被忽略的文件，不是仓库时
+/// 改用系统目录枚举。
+async fn list_files(
+  app : @ui.App,
+  cwd : String,
+  mentions~ : Bool,
+) -> (CommandResult, Bool) noraise {
+  let listed = run_command(
+    app,
+    "git",
+    [..git_config, "ls-files", "--cached", "--others", "--exclude-standard"],
+    cwd,
+    max_lines=max_files,
+  )
+  if listed.code == 0 || listed.truncated {
+    return (listed, true)
+  }
+  let (program, args) = list_directory_command(mentions~)
+  (run_command(app, program, args, cwd, max_lines=max_files), false)
+}
+
+///|
 /// 当前线程工作目录的文件树，没有时建一个并开始载入。
 fn Workspace::file_tree(
   self : Workspace,
@@ -390,7 +412,7 @@ fn Workspace::file_tree(
     None => {
       let tree = FileTree::new(cwd)
       self.trees.set(cwd, tree)
-      self.load_files(tree, cx, reload_list=true)
+      tree.load(cx, reload_list=true)
       tree
     }
   }
@@ -408,83 +430,50 @@ fn Workspace::refresh_files(
   if tree.state is Loading && !reload_list {
     return
   }
-  self.load_files(tree, cx, reload_list~)
+  tree.load(cx, reload_list~)
 }
 
 ///|
-fn Workspace::load_files(
-  self : Workspace,
-  tree : FileTree,
+/// 载入文件列表（`reload_list`），再取改动状态。
+fn FileTree::load(
+  self : FileTree,
   cx : @ui.Context[Workspace],
   reload_list~ : Bool,
 ) -> Unit {
-  if !reload_list {
-    self.load_status(tree, cx)
-    return
+  if reload_list {
+    self.state = Loading
   }
-  tree.state = Loading
-  run_command(
-    self,
-    cx,
-    "git",
-    [..git_config, "ls-files", "--cached", "--others", "--exclude-standard"],
-    tree.cwd,
-    (this, result, cx) => {
-      if result.code == 0 || result.truncated {
-        tree.from_git = true
-        tree.set_files(result.out, result.truncated)
-        this.load_status(tree, cx)
-        cx.notify()
-        return
+  cx.spawn((this, app) => {
+    if reload_list {
+      let (listed, from_git) = list_files(app, self.cwd, mentions=false)
+      self.from_git = from_git
+      if !from_git {
+        self.status.clear()
+        self.dirty_dirs = Map([])
       }
-      let (program, args) = list_directory_command(mentions=false)
-      run_command(
-        this,
-        cx,
-        program,
-        args,
-        tree.cwd,
-        (_, found, cx) => {
-          tree.from_git = false
-          tree.status.clear()
-          tree.dirty_dirs = Map([])
-          if found.code == 0 || found.truncated {
-            tree.set_files(found.out, found.truncated)
-          } else {
-            tree.set_files([], false)
-            tree.error = Some(found.message())
-          }
-          cx.notify()
-        },
-        max_lines=max_files,
-      )
-    },
-    max_lines=max_files,
-  )
-}
-
-///|
-/// 取改动状态：路径相对工作目录，只含工作目录以内的文件。
-fn Workspace::load_status(
-  self : Workspace,
-  tree : FileTree,
-  cx : @ui.Context[Workspace],
-) -> Unit {
-  guard tree.from_git else { return }
-  run_command(
-    self,
-    cx,
-    "git",
-    [..git_config, "status", "--short", "--no-renames", "-uall", "--", "."],
-    tree.cwd,
-    (_, result, cx) => {
-      if result.code == 0 || result.truncated {
-        tree.set_status(result.out)
-        cx.notify()
+      if listed.code == 0 || listed.truncated {
+        self.set_files(listed.out, listed.truncated)
+      } else {
+        self.set_files([], false)
+        self.error = Some(listed.message())
       }
-    },
-    max_lines=max_files,
-  )
+      this.update(app, (_, cx) => cx.notify())
+    }
+    guard self.from_git else { return }
+    // 路径相对工作目录，只含工作目录以内的文件
+    let status = run_command(
+      app,
+      "git",
+      [..git_config, "status", "--short", "--no-renames", "-uall", "--", "."],
+      self.cwd,
+      max_lines=max_files,
+    )
+    if status.code == 0 || status.truncated {
+      self.set_status(status.out)
+      this.update(app, (_, cx) => cx.notify())
+    }
+  })
+  |> ignore
 }
 
 ///|
@@ -563,11 +552,11 @@ fn Workspace::file_page(
       .border(1.0)
       .border_color(border)
       .text_size(13.0)
-      .child(@icons.icon(Search).size(13.0).text_color(text_subtle))
+      .child(glyph(Search).size(13.0).text_color(text_subtle))
       .child(@ui.div().flex_1().min_w(0.0).child(self.files_filter)),
     )
     .child(
-      icon_button("files-refresh", RefreshCw)
+      icon_button("files-refresh", RefreshCw, "刷新文件列表")
       .size(26.0)
       .on_click(cx.listener((this, _, _, cx) => this.refresh_files(cx))),
     )
@@ -675,12 +664,12 @@ fn tree_row(
   if row.is_dir {
     line
     .child(
-      @icons.icon(if row.open { ChevronDown } else { ChevronRight })
+      glyph(if row.open { ChevronDown } else { ChevronRight })
       .size(12.0)
       .text_color(text_subtle),
     )
     .child(
-      @icons.icon(if row.open { FolderOpen } else { Folder })
+      glyph(if row.open { FolderOpen } else { Folder })
       .size(14.0)
       .text_color(text_muted),
     )
@@ -688,7 +677,7 @@ fn tree_row(
   } else {
     line
     .child(@ui.div().flex_none().w(12.0))
-    .child(@icons.icon(file_icon(row.name)).size(14.0).text_color(text_subtle))
+    .child(glyph(file_icon(row.name)).size(14.0).text_color(text_subtle))
     |> ignore
   }
   let name = @ui.div()

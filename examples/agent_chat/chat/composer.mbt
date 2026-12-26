@@ -598,7 +598,7 @@ fn Chat::menu_rows(
       row.bg(surface_hover) |> ignore
     }
     if entry.icon is Some(icon) {
-      row.child(@icons.icon(icon).size(14.0).text_color(text_subtle)) |> ignore
+      row.child(glyph(icon).size(14.0).text_color(text_subtle)) |> ignore
     }
     let label = @ui.div().line_height(18.0).truncate().child(entry.label)
     let detail = @ui.div()
@@ -625,7 +625,8 @@ fn Chat::menu_rows(
       |> ignore
     }
     if entry.checked {
-      row.child(@icons.icon(Check).size(14.0).text_color(accent)) |> ignore
+      row.child(@icons.icon(Check).size(14.0).text_color(accent).alt("已选"))
+      |> ignore
     }
     rows.child(row) |> ignore
   }
@@ -655,7 +656,7 @@ fn pill(
     .text_color(text_muted)
     .cursor_pointer()
     .hover(s => s.bg(surface_hover))
-    .child(@icons.icon(icon).size(14.0).text_color(icon_color))
+    .child(glyph(icon).size(14.0).text_color(icon_color))
     .child(
       @ui.div()
       .min_w(0.0)
@@ -667,8 +668,7 @@ fn pill(
   if suffix is Some(suffix) {
     pill.child(@ui.div().flex_none().line_height(16.0).child(suffix)) |> ignore
   }
-  pill.child(@icons.icon(ChevronDown).size(12.0).text_color(text_subtle))
-  |> ignore
+  pill.child(glyph(ChevronDown).size(12.0).text_color(text_subtle)) |> ignore
   if open {
     pill.bg(surface_hover) |> ignore
   }
@@ -743,7 +743,7 @@ fn Chat::model_menu(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
       .border_b(1.0)
       .border_color(border)
       .text_color(text_subtle)
-      .child(@icons.icon(Search).size(14.0))
+      .child(glyph(Search).size(14.0))
       .child(
         @ui.div().flex_1().text_color(text_primary).child(self.model_search),
       ),
@@ -810,7 +810,7 @@ fn Chat::model_menu(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
         .text_size(12.0)
         .text_color(text_subtle)
         .child(
-          @icons.icon(
+          glyph(
             if option.category == "thought_level" {
               @icons.IconName::Brain
             } else {
@@ -833,7 +833,7 @@ fn Chat::model_menu(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
     .pt(6.0)
     .text_size(11.0)
     .text_color(text_subtle)
-    .child(@icons.icon(Cpu).size(12.0))
+    .child(glyph(Cpu).size(12.0))
     .child(self.agent),
   )
 }
@@ -921,7 +921,7 @@ fn Chat::composer_toolbar(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
         .px(8.0)
         .text_size(12.0)
         .text_color(text_subtle)
-        .child(@icons.icon(Cpu).size(14.0))
+        .child(glyph(Cpu).size(14.0))
         .child(self.agent),
       )
       |> ignore
@@ -943,23 +943,26 @@ fn Chat::send_button(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
   match self.phase {
     Prompting =>
       button
+      .a11y_label("停止回复")
       .bg(danger)
       .hover(s => s.bg(danger_hover))
       .cursor_pointer()
       .on_click(cx.listener((this, _, _, cx) => this.cancel(cx)))
-      .child(@icons.icon(Square).size(12.0))
+      .child(glyph(Square).size(12.0))
     Ready =>
       button
+      .a11y_label("发送")
       .bg(accent)
       .hover(s => s.bg(accent_hover))
       .cursor_pointer()
       .on_click(cx.listener((this, _, _, cx) => this.send(cx)))
-      .child(@icons.icon(ArrowUp))
+      .child(glyph(ArrowUp))
     _ =>
       button
+      .a11y_label("发送")
       .bg(surface_hover)
       .text_color(text_subtle)
-      .child(@icons.icon(ArrowUp))
+      .child(glyph(ArrowUp))
   }
 }
 
@@ -984,7 +987,7 @@ fn Chat::queue_view(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
       .border(1.0)
       .border_color(border)
       .text_size(13.0)
-      .child(@icons.icon(Clock).size(14.0).text_color(text_subtle))
+      .child(glyph(Clock).size(14.0).text_color(text_subtle))
       .child(
         @ui.div()
         .flex_1()
@@ -1021,13 +1024,14 @@ fn Chat::queue_view(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
         .hover(s => s.bg(surface_hover))
         .on_click(handler)
       if self.phase is Prompting {
-        button.child(@icons.icon(CornerDownRight).size(12.0)) |> ignore
+        button.child(glyph(CornerDownRight).size(12.0)) |> ignore
       }
       row.child(button.child(label)) |> ignore
     }
     row.child(
       @ui.div()
       .id("queue-remove-\{i}")
+      .a11y_label("移除排队的消息")
       .flex_row()
       .items_center()
       .justify_center()
@@ -1044,7 +1048,7 @@ fn Chat::queue_view(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
           cx.notify()
         }),
       )
-      .child(@icons.icon(X).size(12.0)),
+      .child(glyph(X).size(12.0)),
     )
     |> ignore
     list.child(row) |> ignore

@@ -261,51 +261,48 @@ fn Chat::refresh_git_status(self : Chat, cx : @ui.Context[Chat]) -> Unit {
   }
   card.loading = true
   self.git_queue(
-    (this, cx) => {
-      guard this.repo is Repo(info) else {
-        this.diff.git.loading = false
-        this.git_next(cx)
+    GitJob((this, app) => {
+      guard this.upgrade() is Some(chat) else { return }
+      guard chat.read(app).repo is Repo(info) else {
+        this.update(app, (this, _) => this.diff.git.loading = false)
         return
       }
-      run_command(
-        this,
-        cx,
+      let result = run_command(
+        app,
         "/bin/sh",
         ["-c", status_script, "sh", info.index],
         info.root,
-        (this, result, cx) => {
-          let status = if result.code == 0 {
-            parse_status(result.out[:])
-          } else {
-            None
-          }
-          guard status is Some(status) else {
-            this.finish_git_status(None, Some(result.tail(3)), cx)
-            return
-          }
-          let main = detect_main_branch(status.origin_head, status.refs)
-          guard main is Some(main) &&
-            !is_same_branch(main, status.branch, status.remotes) else {
-            this.finish_git_status(Some(status), None, cx)
-            return
-          }
-          run_command(
-            this,
-            cx,
-            "/bin/sh",
-            ["-c", main_stats_script, "sh", main, status.tree],
-            info.root,
-            (this, result, cx) => {
-              if result.code == 0 &&
-                parse_main_stats(result.out[:]) is Some((merge_base, stats)) {
-                status.main = Some({ name: main, merge_base, stats, })
-              }
-              this.finish_git_status(Some(status), None, cx)
-            },
-          )
-        },
       )
-    },
+      let status = if result.code == 0 {
+        parse_status(result.out[:])
+      } else {
+        None
+      }
+      guard status is Some(status) else {
+        this.update(app, (this, cx) => {
+          this.finish_git_status(None, Some(result.tail(3)), cx)
+        })
+        return
+      }
+      // 不在主分支上时，再算相对主分支的改动
+      let main = detect_main_branch(status.origin_head, status.refs)
+      if main is Some(main) &&
+        !is_same_branch(main, status.branch, status.remotes) {
+        let result = run_command(
+          app,
+          "/bin/sh",
+          ["-c", main_stats_script, "sh", main, status.tree],
+          info.root,
+        )
+        if result.code == 0 &&
+          parse_main_stats(result.out[:]) is Some((merge_base, stats)) {
+          status.main = Some({ name: main, merge_base, stats, })
+        }
+      }
+      this.update(app, (this, cx) => {
+        this.finish_git_status(Some(status), None, cx)
+      })
+    }),
     cx,
   )
 }
@@ -325,7 +322,6 @@ fn Chat::finish_git_status(
   card.status = status
   card.error = error
   card.loading = false
-  self.git_next(cx)
   if card.stale {
     card.stale = false
     self.refresh_git_status(cx)

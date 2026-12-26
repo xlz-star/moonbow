@@ -20,7 +20,7 @@ fn card_button(
     .px(10.0)
     .rounded(6.0)
     .text_size(12.0)
-    .child(@icons.icon(icon).size(13.0))
+    .child(glyph(icon).size(13.0))
     .child(label)
   if !enabled {
     button.border(1.0).border_color(border).text_color(text_subtle)
@@ -125,7 +125,7 @@ fn Chat::git_note_row(self : Chat, entity : @ui.Entity[Chat]) -> @ui.Div? {
     return Some(
       row
       .text_color(text_muted)
-      .child(@icons.icon(LoaderCircle).size(13.0))
+      .child(glyph(LoaderCircle).size(13.0))
       .child(@ui.div().flex_1().min_w(0.0).child(text)),
     )
   }
@@ -136,7 +136,7 @@ fn Chat::git_note_row(self : Chat, entity : @ui.Entity[Chat]) -> @ui.Div? {
         .id("git-note")
         .cursor_pointer()
         .text_color(success)
-        .child(@icons.icon(CircleCheck).size(13.0))
+        .child(glyph(CircleCheck).size(13.0))
         .child(@ui.div().flex_1().min_w(0.0).child(text))
         .on_click((_, _, app) => {
           entity.update(app, (c, cx) => {
@@ -151,7 +151,7 @@ fn Chat::git_note_row(self : Chat, entity : @ui.Entity[Chat]) -> @ui.Div? {
         .id("git-note")
         .cursor_pointer()
         .text_color(danger)
-        .child(@icons.icon(OctagonX).size(13.0))
+        .child(glyph(OctagonX).size(13.0))
         .child(@ui.div().flex_1().min_w(0.0).child(text))
         .on_click((_, _, app) => {
           entity.update(app, (c, cx) => {
@@ -255,11 +255,11 @@ fn Chat::git_card(self : Chat, entity : @ui.Entity[Chat]) -> @ui.Div? {
     .cursor_pointer()
     .on_click(toggle)
     .child(
-      @icons.icon(if card.open { ChevronDown } else { ChevronRight })
+      glyph(if card.open { ChevronDown } else { ChevronRight })
       .size(13.0)
       .text_color(text_subtle),
     )
-    .child(@icons.icon(GitBranch).size(14.0).text_color(text_muted))
+    .child(glyph(GitBranch).size(14.0).text_color(text_muted))
   guard card.status is Some(status) else {
     let text = match card.error {
       Some(error) => "读取 git 状态失败：\{error}"

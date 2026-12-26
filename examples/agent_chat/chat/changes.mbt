@@ -234,7 +234,7 @@ fn Chat::changes_card(
     .py(8.0)
     .border_b(1.0)
     .border_color(border)
-    .child(@icons.icon(FileDiff).size(14.0).text_color(text_muted))
+    .child(glyph(FileDiff).size(14.0).text_color(text_muted))
     .child(
       @ui.div()
       .flex_1()

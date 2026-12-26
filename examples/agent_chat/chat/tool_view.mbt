@@ -280,7 +280,7 @@ fn Chat::tool_view(
     .gap(8.0)
     .text_size(13.0)
     .text_color(text_muted)
-    .child(@icons.icon(tool_icon(meta)).size(14.0).text_color(color))
+    .child(glyph(tool_icon(meta)).size(14.0).text_color(color))
     .child(
       @ui.div().flex_1().min_w(0.0).truncate().child(tool_title(entry, meta)),
     )
@@ -295,9 +295,7 @@ fn Chat::tool_view(
       .text_size(12.0)
       .text_color(if running > 0 { accent } else { text_subtle })
       .child(
-        @icons.icon(if running > 0 { LoaderCircle } else { CircleCheck }).size(
-          12.0,
-        ),
+        glyph(if running > 0 { LoaderCircle } else { CircleCheck }).size(12.0),
       )
       .child("\{total - running}/\{total} 完成"),
     )
@@ -324,7 +322,7 @@ fn Chat::tool_view(
       }),
     )
     .child(
-      @icons.icon(if open { ChevronDown } else { ChevronRight })
+      glyph(if open { ChevronDown } else { ChevronRight })
       .size(14.0)
       .text_color(text_subtle),
     )
@@ -393,7 +391,7 @@ fn Chat::tool_details(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(@icons.icon(File).size(12.0).text_color(text_subtle))
+        .child(glyph(File).size(12.0).text_color(text_subtle))
         .child(
           @ui.div()
           .flex_1()
@@ -414,7 +412,7 @@ fn Chat::tool_details(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(@icons.icon(FileDiff).size(12.0).text_color(text_subtle))
+        .child(glyph(FileDiff).size(12.0).text_color(text_subtle))
         .child(
           @ui.div()
           .flex_1()
@@ -534,7 +532,7 @@ fn subagent_row(agent : Subagent) -> @ui.Div {
       .flex_row()
       .items_center()
       .gap(6.0)
-      .child(@icons.icon(icon).size(13.0).text_color(color))
+      .child(glyph(icon).size(13.0).text_color(color))
       .child(
         @ui.div()
         .flex_none()

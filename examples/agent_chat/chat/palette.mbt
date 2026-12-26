@@ -297,7 +297,7 @@ fn Workspace::palette_overlay(
       .border_b(1.0)
       .border_color(border)
       .text_size(15.0)
-      .child(@icons.icon(Search).size(16.0).text_color(text_subtle))
+      .child(glyph(Search).size(16.0).text_color(text_subtle))
       .child(@ui.div().flex_1().min_w(0.0).child(self.palette.input)),
     )
   if results.is_empty() {
@@ -327,6 +327,7 @@ fn Workspace::palette_overlay(
   @ui.deferred(
     @ui.div()
     .id("palette-backdrop")
+    .a11y_ignore_click()
     .absolute()
     .top(0.0)
     .left(0.0)
@@ -389,7 +390,7 @@ fn Workspace::palette_row(
         parts.push(time)
       }
       row
-      .child(@icons.icon(icon).size(14.0).text_color(color))
+      .child(glyph(icon).size(14.0).text_color(color))
       .child(
         @ui.div().flex_1().min_w(0.0).truncate().child(entry.candidate.title),
       )
@@ -405,7 +406,7 @@ fn Workspace::palette_row(
     }
     Command(command) =>
       row
-      .child(@icons.icon(command.icon()).size(14.0).text_color(text_muted))
+      .child(glyph(command.icon()).size(14.0).text_color(text_muted))
       .child(@ui.div().flex_1().min_w(0.0).truncate().child(command.label()))
       .child(
         @ui.div()

@@ -314,23 +314,33 @@ fn Chat::submit_text(
 // ---- 推送 ----
 
 ///|
-/// 推送当前分支：`git push -u <远程> HEAD`，远程是 `origin`（没有就取第一个）。
-/// 推送成功后调用 `then`。
-fn Chat::push_branch(
-  self : Chat,
-  cx : @ui.Context[Chat],
-  then~ : ((Chat, @ui.Context[Chat]) -> Unit)? = None,
-) -> Unit {
+/// 一次推送：在 `root` 里把 `branch` 推到 `remote`。
+priv struct Push {
+  root : String
+  remote : String
+  branch : String
+}
+
+///|
+/// 推送当前分支。
+fn Chat::push_branch(self : Chat, cx : @ui.Context[Chat]) -> Unit {
+  guard self.start_push(cx) is Some(push) else { return }
+  cx.spawn((this, app) => push.run(this, app) |> ignore) |> ignore
+}
+
+///|
+/// 准备推送当前分支，远程是 `origin`（没有就取第一个）；推不了时在卡片上写明原因。
+fn Chat::start_push(self : Chat, cx : @ui.Context[Chat]) -> Push? {
   let card = self.diff.git
   guard card.busy is None &&
     self.repo is Repo(info) &&
     card.status is Some(status) else {
-    return
+    return None
   }
   if status.branch.is_empty() {
     card.note = Some(Problem("HEAD 不在任何分支上，没法推送"))
     cx.notify()
-    return
+    return None
   }
   guard status.push_remote() is Some(remote) else {
     card.note = Some(
@@ -339,35 +349,41 @@ fn Chat::push_branch(
       ),
     )
     cx.notify()
-    return
+    return None
   }
-  let branch = status.branch
   card.busy = Some("推送到 \{remote}…")
   card.note = None
   cx.notify()
-  run_command(
-    self,
-    cx,
+  Some({ root: info.root, remote, branch: status.branch, })
+}
+
+///|
+/// `git push -u <远程> HEAD`，结果写在卡片上，返回有没有推成功。
+async fn Push::run(
+  self : Push,
+  chat : @ui.WeakEntity[Chat],
+  app : @ui.App,
+) -> Bool noraise {
+  let result = run_command(
+    app,
     "/bin/sh",
-    ["-c", push_script, "sh", remote],
-    info.root,
-    (this, result, cx) => {
-      let card = this.diff.git
-      card.busy = None
-      if result.code == 0 {
-        card.note = Some(Done("已推送到 \{remote}/\{branch}"))
-        // 推送之后 PR 的情况可能变了
-        card.pr_branch = None
-        this.after_git_change(cx)
-        if then is Some(then) {
-          then(this, cx)
-        }
-      } else {
-        card.note = Some(Problem(result.tail(4)))
-      }
-      cx.notify()
-    },
+    ["-c", push_script, "sh", self.remote],
+    self.root,
   )
+  chat.update(app, (chat, cx) => {
+    let card = chat.diff.git
+    card.busy = None
+    if result.code == 0 {
+      card.note = Some(Done("已推送到 \{self.remote}/\{self.branch}"))
+      // 推送之后 PR 的情况可能变了
+      card.pr_branch = None
+      chat.after_git_change(cx)
+    } else {
+      card.note = Some(Problem(result.tail(4)))
+    }
+    cx.notify()
+  })
+  result.code == 0
 }
 
 // ---- PR ----
@@ -403,29 +419,35 @@ fn Chat::check_pr(self : Chat, cx : @ui.Context[Chat]) -> Unit {
   let branch = status.branch
   card.pr_branch = Some(branch)
   card.pr = PrChecking
-  run_command(
-    self,
-    cx,
-    "/bin/sh",
-    ["-c", gh_script, "sh", "pr", "view", "--json", "url,state,number"],
-    info.root,
-    (this, result, cx) => {
-      // 等的时候换了分支：这份结果作废
-      if this.diff.git.pr_branch == Some(branch) {
-        this.diff.git.pr = parse_pr_view(result)
+  cx.spawn((this, app) => {
+    let result = run_command(
+      app,
+      "/bin/sh",
+      ["-c", gh_script, "sh", "pr", "view", "--json", "url,state,number"],
+      info.root,
+    )
+    this.update(app, (this, cx) => {
+      let card = this.diff.git
+      // 等的时候换了分支，或者刚创建好 PR：这份结果作废
+      if card.pr_branch == Some(branch) && card.pr is PrChecking {
+        card.pr = parse_pr_view(result)
         cx.notify()
       }
-    },
-  )
+    })
+  })
+  |> ignore
 }
 
 ///|
 /// 用系统浏览器打开链接，环境变量 `AGENT_CHAT_OPEN` 可以换成别的
 /// 程序（其它桌面环境，或者验收时记录链接的脚本）。
-fn Chat::open_url(self : Chat, url : String, cx : @ui.Context[Chat]) -> Unit {
+fn open_url(url : String) -> Unit {
   guard url.has_prefix("https://") || url.has_prefix("http://") else { return }
-  let opener = @env.get_env_var("AGENT_CHAT_OPEN").unwrap_or(@host.opener())
-  run_command(self, cx, opener, [url], self.cwd, (_, _, _) => ())
+  match @env.get_env_var("AGENT_CHAT_OPEN") {
+    Some(program) =>
+      (@process.spawn(program, [url]) catch { _ => return }) |> ignore
+    None => @process.open(url)
+  }
 }
 
 ///|
@@ -434,7 +456,7 @@ fn Chat::pr_action(self : Chat, cx : @ui.Context[Chat]) -> Unit {
   let card = self.diff.git
   guard card.busy is None else { return }
   match card.pr {
-    PrFound(url, _, _) => self.open_url(url, cx)
+    PrFound(url, _, _) => open_url(url)
     GhMissing => {
       card.note = Some(
         Problem(
@@ -458,29 +480,40 @@ fn Chat::pr_action(self : Chat, cx : @ui.Context[Chat]) -> Unit {
 /// 创建 PR：`gh pr create --fill`，成功后打开链接。分支还没推送时先推送。
 fn Chat::create_pr(self : Chat, cx : @ui.Context[Chat]) -> Unit {
   let card = self.diff.git
-  guard card.busy is None && card.status is Some(status) else { return }
-  if !status.pushed() {
-    self.push_branch(cx, then=Some((this, cx) => this.create_pr(cx)))
+  guard card.busy is None &&
+    card.status is Some(status) &&
+    self.repo is Repo(info) else {
     return
   }
-  guard self.repo is Repo(info) else { return }
-  card.busy = Some("创建 PR…")
-  card.note = None
-  cx.notify()
-  run_command(
-    self,
-    cx,
-    "/bin/sh",
-    ["-c", gh_script, "sh", "pr", "create", "--fill"],
-    info.root,
-    (this, result, cx) => {
+  let push = if status.pushed() {
+    None
+  } else {
+    guard self.start_push(cx) is Some(push) else { return }
+    Some(push)
+  }
+  cx.spawn((this, app) => {
+    if push is Some(push) && !push.run(this, app) {
+      return
+    }
+    this.update(app, (this, cx) => {
+      this.diff.git.busy = Some("创建 PR…")
+      this.diff.git.note = None
+      cx.notify()
+    })
+    let result = run_command(
+      app,
+      "/bin/sh",
+      ["-c", gh_script, "sh", "pr", "create", "--fill"],
+      info.root,
+    )
+    this.update(app, (this, cx) => {
       let card = this.diff.git
       card.busy = None
       if result.code == 0 && pr_url_from_output(result.out[:]) is Some(url) {
         let number = pr_number_from_url(url).unwrap_or(0)
         card.pr = PrFound(url, number, "OPEN")
         card.note = Some(Done("已创建 PR #\{number}"))
-        this.open_url(url, cx)
+        open_url(url)
       } else if result.code == 127 {
         card.pr = GhMissing
         card.note = Some(
@@ -497,6 +530,7 @@ fn Chat::create_pr(self : Chat, cx : @ui.Context[Chat]) -> Unit {
         card.note = Some(Problem(result.tail(4)))
       }
       cx.notify()
-    },
-  )
+    })
+  })
+  |> ignore
 }

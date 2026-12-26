@@ -173,28 +173,26 @@ fn Chat::rewind_and_send(
     return
   }
   self.git_queue(
-    (this, cx) => {
-      run_command(
-        this,
-        cx,
+    GitJob((this, app) => {
+      let result = run_command(
+        app,
         "/bin/sh",
         ["-c", rewind_script, "sh", info.index, before],
         info.root,
-        (this, result, cx) => {
-          let files = if result.code == 0 {
-            Some(result.out.filter(line => !line.trim().is_empty()))
-          } else {
-            this.transcript.push(
-              Notice,
-              "撤销文件失败：\{result.message()}",
-            )
-            None
-          }
-          this.send_rewound(message, files, cx)
-          this.git_next(cx)
-        },
       )
-    },
+      this.update(app, (this, cx) => {
+        let files = if result.code == 0 {
+          Some(result.out.filter(line => !line.trim().is_empty()))
+        } else {
+          this.transcript.push(
+            Notice,
+            "撤销文件失败：\{result.message()}",
+          )
+          None
+        }
+        this.send_rewound(message, files, cx)
+      })
+    }),
     cx,
   )
   cx.notify()
@@ -237,7 +235,7 @@ fn Chat::rewind_chip(self : Chat, turn : Int32, from : Int32) -> @ui.Div {
     .gap(6.0)
     .text_size(12.0)
     .text_color(text_subtle)
-    .child(@icons.icon(Undo2).size(12.0))
+    .child(glyph(Undo2).size(12.0))
     .child("回退到第 \{from + 1} 轮之前重发\{detail}"),
   )
 }
@@ -257,7 +255,7 @@ fn Chat::hidden_turns_row(self : Chat, turn : Int32) -> @ui.Div {
   .gap(8.0)
   .text_size(12.0)
   .text_color(text_subtle)
-  .child(@icons.icon(Undo2).size(12.0))
+  .child(glyph(Undo2).size(12.0))
   .child("已回退的 \{count} 轮")
   .child(@ui.div().flex_1().h(1.0).bg(border))
 }
@@ -283,7 +281,7 @@ fn Chat::edit_banner(
   .gap(8.0)
   .text_size(12.0)
   .text_color(text_muted)
-  .child(@icons.icon(Pencil).size(12.0).text_color(warning))
+  .child(glyph(Pencil).size(12.0).text_color(warning))
   .child(@ui.div().flex_1().min_w(0.0).truncate().child(note))
   .child(
     @ui.div()
@@ -353,6 +351,7 @@ fn Chat::user_message(
     row.child(
       @ui.div()
       .id("edit-\{t}")
+      .a11y_label("编辑第 \{t + 1} 轮的消息")
       .flex_none()
       .mt(8.0)
       .p(4.0)
@@ -363,7 +362,7 @@ fn Chat::user_message(
       .on_click(
         cx.listener((this, _, window, cx) => this.start_edit(t, window, cx)),
       )
-      .child(@icons.icon(Pencil).size(13.0)),
+      .child(glyph(Pencil).size(13.0)),
     )
     |> ignore
   }

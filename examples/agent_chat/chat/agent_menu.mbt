@@ -71,7 +71,7 @@ fn Workspace::agent_tag(self : Workspace, chat : Chat) -> @ui.Div {
   .bg(surface)
   .text_size(12.0)
   .text_color(text_muted)
-  .child(@icons.icon(Cpu).size(12.0))
+  .child(glyph(Cpu).size(12.0))
   .child(chat.agent_spec.name)
 }
 
@@ -86,7 +86,8 @@ fn Workspace::agent_row(
   let available = spec.available()
   let mark = @ui.div().flex_none().w(14.0)
   if spec.id == self.agent {
-    mark.child(@icons.icon(Check).size(14.0).text_color(accent)) |> ignore
+    mark.child(@icons.icon(Check).size(14.0).text_color(accent).alt("已选"))
+    |> ignore
   }
   let name = @ui.div()
     .line_height(18.0)
@@ -155,7 +156,7 @@ fn Workspace::thread_menu_card(
       @ui.div()
       .flex_none()
       .pt(2.0)
-      .child(@icons.icon(icon).size(14.0).text_color(text_muted)),
+      .child(glyph(icon).size(14.0).text_color(text_muted)),
     )
     .child(
       @ui.div()

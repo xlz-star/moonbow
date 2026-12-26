@@ -114,63 +114,26 @@ fn Chat::attach(
 }
 
 ///|
-/// 选文件的 AppleScript：多选，每行输出一个 POSIX 路径。
-let choose_files_script : Array[String] = [
-  "-e", "set picked to choose file with prompt \"选择附件\" with multiple selections allowed",
-  "-e", "set out to \"\"", "-e", "repeat with f in picked", "-e", "set out to out & POSIX path of f & linefeed",
-  "-e", "end repeat", "-e", "return out",
-]
-
-///|
-fn file_dialog(folder : Bool) -> (String, Array[String], String) {
-  if @host.MACOS {
-    let args = if folder {
-      [
-        "-e", "POSIX path of (choose folder with prompt \"选择项目文件夹\")",
-      ]
-    } else {
-      choose_files_script
-    }
-    ("/usr/bin/osascript", args, "/")
-  } else if @host.WINDOWS {
-    let dialog = if folder {
-      (
-        #|$d = New-Object System.Windows.Forms.FolderBrowserDialog
-        #|if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }
-      )
-    } else {
-      (
-        #|$d = New-Object System.Windows.Forms.OpenFileDialog
-        #|$d.Multiselect = $true
-        #|if ($d.ShowDialog() -eq 'OK') { $d.FileNames }
-      )
-    }
-    let script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\nAdd-Type -AssemblyName System.Windows.Forms\n" +
-      dialog
-    (
-      "powershell.exe",
-      ["-NoProfile", "-STA", "-Command", script],
-      @env.current_dir().unwrap_or("."),
-    )
-  } else {
-    let args = if folder {
-      ["--file-selection", "--directory"]
-    } else {
-      ["--file-selection", "--multiple", "--separator=\n"]
-    }
-    ("zenity", args, "/")
-  }
-}
-
-///|
 /// 用系统的文件选择框选附件（取消时什么也不做）。
-fn Chat::pick_attachments(self : Chat, cx : @ui.Context[Chat]) -> Unit {
-  let (program, args, cwd) = file_dialog(false)
-  run_command(self, cx, program, args, cwd, (this, result, cx) => {
-    if result.code == 0 {
-      this.attach(result.out, cx)
-    }
-  })
+fn pick_attachments(window : @ui.Window, cx : @ui.Context[Chat]) -> Unit {
+  let entity = cx.weak_entity()
+  window.prompt_files(
+    OpenFiles,
+    (selection, _, app) => {
+      entity.update(app, (this, cx) => {
+        match selection {
+          Selected(paths) => this.attach(paths, cx)
+          Unavailable => {
+            this.transcript.push(Notice, "系统的文件选择框打不开")
+            cx.notify()
+          }
+          Cancelled => ()
+        }
+      })
+    },
+    title="选择附件",
+  )
+  |> ignore
 }
 
 ///|
@@ -239,18 +202,23 @@ fn Chat::attachment_bar(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
       .text_color(text_muted)
     if attachment.mime is Some(_) {
       chip.child(
-        @ui.img(File(attachment.path)).size(24.0).rounded(4.0).object_fit(Cover),
+        // 旁边就是文件名
+        @ui.img(File(attachment.path))
+        .size(24.0)
+        .rounded(4.0)
+        .object_fit(Cover)
+        .decorative(),
       )
       |> ignore
     } else {
-      chip.child(@icons.icon(FileText).size(14.0).text_color(text_subtle))
-      |> ignore
+      chip.child(glyph(FileText).size(14.0).text_color(text_subtle)) |> ignore
     }
     chip
     .child(@ui.div().max_w(180.0).truncate().child(attachment.name()))
     .child(
       @ui.div()
       .id("attachment-remove-\{i}")
+      .a11y_label("移除附件 \{attachment.name()}")
       .flex_row()
       .items_center()
       .justify_center()
@@ -267,7 +235,7 @@ fn Chat::attachment_bar(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
           cx.notify()
         }),
       )
-      .child(@icons.icon(X).size(12.0)),
+      .child(glyph(X).size(12.0)),
     )
     |> ignore
     bar.child(chip) |> ignore
@@ -280,6 +248,7 @@ fn Chat::attachment_bar(self : Chat, cx : @ui.Context[Chat]) -> @ui.Div {
 fn attach_button(cx : @ui.Context[Chat]) -> @ui.Div {
   @ui.div()
   .id("attach")
+  .a11y_label("添加附件")
   .flex_none()
   .flex_row()
   .items_center()
@@ -289,8 +258,8 @@ fn attach_button(cx : @ui.Context[Chat]) -> @ui.Div {
   .text_color(text_subtle)
   .cursor_pointer()
   .hover(s => s.bg(surface_hover))
-  .on_click(cx.listener((this, _, _, cx) => this.pick_attachments(cx)))
-  .child(@icons.icon(Paperclip).size(15.0))
+  .on_click(cx.listener((_, _, window, cx) => pick_attachments(window, cx)))
+  .child(glyph(Paperclip).size(15.0))
 }
 
 ///|
@@ -304,7 +273,13 @@ fn attachment_strip(paths : ArrayView[String]) -> @ui.Div {
     .gap(6.0)
   for path in paths {
     if image_mime(path) is Some(_) && @fs.path_exists(path) {
-      strip.child(@ui.img(File(path)).size(72.0).rounded(8.0).object_fit(Cover))
+      strip.child(
+        @ui.img(File(path))
+        .size(72.0)
+        .rounded(8.0)
+        .object_fit(Cover)
+        .alt(basename(path)),
+      )
       |> ignore
     } else {
       strip.child(
@@ -320,7 +295,7 @@ fn attachment_strip(paths : ArrayView[String]) -> @ui.Div {
         .border_color(border)
         .text_size(12.0)
         .text_color(text_muted)
-        .child(@icons.icon(FileText).size(13.0).text_color(text_subtle))
+        .child(glyph(FileText).size(13.0).text_color(text_subtle))
         .child(@ui.div().max_w(220.0).truncate().child(basename(path))),
       )
       |> ignore

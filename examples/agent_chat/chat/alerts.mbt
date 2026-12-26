@@ -2,11 +2,18 @@
 // 跳一下。用户自己停止的回复不通知。
 
 ///|
-/// 应用不在前台时发系统通知（标题是线程标题）并让 Dock 图标跳一下。
+/// 应用不在前台时发系统通知（标题是线程标题）并让 Dock 图标跳一下。点通知切到这个线程；
+/// 同一个线程的新通知替换旧的。
 fn Chat::alert(self : Chat, body : String, cx : @ui.Context[Chat]) -> Unit {
   let app = cx.app()
   guard app.active_window() is None else { return }
-  app.show_notification(self.title(), body)
+  let entity = cx.weak_entity()
+  app.post_notification(
+    @ui.Notification::new(self.title(), body, id=self.thread_id, on_click=app => {
+      entity.update(app, (chat, cx) => cx.emit(chat.events, Reveal))
+    }),
+  )
+  |> ignore
   app.request_attention()
 }
 

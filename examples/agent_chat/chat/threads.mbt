@@ -709,24 +709,21 @@ fn Chat::dispose(
   let index = "\{data_dir()}/indexes/\{self.thread_id}"
   let entity = cx.entity()
   self.git_queue(
-    (this, cx) => {
-      run_command(
-        this,
-        cx,
+    GitJob((_, app) => {
+      let result = run_command(
+        app,
         "/bin/sh",
         ["-c", dispose_script, "sh", index, root, branch],
         project,
-        (this, result, cx) => {
-          if result.code != 0 {
-            report(
-              "删除 worktree 的分支 \{branch} 失败：\{result.message()}",
-            )
-          }
-          this.git_next(cx)
-          cx.app().after(0.0, app => app.release(entity)) |> ignore
-        },
       )
-    },
+      if result.code != 0 {
+        report(
+          "删除 worktree 的分支 \{branch} 失败：\{result.message()}",
+        )
+      }
+      // 这个任务属于要释放的聊天，等它结束再释放
+      app.after(0.0, app => app.release(entity)) |> ignore
+    }),
     cx,
   )
 }

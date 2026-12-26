@@ -396,20 +396,24 @@ fn note_bar(
     .flex_none()
     .pt(2.0)
     .text_color(accent)
-    .child(@icons.icon(MessageSquare).size(13.0)),
+    .child(glyph(MessageSquare).size(13.0)),
   )
   .child(
     @ui.div().flex_1().min_w(0.0).text_color(text_primary).child(note.note),
   )
   .child(
-    small_button("note-edit-\{index}", Pencil).on_click((_, window, app) => {
-      entity.update(app, (c, cx) => c.edit_note(index, window, cx))
-    }),
+    small_button("note-edit-\{index}", Pencil, "编辑批注").on_click((
+      _,
+      window,
+      app,
+    ) => entity.update(app, (c, cx) => c.edit_note(index, window, cx))),
   )
   .child(
-    small_button("note-delete-\{index}", Trash).on_click((_, _, app) => {
-      entity.update(app, (c, cx) => c.delete_note(index, cx))
-    }),
+    small_button("note-delete-\{index}", Trash, "删除批注").on_click((
+      _,
+      _,
+      app,
+    ) => entity.update(app, (c, cx) => c.delete_note(index, cx))),
   )
 }
 
@@ -523,7 +527,7 @@ fn Chat::notes_footer(self : Chat, entity : @ui.Entity[Chat]) -> @ui.Div? {
       .flex_none()
       .pr(6.0)
       .text_color(accent)
-      .child(@icons.icon(MessageSquare).size(13.0)),
+      .child(glyph(MessageSquare).size(13.0)),
     )
     .child(@ui.div().flex_none().child("\{count} 条批注"))
     .child(dot())

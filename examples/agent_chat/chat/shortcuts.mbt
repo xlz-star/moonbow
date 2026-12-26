@@ -198,7 +198,7 @@ fn Workspace::perform(
       cx.notify()
     }
     ShowFiles => self.show_files(window, cx)
-    AddProject => self.pick_project(cx)
+    AddProject => pick_project(window, cx)
   }
 }
 

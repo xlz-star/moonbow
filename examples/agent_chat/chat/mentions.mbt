@@ -15,7 +15,6 @@ priv struct FileIndex {
   /// 相对工作目录的路径；目录以 `/` 结尾
   paths : Array[String]
   known : Map[String, Bool]
-  mut tried_find : Bool
 }
 
 ///|
@@ -24,7 +23,7 @@ let max_files : Int32 = 50000
 
 ///|
 fn FileIndex::new() -> FileIndex {
-  { state: NotLoaded, paths: [], known: Map([]), tried_find: false, }
+  { state: NotLoaded, paths: [], known: Map([]), }
 }
 
 ///|
@@ -288,47 +287,17 @@ fn message_text(text : String) -> @ui.StyledText {
 fn Chat::load_files(self : Chat, cx : @ui.Context[Chat]) -> Unit {
   guard self.files.state is NotLoaded else { return }
   self.files.state = Loading
-  self.list_files(
-    [
-      "git", ..git_config, "ls-files", "--cached", "--others", "--exclude-standard",
-    ],
-    cx,
-  )
-}
-
-///|
-fn Chat::list_files(
-  self : Chat,
-  command : Array[String],
-  cx : @ui.Context[Chat],
-) -> Unit {
-  let child = @process.spawn(command[0], command[1:].to_owned(), cwd=self.cwd) catch {
-    _ => {
-      self.files_listed(1, cx)
-      return
-    }
-  }
-  cx.listen(
-    child.stdout(),
-    (this, bytes, _) => this.files.add(@utf8.decode_lossy(bytes)),
-    on_finished=(this, code, cx) => this.files_listed(code, cx),
-  )
-}
-
-///|
-/// 不是 git 仓库时改用系统目录枚举。
-fn Chat::files_listed(
-  self : Chat,
-  code : Int32,
-  cx : @ui.Context[Chat],
-) -> Unit {
-  if code != 0 && self.files.paths.is_empty() && !self.files.tried_find {
-    self.files.tried_find = true
-    let (program, args) = list_directory_command(mentions=true)
-    self.list_files([program, ..args], cx)
-    return
-  }
-  self.files.state = Loaded
-  self.update_completion(cx)
-  cx.notify()
+  let cwd = self.cwd
+  cx.spawn((this, app) => {
+    let (listed, _) = list_files(app, cwd, mentions=true)
+    this.update(app, (this, cx) => {
+      for line in listed.out {
+        this.files.add(line)
+      }
+      this.files.state = Loaded
+      this.update_completion(cx)
+      cx.notify()
+    })
+  })
+  |> ignore
 }

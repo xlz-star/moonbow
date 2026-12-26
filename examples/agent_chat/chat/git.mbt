@@ -70,17 +70,15 @@ fn CommandResult::message(self : CommandResult) -> String {
 }
 
 ///|
-/// 在 `cwd` 里运行命令，结束后在 `state` 的更新里把结果交给 `on_done`。输出
-/// 超过 `max_lines` 行时停止收集并结束子进程。不等待；启动失败时直接回调。
-fn[T] run_command(
-  state : T,
-  cx : @ui.Context[T],
+/// 在 `cwd` 里运行命令，等它结束。输出超过 `max_lines` 行时停止收集并结束子进程；启动失败时
+/// 状态是 -1，原因在标准错误里。等它的任务取消后命令照常跑完：提交、推送不能停在一半。
+async fn run_command(
+  app : @ui.App,
   program : String,
   args : Array[String],
   cwd : String,
-  on_done : (T, CommandResult, @ui.Context[T]) -> Unit,
   max_lines~ : Int32 = 200000,
-) -> Unit {
+) -> CommandResult noraise {
   // Windows 的 Git 脚本由 Git for Windows 的 sh 运行，不经 cmd.exe 拼接参数。
   let program = if @host.WINDOWS && program == "/bin/sh" {
     let git_sh = @env.get_env_var("ProgramFiles").unwrap_or("C:/Program Files") +
@@ -94,39 +92,34 @@ fn[T] run_command(
     program
   }
   let child = @process.spawn(program, args, cwd~) catch {
-    @process.ProcessError(message) => {
-      on_done(
-        state,
-        { code: -1, out: [], err: [message], truncated: false, },
-        cx,
-      )
-      return
-    }
+    @process.ProcessError(message) =>
+      return { code: -1, out: [], err: [message], truncated: false, }
   }
   child.close_stdin()
   let out = []
   let err = []
   let mut truncated = false
-  // 标准错误先登记：两个流同时结束，同一轮投递里它的消息先送到
-  cx.listen(child.stderr(), (_, bytes, _) => {
-    if err.length() < 200 {
-      err.push(@utf8.decode_lossy(bytes))
-    }
-  })
-  cx.listen(
-    child.stdout(),
-    (_, bytes, _) => {
-      if out.length() < max_lines {
-        out.push(@utf8.decode_lossy(bytes))
-      } else if !truncated {
-        truncated = true
-        child.kill()
+  app.wait_callback(done => {
+    // 标准错误先登记：两个流同时结束，同一轮投递里它的消息先送到
+    app.listen(child.stderr(), (bytes, _) => {
+      if err.length() < 200 {
+        err.push(@utf8.decode_lossy(bytes))
       }
-    },
-    on_finished=(this, code, cx) => {
-      on_done(this, { code, out, err, truncated, }, cx)
-    },
-  )
+    })
+    app.listen(
+      child.stdout(),
+      (bytes, _) => {
+        if out.length() < max_lines {
+          out.push(@utf8.decode_lossy(bytes))
+        } else if !truncated {
+          truncated = true
+          child.kill()
+        }
+      },
+      on_finished=(code, _) => done({ code, out, err, truncated, }),
+    )
+    () => ()
+  })
 }
 
 ///|
@@ -243,33 +236,34 @@ fn worktree_location(project : String, id : String) -> (String, String) {
 }
 
 ///|
-/// 排一个 git 任务：前面的任务结束后执行。任务做完后要调用 `git_next`。
-fn Chat::git_queue(
-  self : Chat,
-  job : (Chat, @ui.Context[Chat]) -> Unit,
-  cx : @ui.Context[Chat],
-) -> Unit {
+/// 排一个 git 任务，前面的都做完才轮到它：快照、提交、删 worktree 共用仓库，不能同时做。
+fn Chat::git_queue(self : Chat, job : GitJob, cx : @ui.Context[Chat]) -> Unit {
   self.git_jobs.push(job)
-  if !self.git_busy {
-    self.git_next(cx)
-  }
-}
-
-///|
-/// 当前任务做完了，开始下一个。
-fn Chat::git_next(self : Chat, cx : @ui.Context[Chat]) -> Unit {
-  if self.git_jobs.is_empty() {
-    self.git_busy = false
-    return
-  }
+  guard !self.git_busy else { return }
   self.git_busy = true
-  let job = self.git_jobs.remove(0)
-  job(self, cx)
+  cx.spawn((this, app) => {
+    while this.upgrade() is Some(chat) {
+      let next = chat.update(app, (chat, _) => {
+        if chat.git_jobs.is_empty() {
+          chat.git_busy = false
+          None
+        } else {
+          Some(chat.git_jobs.remove(0))
+        }
+      })
+      guard next is Some(job) else { break }
+      (job.0)(this, app)
+    }
+  })
+  |> ignore
 }
 
 ///|
-/// 排一个命令：在仓库根目录（还不知道时在工作目录）运行，结束后回调并开始
-/// 下一个任务。
+/// git 队列里的一个任务。改聊天的状态用弱句柄的 `update`，线程已经删掉时什么也不做。
+priv struct GitJob(async (@ui.WeakEntity[Chat], @ui.App) -> Unit noraise)
+
+///|
+/// 排一个命令：在仓库根目录（还不知道时在工作目录）运行，结束后回调。
 fn Chat::git_command(
   self : Chat,
   program : String,
@@ -278,16 +272,15 @@ fn Chat::git_command(
   cx : @ui.Context[Chat],
 ) -> Unit {
   self.git_queue(
-    (this, cx) => {
-      let cwd = match this.repo {
+    GitJob((this, app) => {
+      guard this.upgrade() is Some(chat) else { return }
+      let cwd = match chat.read(app).repo {
         Repo(info) => info.root
-        _ => this.cwd
+        _ => chat.read(app).cwd
       }
-      run_command(this, cx, program, args, cwd, (this, result, cx) => {
-        on_done(this, result, cx)
-        this.git_next(cx)
-      })
-    },
+      let result = run_command(app, program, args, cwd)
+      this.update(app, (this, cx) => on_done(this, result, cx))
+    }),
     cx,
   )
 }
@@ -365,29 +358,25 @@ fn Chat::snapshot(
   cx : @ui.Context[Chat],
 ) -> Unit {
   self.git_queue(
-    (this, cx) => {
-      guard this.repo is Repo(info) else {
-        on_done(this, None, cx)
-        this.git_next(cx)
-        return
+    GitJob((this, app) => {
+      guard this.upgrade() is Some(chat) else { return }
+      let tree = if chat.read(app).repo is Repo(info) {
+        let result = run_command(
+          app,
+          "/bin/sh",
+          ["-c", snapshot_script, "sh", info.index],
+          info.root,
+        )
+        if result.code == 0 {
+          result.out.get(0)
+        } else {
+          None
+        }
+      } else {
+        None
       }
-      run_command(
-        this,
-        cx,
-        "/bin/sh",
-        ["-c", snapshot_script, "sh", info.index],
-        info.root,
-        (this, result, cx) => {
-          let tree = if result.code == 0 && result.out.length() > 0 {
-            Some(result.out[0])
-          } else {
-            None
-          }
-          on_done(this, tree, cx)
-          this.git_next(cx)
-        },
-      )
-    },
+      this.update(app, (this, cx) => on_done(this, tree, cx))
+    }),
     cx,
   )
 }

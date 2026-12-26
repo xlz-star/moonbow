@@ -133,6 +133,8 @@ priv enum ChatEvent {
   Fork
   /// 要开旁聊（`/side`、`/btw`），带着第一个问题；问题为空时开一个空的
   Side(String)
+  /// 要切到这个线程（点了它的系统通知）
+  Reveal
 }
 
 ///|
@@ -231,7 +233,7 @@ struct Chat {
   // ---- git ----
   mut repo : Repo
   /// 排队的 git 任务，一次执行一个
-  git_jobs : Array[(Chat, @ui.Context[Chat]) -> Unit]
+  git_jobs : Array[GitJob]
   mut git_busy : Bool
   /// 每轮的快照和改动，和 `transcript.turns()` 一一对应
   turn_git : Array[TurnGit]
@@ -1508,7 +1510,7 @@ fn Chat::empty_state(self : Chat) -> @ui.Div {
   .gap(10.0)
   .pt(120.0)
   .text_color(text_subtle)
-  .child(@icons.icon(MessageSquare).size(28.0))
+  .child(glyph(MessageSquare).size(28.0))
   .child(
     @ui.div().text_size(15.0).text_color(text_muted).child("开始一个对话"),
   )
@@ -1575,7 +1577,7 @@ fn permission_view(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(@icons.icon(File).size(12.0).text_color(text_subtle))
+        .child(glyph(File).size(12.0).text_color(text_subtle))
         .child(
           @ui.div()
           .flex_1()
@@ -1593,7 +1595,7 @@ fn permission_view(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(@icons.icon(FileDiff).size(12.0).text_color(text_subtle))
+        .child(glyph(FileDiff).size(12.0).text_color(text_subtle))
         .child(
           @ui.div()
           .flex_1()
@@ -1622,7 +1624,7 @@ fn permission_view(
       .text_size(12.0)
       .font_weight(600)
       .text_color(warning)
-      .child(@icons.icon(ShieldExclamationPoint).size(14.0))
+      .child(glyph(ShieldExclamationPoint).size(14.0))
       .child("需要审批"),
     )
     .child(@ui.div().text_size(13.0).line_height(20.0).child(permission.title))
@@ -1693,7 +1695,7 @@ fn open_link(url : String, _window : @ui.Window, _app : @ui.App) -> Unit {
     url.has_prefix("mailto:") else {
     return
   }
-  (@process.spawn(@host.opener(), [url]) catch { _ => return }) |> ignore
+  @process.open(url)
 }
 
 ///|
@@ -1729,7 +1731,7 @@ fn Chat::entry_view(
       .text_size(12.0)
       .line_height(18.0)
       .text_color(text_subtle)
-      .child(@ui.div().flex_none().pt(2.0).child(@icons.icon(Brain).size(14.0)))
+      .child(@ui.div().flex_none().pt(2.0).child(glyph(Brain).size(14.0)))
       // agent 的思考末尾常带空行（omp 以 "\n\n" 结尾），原样显示会多出空白
       .child(@ui.div().flex_1().child(entry.text.trim().to_owned()))
     Tool => self.tool_view(index, entry, cx)
@@ -1749,7 +1751,7 @@ fn Chat::entry_view(
         .items_center()
         .gap(6.0)
         .font_weight(600)
-        .child(@icons.icon(ListTodo).size(14.0))
+        .child(glyph(ListTodo).size(14.0))
         .child("计划"),
       )
       .child(

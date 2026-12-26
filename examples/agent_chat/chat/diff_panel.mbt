@@ -195,61 +195,55 @@ fn Chat::fetch_diff(
 ) -> Unit {
   self.diff.loading = Some(key)
   self.git_queue(
-    (this, cx) => {
-      guard this.repo is Repo(info) else {
-        this.diff.loading = None
-        this.git_next(cx)
+    GitJob((this, app) => {
+      guard this.upgrade() is Some(chat) else { return }
+      guard chat.read(app).repo is Repo(info) else {
+        this.update(app, (this, _) => this.diff.loading = None)
         return
       }
-      run_command(
-        this,
-        cx,
+      let result = run_command(
+        app,
         "/bin/sh",
         ["-c", snapshot_script, "sh", info.index, from],
         info.root,
-        (this, result, cx) => {
-          this.diff.live = Some(
-            if (result.code == 0 || result.truncated) &&
-              result.out.length() >= 2 {
-              {
-                key,
-                // 第一行是快照，第二行是起点
-                files: with_revs(
-                  parse_diff(result.out[2:]),
-                  result.out[1],
-                  result.out[0],
-                ),
-                truncated: result.truncated,
-                error: None,
-              }
-            } else {
-              {
-                key,
-                files: [],
-                truncated: false,
-                error: Some(result.message()),
-              }
-            },
-          )
-          // 现取的 diff 变了：批注重新对齐到现在的行
-          match this.diff.live {
-            Some({ files, error: None, truncated: false, .. }) =>
-              this.reanchor_notes(key, files)
-            _ => ()
-          }
-          this.diff.loading = None
-          this.ensure_sources(cx)
-          this.git_next(cx)
-          if this.diff.stale {
-            this.diff.stale = false
-            this.refresh_diff(cx)
-          }
-          cx.notify()
-        },
       )
-    },
+      this.update(app, (this, cx) => this.diff_fetched(key, result, cx))
+    }),
     cx,
   )
+}
+
+///|
+/// 快照脚本的输出：第一行是快照，第二行是起点，后面是两者之间的改动。
+fn Chat::diff_fetched(
+  self : Chat,
+  key : String,
+  result : CommandResult,
+  cx : @ui.Context[Chat],
+) -> Unit {
+  let live = if (result.code == 0 || result.truncated) &&
+    result.out.length() >= 2 {
+    {
+      key,
+      files: with_revs(parse_diff(result.out[2:]), result.out[1], result.out[0]),
+      truncated: result.truncated,
+      error: None,
+    }
+  } else {
+    { key, files: [], truncated: false, error: Some(result.message()), }
+  }
+  self.diff.live = Some(live)
+  // 现取的 diff 变了：批注重新对齐到现在的行
+  if live.error is None && !live.truncated {
+    self.reanchor_notes(key, live.files)
+  }
+  self.diff.loading = None
+  self.ensure_sources(cx)
+  if self.diff.stale {
+    self.diff.stale = false
+    self.refresh_diff(cx)
+  }
+  cx.notify()
 }
 
 ///|
@@ -553,6 +547,7 @@ fn diff_panel(entity : @ui.Entity[Chat], chat : Chat) -> @ui.Div {
       } else {
         RefreshCw
       },
+      "刷新改动",
     ).on_click(update((c, cx) => c.refresh_panel(cx))),
   )
   |> ignore
@@ -637,8 +632,8 @@ fn Chat::diff_scope_row(
           Some(_) => "进行中"
           None => ""
         }
-        let prev = small_button("diff-prev", ChevronLeft)
-        let next = small_button("diff-next", ChevronRight)
+        let prev = small_button("diff-prev", ChevronLeft, "上一轮")
+        let next = small_button("diff-next", ChevronRight, "下一轮")
         if t > 0 {
           prev.on_click(update((c, cx) => c.select_diff_turn(Some(t - 1), cx)))
           |> ignore
@@ -671,7 +666,7 @@ fn Chat::diff_scope_row(
     Branch =>
       if self.repo is Repo({ worktree: Some(worktree), .. }) {
         row
-        .child(@icons.icon(GitBranch).size(13.0))
+        .child(glyph(GitBranch).size(13.0))
         .child(@ui.div().min_w(0.0).truncate().child(worktree.branch))
         .child(
           @ui.div()
@@ -684,7 +679,7 @@ fn Chat::diff_scope_row(
     MainBranch =>
       if self.diff.git.status is Some({ main: Some(main), .. }) {
         row
-        .child(@icons.icon(GitBranch).size(13.0))
+        .child(glyph(GitBranch).size(13.0))
         .child(@ui.div().min_w(0.0).truncate().child("相对 \{main.name}"))
         .child(
           @ui.div()
@@ -742,9 +737,7 @@ fn file_list(
           cx.notify()
         }),
       )
-      .child(
-        @icons.icon(if open { ChevronDown } else { ChevronRight }).size(13.0),
-      )
+      .child(glyph(if open { ChevronDown } else { ChevronRight }).size(13.0))
       .child("文件"),
     )
   guard open else { return section }
@@ -887,7 +880,7 @@ fn file_header_row(
   .hover(s => s.bg(surface_hover))
   .on_click(update((c, cx) => c.toggle_diff_file(path, cx)))
   .child(
-    @icons.icon(if collapsed { ChevronRight } else { ChevronDown })
+    glyph(if collapsed { ChevronRight } else { ChevronDown })
     .size(13.0)
     .text_color(text_subtle),
   )
@@ -1017,6 +1010,7 @@ fn line_row(
       if hovered {
         add
         .id("diff-add-\{index}")
+        .a11y_label("加批注")
         .cursor_pointer()
         .child(
           @ui.div()
@@ -1026,7 +1020,7 @@ fn line_row(
           .items_center()
           .justify_center()
           .bg(accent)
-          .child(@icons.icon(Plus).size(11.0).text_color(on_accent)),
+          .child(glyph(Plus).size(11.0).text_color(on_accent)),
         )
         .on_click((_, window, app) => {
           entity.update(app, (c, cx) => c.start_note(path, line, window, cx))
@@ -1107,9 +1101,10 @@ fn panel_message(text : String) -> @ui.Div {
 
 ///|
 /// 小的图标按钮（面板里用）。
-fn small_button(id : String, icon : @icons.IconName) -> @ui.Div {
+fn small_button(id : String, icon : @icons.IconName, label : String) -> @ui.Div {
   @ui.div()
   .id(id)
+  .a11y_label(label)
   .flex_none()
   .flex_row()
   .items_center()
@@ -1119,5 +1114,5 @@ fn small_button(id : String, icon : @icons.IconName) -> @ui.Div {
   .text_color(text_muted)
   .cursor_pointer()
   .hover(s => s.bg(surface_hover))
-  .child(@icons.icon(icon).size(14.0))
+  .child(glyph(icon).size(14.0))
 }

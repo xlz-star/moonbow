@@ -199,9 +199,7 @@ fn worked_row(
         cx.notify()
       }),
     )
-    .child(
-      @icons.icon(if expanded { ChevronDown } else { ChevronRight }).size(14.0),
-    )
+    .child(glyph(if expanded { ChevronDown } else { ChevronRight }).size(14.0))
     .child(label),
   )
   .child(@ui.div().flex_1().h(1.0).bg(border))
@@ -233,7 +231,7 @@ fn working_row(
   .px(6.0)
   .text_size(12.0)
   .text_color(text_subtle)
-  .child(@icons.icon(LoaderCircle).size(14.0))
+  .child(glyph(LoaderCircle).size(14.0))
   .child(label)
 }
 
@@ -276,7 +274,7 @@ fn Chat::copy_button(
         cx.notify()
       }),
     )
-    .child(@icons.icon(if copied { Check } else { Copy }).size(13.0))
+    .child(glyph(if copied { Check } else { Copy }).size(13.0))
     .child(if copied { "已复制" } else { "复制" }),
   )
 }
@@ -321,7 +319,7 @@ fn fork_button(cx : @ui.Context[Chat]) -> @ui.Div {
     .hover(s => s.bg(surface_hover))
     .cursor_pointer()
     .on_click(cx.listener((this, _, _, cx) => cx.emit(this.events, Fork)))
-    .child(@icons.icon(GitFork).size(13.0))
+    .child(glyph(GitFork).size(13.0))
     .child("分叉"),
   )
 }

@@ -193,22 +193,26 @@ fn Chat::ensure_sources(self : Chat, cx : @ui.Context[Chat]) -> Unit {
     }
   }
   guard !batch.is_empty() else { return }
-  run_command(self, cx, "/bin/sh", specs, info.root, (this, result, cx) => {
+  cx.spawn((this, app) => {
+    let result = run_command(app, "/bin/sh", specs, info.root)
     let sources = if result.code == 0 && !result.truncated {
       parse_sources(result.out[:])
     } else {
       []
     }
-    for i, file in batch {
-      file.sources = if sources.length() == batch.length() * 2 {
-        Loaded(sources[2 * i], sources[2 * i + 1])
-      } else {
-        Unavailable
+    this.update(app, (this, cx) => {
+      for i, file in batch {
+        file.sources = if sources.length() == batch.length() * 2 {
+          Loaded(sources[2 * i], sources[2 * i + 1])
+        } else {
+          Unavailable
+        }
+        // 换成用全文高亮
+        file.syntax = None
       }
-      // 换成用全文高亮
-      file.syntax = None
-    }
-    this.ensure_sources(cx)
-    cx.notify()
+      this.ensure_sources(cx)
+      cx.notify()
+    })
   })
+  |> ignore
 }
