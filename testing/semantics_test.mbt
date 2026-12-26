@@ -11,7 +11,7 @@ fn sem_raised(f : () -> Unit raise) -> Error? {
 /// 计数器的端到端：只用读屏看得到的东西（角色、名字）找按钮，用语义点击代替
 /// 鼠标，计数照常变化。
 test "语义：按角色和名字找到按钮，语义点击让计数变化" {
-  @testing.run(setup=@showcase.bind_counter_keys, t => {
+  @testing.run(setup=@showcase.setup_counter, t => {
     let counter = t.mount(@showcase.Counter::new)
     t.semantic_tap(@testing.by_role(Button, name="加一 +"))
     t.semantic_tap(@testing.by_role(Button, name="加一 +"))
@@ -29,8 +29,8 @@ test "语义：按角色和名字找到按钮，语义点击让计数变化" {
 ///|
 /// 每行的勾选框和删除按钮都要能靠名字分清是哪一项，桌面和触屏布局都一样。
 test "语义：待办的勾选框和删除按钮带着所在项的文字，读屏能勾选和删除" {
-  @testing.run(setup=@showcase.bind_todo_keys, t => {
-    let todo = t.mount(@showcase.Todo::new)
+  @testing.run(setup=@showcase.setup_todo, t => {
+    let todo = t.mount(cx => @showcase.Todo::new(cx))
     for text in ["买菜", "写周报"] {
       t.type_text(text)
       t.press("enter")
@@ -43,27 +43,32 @@ test "语义：待办的勾选框和删除按钮带着所在项的文字，读�
     t.expect_accessible()
     t.semantic_tap(@testing.by_role(Button, name="删除 买菜"))
     assert_eq(t.read(todo).items(), [("写周报", true)])
+    t.pump_and_settle()
   })
   @testing.run(input=Touch, width=360.0, height=640.0, t => {
-    let todo = t.mount(cx => @showcase.Todo::touch(cx))
+    let todo = t.mount(cx => {
+      @showcase.Todo::new(cx, touch=true, items=@showcase.sample_items)
+    })
     let watered = @testing.by_role(CheckBox, name="给阳台的绿植浇水")
     assert_true(t.semantic(watered).toggled() is Some(True))
     t.semantic_tap(watered)
     assert_eq(t.read(todo).items()[2], ("给阳台的绿植浇水", false))
     t.expect_accessible()
+    t.pump_and_settle()
   })
 }
 
 ///|
 test "语义快照：计数器的语义树" {
-  @testing.run(setup=@showcase.bind_counter_keys, width=480.0, height=320.0, t => {
+  @testing.run(setup=@showcase.setup_counter, width=480.0, height=320.0, t => {
     t.mount(@showcase.Counter::new) |> ignore
     inspect(
       t.semantics_snapshot(),
       content=(
         #|Window
         #|  GenericContainer actions=[Focus, Blur]
-        #|    Label "0"
+        #|    GenericContainer [live=Polite]
+        #|      Label "0"
         #|    Button "减一 −" actions=[Click, Focus, Blur]
         #|    Button "清零" actions=[Click, Focus, Blur]
         #|    Button "加一 +" actions=[Click, Focus, Blur]
@@ -77,7 +82,7 @@ test "语义快照：计数器的语义树" {
 ///|
 /// 找不到时报出树里读屏够得着的节点。
 test "语义：找不到、找到多个、动作不支持时的报错" {
-  @testing.run(setup=@showcase.bind_counter_keys, t => {
+  @testing.run(setup=@showcase.setup_counter, t => {
     t.mount(@showcase.Counter::new) |> ignore
     let missing = sem_raised(() => {
       t.expect_semantic(@testing.by_role(Button, name="保存"))

@@ -158,7 +158,9 @@ fn Demo::new(
   {
     focus: cx.focus_handle(),
     input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="输入文字，试试编辑菜单")
+      @ui.TextInput::new(cx, placeholder="输入文字，试试编辑菜单", style_fn=() => {
+        @kit.input_style()
+      })
     }),
     menu_bar: @kit.AppMenuBar::new(app, owned_menus()),
     scroll: @ui.ScrollHandle::new(),
@@ -229,32 +231,17 @@ fn Demo::notify_user(self : Demo, cx : @ui.Context[Demo]) -> Unit {
 fn button(
   id : String,
   label : String,
-  on_click : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .px(14.0)
-  .h(34.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(8.0)
-  .border(1.0)
-  .border_color(@scene.rgb(0xCBD5E1U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(14.0)
-  .font_weight(500)
-  .text_color(@scene.rgb(0x1E293BU))
-  .cursor_pointer()
-  .hover(s => s.bg(@scene.rgb(0xF1F5F9U)))
-  .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-  .on_click(on_click)
-  .child(label)
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id).label(label).outline().on_click(on_click)
 }
 
 ///|
 fn caption(text : String) -> @ui.Div {
-  @ui.div().text_size(13.0).text_color(@scene.rgb(0x475569U)).child(text)
+  @ui.div()
+  .text_size(13.0)
+  .text_color(@kit.Theme::global().colors.muted_foreground)
+  .child(text)
 }
 
 ///|
@@ -263,6 +250,8 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     self.focus.focus(window)
   }
   let strings = @kit.KitStrings::of(window)
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   let rows = @ui.div().flex_col()
   for i in 0..<30 {
     rows.child(
@@ -282,14 +271,8 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     .p(20.0)
     .flex_col()
     .gap(12.0)
-    .bg(@scene.rgb(0xF8FAFCU))
-    .child(
-      @ui.div()
-      .text_size(56.0)
-      .font_weight(700)
-      .text_color(@scene.rgb(0x0F172AU))
-      .child("\{shared.count}"),
-    )
+    .bg(c.sidebar)
+    .child(@ui.div().text_size(56.0).font_weight(700).child("\{shared.count}"))
     .child(
       @ui.div()
       .flex_row()
@@ -298,21 +281,21 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "inc",
           "加一 +",
-          cx.listener((this, _, window, cx) => this.add(1, window, cx)),
+          cx.handler((this, window, cx) => this.add(1, window, cx)),
         ),
       )
       .child(
         button(
           "dec",
           "减一 −",
-          cx.listener((this, _, window, cx) => this.add(-1, window, cx)),
+          cx.handler((this, window, cx) => this.add(-1, window, cx)),
         ),
       )
       .child(
         button(
           "reset",
           "重置",
-          cx.listener((this, _, window, cx) => this.clear(window, cx)),
+          cx.handler((this, window, cx) => this.clear(window, cx)),
         ),
       ),
     )
@@ -324,42 +307,32 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "notify",
           "发送通知",
-          cx.listener((this, _, _, cx) => this.notify_user(cx)),
+          cx.handler((this, _, cx) => this.notify_user(cx)),
         ),
       )
       .child(
         button(
           "popup",
           "弹层",
-          cx.listener((_, _, _, cx) => {
+          cx.handler((_, _, cx) => {
             shared.popup = !shared.popup
             cx.notify()
           }),
         ),
       ),
     )
-    .child(
-      @ui.div()
-      .px(10.0)
-      .py(6.0)
-      .rounded(8.0)
-      .border(1.0)
-      .border_color(@scene.rgb(0xCBD5E1U))
-      .bg(@scene.rgb(0xFFFFFFU))
-      .text_size(14.0)
-      .child(self.input),
-    )
+    .child(self.input)
     .child(
       @ui.div()
       .id("gestures")
       .h(64.0)
       .rounded(10.0)
-      .bg(@scene.rgb(0xE0F2FEU))
+      .bg(c.accent)
       .flex_col()
       .items_center()
       .justify_center()
       .text_size(13.0)
-      .text_color(@scene.rgb(0x0C4A6E))
+      .text_color(c.accent_foreground)
       .on_pinch(
         cx.listener((this, e : @ui.PinchEvent, _, cx) => {
           match e {
@@ -394,7 +367,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       .min_h(0.0)
       .rounded(8.0)
       .border(1.0)
-      .border_color(@scene.rgb(0xCBD5E1U))
+      .border_color(c.border)
       .overflow_y_scroll(self.scroll)
       .child(rows),
     )
@@ -407,14 +380,14 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     .h(130.0)
     .p(16.0)
     .rounded(14.0)
-    .bg(@scene.rgb(0xFFFFFFU))
+    .bg(c.popover)
     .border(1.0)
-    .border_color(@scene.rgb(0xCBD5E1U))
+    .border_color(c.border)
     .shadow_lg()
     .occlude()
     .flex_col()
     .gap(8.0)
-    .text_color(@scene.rgb(0x0F172AU))
+    .text_color(c.popover_foreground)
     .child(@ui.div().text_size(16.0).font_weight(600).child("Moonbow 弹层"))
     .child(
       @ui.div()
@@ -425,7 +398,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       button(
         "popup-close",
         "关闭",
-        cx.listener((_, _, _, cx) => {
+        cx.handler((_, _, cx) => {
           shared.popup = false
           cx.notify()
         }),
@@ -461,7 +434,8 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
   let root = @ui.div()
     .size_full()
     .flex_col()
-    .bg(@scene.rgb(0xFFFFFFU))
+    .bg(c.background)
+    .text_color(c.foreground)
     .key_context("DesktopHost")
     .track_focus(self.focus)
     .on_action(inc, cx.handler((this, window, cx) => this.add(1, window, cx)))
@@ -522,7 +496,6 @@ fn main {
     title="Moonbow 桌面宿主",
     width=960.0,
     height=640.0,
-    background=@scene.rgb(0xFFFFFFU),
     titlebar=if custom { Custom } else { Standard },
   )
   @platform.run(app, options, (window, app) => {

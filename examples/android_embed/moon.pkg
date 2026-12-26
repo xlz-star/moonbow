@@ -1,6 +1,6 @@
 import {
+  "xlz-star/moonbow/kit",
   "xlz-star/moonbow/android",
-  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 

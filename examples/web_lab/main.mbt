@@ -16,10 +16,17 @@ struct Lab {
 fn Lab::new(cx : @ui.Context[Lab]) -> Lab {
   {
     input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="在这里输入")
+      @ui.TextInput::new(cx, placeholder="在这里输入", style_fn=() => {
+        @kit.input_style()
+      })
     }),
     password: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="至少 8 位", keyboard_type=Password)
+      @ui.TextInput::new(
+        cx,
+        placeholder="至少 8 位",
+        keyboard_type=Password,
+        style_fn=() => @kit.input_style(),
+      )
     }),
     pinch: "捏合：—",
     rotate: "旋转：—",
@@ -29,7 +36,8 @@ fn Lab::new(cx : @ui.Context[Lab]) -> Lab {
 }
 
 ///|
-fn zone(id : String, color : UInt32) -> @ui.Div {
+fn zone(id : String) -> @ui.Div {
+  let c = @kit.Theme::global().colors
   @ui.div()
   .id(id)
   .w(360.0)
@@ -39,22 +47,24 @@ fn zone(id : String, color : UInt32) -> @ui.Div {
   .justify_center()
   .rounded(12.0)
   .border(2.0)
-  .border_color(@scene.rgb(0xCBD5E1U))
-  .bg(@scene.rgb(color))
+  .border_color(c.border)
+  .bg(c.accent)
   .text_size(16.0)
-  .text_color(@scene.rgb(0x0F172AU))
+  .text_color(c.accent_foreground)
 }
 
 ///|
-pub impl @ui.Render for Lab with fn render(self, _window, cx) {
+pub impl @ui.Render for Lab with fn render(self, window, cx) {
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   @ui.div()
   .size_full()
   .flex_col()
   .items_center()
   .gap(14.0)
   .pt(20.0)
-  .bg(@scene.rgb(0xF8FAFCU))
-  .text_color(@scene.rgb(0x0F172AU))
+  .bg(c.background)
+  .text_color(c.foreground)
   .child(@ui.div().text_size(20.0).font_weight(700).child("Moonbow Web 验收"))
   .child(@ui.div().w(360.0).child(self.input))
   .child(
@@ -79,7 +89,7 @@ pub impl @ui.Render for Lab with fn render(self, _window, cx) {
     ),
   )
   .child(
-    zone("pinch", 0xE0F2FEU)
+    zone("pinch")
     .on_pinch(
       cx.listener((this, e : @ui.PinchEvent, _, cx) => {
         match e {
@@ -117,8 +127,8 @@ pub impl @ui.Render for Lab with fn render(self, _window, cx) {
     .child(@ui.div().child(self.rotate)),
   )
   .child(
-    zone("drop", 0xFEF9C3U)
-    .drag_over(@ui.external_paths, (s, _, _, _) => s.bg(@scene.rgb(0xBBF7D0U)))
+    zone("drop")
+    .drag_over(@ui.external_paths, (s, _, _, _) => s.border_color(c.success))
     .on_drop(
       @ui.external_paths,
       cx.listener((this, e : @ui.ExternalPaths, _, cx) => {
@@ -134,8 +144,9 @@ pub impl @ui.Render for Lab with fn render(self, _window, cx) {
 
 ///|
 fn main {
-  let app = @ui.App::new()
-  @web.run(app, (window, app) => {
+  @web.run(@ui.App::new(), (window, app) => {
+    @kit.setup(app)
+    @kit.Theme::follow_system(window) |> ignore
     window.set_title("Moonbow Web 验收")
     window.set_root(app.new_entity(Lab::new))
   })

@@ -1,7 +1,6 @@
 import {
   "xlz-star/moonbow/android",
   "xlz-star/moonbow/examples/kit_gallery",
-  "xlz-star/moonbow/kit",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/worker",
 }

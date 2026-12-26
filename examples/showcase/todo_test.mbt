@@ -1,115 +1,104 @@
 ///|
-fn todo_window() -> (@ui.App, @ui.Window, @ui.Entity[@showcase.Todo]) {
-  let app = @ui.App::new()
-  app.text_system().load_system_fonts() |> ignore
-  @showcase.bind_todo_keys(app)
-  let window = @ui.Window::new(app)
-  let todo = app.new_entity(@showcase.Todo::new)
-  window.set_root(todo)
-  redraw_todo(window)
-  (app, window, todo)
-}
-
-///|
-fn redraw_todo(window : @ui.Window) -> Unit {
-  window.render_root(@showcase.todo_width, @showcase.todo_height, 1.0) |> ignore
-}
-
-///|
-fn enter(window : @ui.Window) -> Unit {
-  window.dispatch_key_down({
-    keystroke: @ui.Keystroke::parse("enter"),
-    is_held: false,
-  })
-  |> ignore
+/// 在桌面尺寸的窗口里打开空的待办。
+fn with_todo(
+  f : (@testing.Tester, @ui.Entity[@showcase.Todo]) -> Unit raise,
+) -> Unit raise {
+  @testing.run(
+    setup=@showcase.setup_todo,
+    width=@showcase.todo_width,
+    height=@showcase.todo_height,
+    t => f(t, t.mount(cx => @showcase.Todo::new(cx))),
+  )
 }
 
 ///|
 test "待办：打开即可输入，拼音提交后回车添加并清空输入框；只有空白时不添加" {
-  let (app, window, todo) = todo_window()
-  assert_true(window.accepts_text_input())
-  window.dispatch_ime_preedit("mai cai", None)
-  window.dispatch_ime_preedit("", None)
-  window.dispatch_ime_commit("买菜")
-  enter(window)
-  assert_eq(todo.read(app).items(), [("买菜", false)])
-  assert_eq(todo.read(app).input().read(app).text(), "")
-  window.dispatch_ime_commit("   ")
-  enter(window)
-  assert_eq(todo.read(app).items().length(), 1)
-}
-
-///|
-test "待办：点击添加按钮添加，输入框保持焦点；勾选和删除按钮生效" {
-  let (app, window, todo) = todo_window()
-  window.dispatch_ime_commit("写文档")
-  // 添加按钮在输入框右侧：窗口宽 480，外边距 24
-  let click = (x : Float, y : Float) => {
-    let modifiers = @ui.Modifiers::none()
-    window.dispatch_mouse_event(
-      Down({ button: Left, position: { x, y, }, modifiers, }),
-    )
-    window.dispatch_mouse_event(
-      Up({ button: Left, position: { x, y, }, modifiers, }),
-    )
-    redraw_todo(window)
-  }
-  click(440.0, 90.0)
-  assert_eq(todo.read(app).items(), [("写文档", false)])
-  assert_true(window.accepts_text_input())
-  window.dispatch_ime_commit("开会")
-  enter(window)
-  redraw_todo(window)
-  // 第一项的勾选框和删除按钮（行高约 41，第一行从 y=124 开始）
-  click(46.0, 145.0)
-  assert_eq(todo.read(app).items(), [("写文档", true), ("开会", false)])
-  click(424.0, 145.0)
-  assert_eq(todo.read(app).items(), [("开会", false)])
-}
-
-///|
-test "窄屏待办点击粘贴、添加按钮时保留输入焦点，可以连续添加；点空白处收起" {
-  let app = @ui.App::new()
-  app.text_system().load_system_fonts() |> ignore
-  let window = @ui.Window::new(app)
-  let todo = app.new_entity(cx => {
-    @showcase.Todo::touch(cx, paste=(win, input) => {
-      if input.read(win.app()).focus_handle().is_focused(win) {
-        input.update(win.app(), (state, cx) => state.paste_text("买", cx))
-      }
-    })
+  with_todo((t, todo) => {
+    t.window().dispatch_ime_preedit("mai cai", None)
+    t.window().dispatch_ime_preedit("", None)
+    t.type_text("买菜")
+    t.press("enter")
+    assert_eq(t.read(todo).items(), [("买菜", false)])
+    assert_eq(t.read(t.read(todo).input()).text(), "")
+    t.type_text("   ")
+    t.press("enter")
+    assert_eq(t.read(todo).items().length(), 1)
   })
-  let input = todo.read(app).input()
-  window.set_root(todo)
-  input.read(app).focus_handle().focus(window)
-  window.render_root(320.0, 240.0, 1.0) |> ignore
-  window.dispatch_ime_commit("洗菜")
-  window.dispatch_ime_selection((0, 1))
-  window.render_root(320.0, 240.0, 1.0) |> ignore
-  let click = (x : Float, y : Float) => {
-    let position : @ui.Point = { x, y, }
-    let modifiers = @ui.Modifiers::none()
-    window.dispatch_mouse_event(Down({ button: Left, position, modifiers, }))
-    window.dispatch_mouse_event(Up({ button: Left, position, modifiers, }))
-  }
-  click(204.0, 28.0)
-  assert_eq(input.read(app).text(), "买菜")
-  assert_eq(input.read(app).selected_range(), (1, 1))
-  assert_true(window.accepts_text_input())
-  click(280.0, 28.0)
-  window.render_root(320.0, 240.0, 1.0) |> ignore
-  assert_true(window.accepts_text_input())
-  window.dispatch_ime_commit("做饭")
-  click(280.0, 28.0)
-  window.render_root(320.0, 240.0, 1.0) |> ignore
-  // 前面是自带的示例数据
-  let items = todo.read(app).items()
-  assert_eq(items[items.length() - 2:].to_owned(), [
-    ("买菜", false),
-    ("做饭", false),
-  ])
-  assert_true(window.accepts_text_input())
-  click(160.0, 235.0)
-  window.render_root(320.0, 240.0, 1.0) |> ignore
-  assert_false(window.accepts_text_input())
+}
+
+///|
+test "待办：点击添加后可以接着输入；勾选和删除按钮生效" {
+  with_todo((t, todo) => {
+    t.type_text("写文档")
+    t.tap(@testing.by_text("添加"))
+    t.type_text("开会")
+    t.press("enter")
+    assert_eq(t.read(todo).items(), [("写文档", false), ("开会", false)])
+    t.tap(@testing.by_text("写文档"))
+    assert_eq(t.read(todo).items(), [("写文档", true), ("开会", false)])
+    t.expect_one(@testing.by_text("1 项未完成 · 共 2 项"))
+    t.semantic_tap(@testing.by_role(Button, name="删除 写文档"))
+    assert_eq(t.read(todo).items(), [("开会", false)])
+    t.expect_accessible()
+  })
+}
+
+///|
+test "待办：很长的一项截短成一行，删除按钮仍在窗口里" {
+  with_todo((t, _) => {
+    t.type_text("一件怎么也说不完的事情".repeat(8))
+    t.press("enter")
+    let row = t.one(@testing.by_id("todo-0")).node.bounds
+    let remove = t.one(@testing.by_id("remove")).node.bounds
+    assert_eq(row.height, 40.0)
+    assert_true(remove.x + remove.width <= row.x + row.width)
+  })
+}
+
+///|
+test "窄屏待办：点添加按钮时保留输入焦点，可以连续添加；点空白处收起键盘" {
+  @testing.run(
+    setup=@showcase.setup_todo,
+    input=Touch,
+    width=320.0,
+    height=240.0,
+    t => {
+      let todo = t.mount(cx => {
+        @showcase.Todo::new(cx, touch=true, items=[
+          ("去图书馆还书", false),
+        ])
+      })
+      let ime = t.text_input()
+      assert_false(ime.is_active())
+      t.tap(@testing.by_kind(Input))
+      for text in ["买菜", "做饭"] {
+        ime.commit(text)
+        t.tap(@testing.by_id("add"))
+        assert_true(ime.is_active())
+      }
+      assert_eq(t.read(todo).items().map(item => item.0), [
+        "去图书馆还书", "买菜", "做饭",
+      ])
+      t.tap_at({ x: 160.0, y: 236.0, })
+      assert_false(ime.is_active())
+    },
+  )
+}
+
+///|
+test "触屏待办：按钮和勾选区都够手指点" {
+  @testing.run(
+    setup=@showcase.setup_todo,
+    input=Touch,
+    width=390.0,
+    height=720.0,
+    t => {
+      t.mount(cx => {
+        @showcase.Todo::new(cx, touch=true, items=@showcase.sample_items)
+      })
+      |> ignore
+      t.expect_guideline(@testing.tap_target())
+      t.expect_accessible()
+    },
+  )
 }

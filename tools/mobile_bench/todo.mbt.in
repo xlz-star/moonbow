@@ -1,0 +1,226 @@
+// 移动端性能表测的触屏待办视图。它是基准的一部分：README 里的数据都按这份界面测得，改了
+// 元素就不能和以前的结果比较。示例里的待办（examples/showcase）另外维护，不受这里约束。
+
+///|
+struct TodoItem {
+  text : String
+  mut done : Bool
+}
+
+///|
+struct Todo {
+  input : @ui.Entity[@ui.TextInput]
+  items : Array[TodoItem]
+  scroll : @ui.ScrollHandle
+}
+
+///|
+fn Todo::new(cx : @ui.Context[Todo]) -> Todo {
+  {
+    input: cx.new_entity(cx => {
+      @ui.TextInput::new(cx, placeholder="添加新待办", style={
+        ..@ui.TextInputStyle::default(),
+        padding_y: 10.0,
+        padding_x: 14.0,
+        corner_radius: 12.0,
+      })
+    }),
+    items: [
+      { text: "去图书馆还书", done: false, },
+      { text: "整理周末的照片", done: false, },
+      { text: "给阳台的绿植浇水", done: true, },
+    ],
+    scroll: @ui.ScrollHandle::new(),
+  }
+}
+
+///|
+fn Todo::add(self : Todo, cx : @ui.Context[Todo]) -> Unit {
+  let app = cx.app()
+  let text = self.input.read(app).text().trim().to_owned()
+  guard !text.is_empty() else { return }
+  self.items.push({ text, done: false, })
+  self.input.update(app, (input, cx) => input.set_text("", cx))
+  cx.notify()
+}
+
+///|
+fn Todo::toggle(self : Todo, index : Int32, cx : @ui.Context[Todo]) -> Unit {
+  self.items[index].done = !self.items[index].done
+  cx.notify()
+}
+
+///|
+impl @ui.Render for Todo with fn render(self, window, cx) {
+  let items = self.items
+  // 每行 56 点，另留 8 点间距。滚动时只构建可见行。
+  let list = @ui.uniform_list(
+    @ui.div().flex_1().min_h(0.0),
+    self.scroll,
+    items.length(),
+    64.0,
+    (start, end) => {
+      Array::makei(end - start, offset => {
+        let i = start + offset
+        todo_row(i, items[i], cx).h(56.0).w_full()
+      })
+    },
+  )
+  let remaining = items.iter().filter(item => !item.done).count()
+  let (width, height) = window.viewport_size()
+  let compact = height < 300.0
+  let sheet = @ui.div()
+    .size_full()
+    .max_w(640.0)
+    .flex_col()
+    .px(if width < 360.0 { 14.0 } else { 22.0 })
+    .py(if compact { 6.0 } else { 20.0 })
+    .gap(if compact { 8.0 } else { 18.0 })
+    .text_size(16.0)
+    .text_color(@scene.rgb(0x0F172AU))
+    .key_context("Todo")
+    .on_action(add_todo, cx.handler((this, _, cx) => this.add(cx)))
+  if !compact {
+    sheet.child(
+      @ui.div()
+      .flex_row()
+      .items_center()
+      .justify_between()
+      .child(@ui.div().text_size(28.0).font_weight(700).child("待办事项"))
+      .child(
+        @ui.div()
+        .text_size(14.0)
+        .text_color(@scene.rgb(0x475569U))
+        .child("\{remaining} 项未完成"),
+      ),
+    )
+    |> ignore
+  }
+  let editor = @ui.div()
+    .flex_none()
+    .flex_row()
+    .items_center()
+    .gap(10.0)
+    .child(@ui.div().flex_1().min_w(0.0).line_height(22.0).child(self.input))
+    .child(
+      @ui.div()
+      .id("add")
+      .flex_none()
+      .h(44.0)
+      .px(18.0)
+      .rounded(12.0)
+      .flex_row()
+      .items_center()
+      .bg(@scene.rgb(0x2563EBU))
+      .text_color(@scene.rgb(0xFFFFFFU))
+      .font_weight(600)
+      .on_mouse_down(Left, (_, window, _) => window.prevent_default())
+      .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
+      .child("添加"),
+    )
+  sheet.child(editor).child(list) |> ignore
+  @ui.div()
+  .size_full()
+  .flex_col()
+  .items_center()
+  .bg(@scene.rgb(0xF8FAFCU))
+  .on_mouse_down(Left, (_, window, _) => {
+    if !window.default_prevented() {
+      window.blur()
+    }
+  })
+  .child(sheet)
+  .into_any()
+}
+
+///|
+let add_todo : @ui.Action = @ui.action("todo::add")
+
+///|
+fn todo_row(i : Int32, item : TodoItem, cx : @ui.Context[Todo]) -> @ui.Div {
+  let green = @scene.rgb(0x16A34AU)
+  let check = @ui.div()
+    .id("check-box")
+    .size(20.0)
+    .flex_none()
+    .rounded(5.0)
+    .border(2.0)
+    .flex_row()
+    .items_center()
+    .justify_center()
+  if item.done {
+    check
+    .bg(green)
+    .border_color(green)
+    .text_size(12.0)
+    .text_color(@scene.rgb(0xFFFFFFU))
+    .child("✓")
+    |> ignore
+  } else {
+    check
+    .bg(@scene.rgb(0xFFFFFFU))
+    .border_color(@scene.rgb(0xCBD5E1U))
+    .hover(s => s.border_color(@scene.rgb(0x94A3B8U)))
+    |> ignore
+  }
+  @ui.div()
+  .id("todo-\{i}")
+  .flex_none()
+  .flex_row()
+  .items_center()
+  .gap(4.0)
+  .px(6.0)
+  .py(6.0)
+  .rounded(12.0)
+  .bg(@scene.rgb(0xFFFFFFU))
+  .shadow_sm()
+  .child(
+    @ui.div()
+    .flex_none()
+    .size(44.0)
+    .flex_row()
+    .items_center()
+    .justify_center()
+    .child(check)
+    .id("check")
+    .a11y_role(CheckBox)
+    .a11y_label(item.text)
+    .a11y_checked(item.done)
+    .cursor_pointer()
+    .on_click(cx.listener((this, _, _, cx) => this.toggle(i, cx))),
+  )
+  .child(
+    @ui.div()
+    .flex_1()
+    .min_w(0.0)
+    .truncate()
+    .text_color(
+      if item.done {
+        @scene.rgb(0x94A3B8U)
+      } else {
+        @scene.rgb(0x0F172AU)
+      },
+    )
+    .child(item.text),
+  )
+  .child(
+    @ui.div()
+    .id("remove")
+    .a11y_label("删除 \{item.text}")
+    .px(8.0)
+    .flex_none()
+    .py(12.0)
+    .rounded(6.0)
+    .text_size(15.0)
+    .text_color(@scene.rgb(0xB91C1CU))
+    .hover(s => s.bg(@scene.rgb(0xFEE2E2U)))
+    .cursor_pointer()
+    .on_click(
+      cx.listener((this, _, _, cx) => {
+        this.items.remove(i) |> ignore
+        cx.notify()
+      }),
+    )
+    .child("删除"),
+  )
+}

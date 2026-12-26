@@ -6,8 +6,12 @@ pub let width : Float = 960.0
 pub let height : Float = 640.0
 
 ///|
-/// 背景色，给渲染器清屏用。
-pub let background : @scene.Rgba = @scene.rgb(0xF1F5F9U)
+/// 在窗口里打开演示画面，跟随系统的浅色、深色外观。
+pub fn mount_showcase(window : @ui.Window, app : @ui.App) -> Unit {
+  @kit.setup(app)
+  @kit.Theme::follow_system(window) |> ignore
+  window.set_root(app.new_entity(Showcase::new))
+}
 
 ///|
 /// 演示视图：侧栏 + 标题栏 + 统计卡片 + 可滚动的活动列表 + 文字卡片。
@@ -22,15 +26,15 @@ struct Showcase {
 }
 
 ///|
-pub fn Showcase::new(app : @ui.App) -> Showcase {
+pub fn Showcase::new(cx : @ui.Context[Showcase]) -> Showcase {
   let scroll = @ui.ScrollHandle::new()
   // 先滚下去一点，演示滚动后的裁剪
   scroll.scroll_to(36.0)
   {
-    sidebar: app.new_entity(_ => Sidebar::{ }),
-    stats: app.new_entity(_ => Stats::{ }),
-    activity: app.new_entity(_ => Activity::{ scroll, }),
-    notes: app.new_entity(_ => Notes::{ }),
+    sidebar: cx.new_entity(_ => Sidebar::{ selected: 1, }),
+    stats: cx.new_entity(_ => Stats::{ }),
+    activity: cx.new_entity(_ => Activity::{ scroll, }),
+    notes: cx.new_entity(_ => Notes::{ }),
   }
 }
 
@@ -39,12 +43,14 @@ pub fn Showcase::new(app : @ui.App) -> Showcase {
 let stats_height : Float = 117.0
 
 ///|
-pub impl @ui.Render for Showcase with fn render(self, _window, _cx) {
+pub impl @ui.Render for Showcase with fn render(self, window, _cx) {
+  let colors = @kit.Theme::global().colors
+  window.set_background(colors.sidebar)
   @ui.div()
   .size_full()
   .flex_row()
-  .bg(background)
-  .text_color(@scene.rgb(0x0F172AU))
+  .bg(colors.sidebar)
+  .text_color(colors.foreground)
   .child(@ui.cached_view(self.sidebar, @ui.div().w(200.0).flex_none().style()))
   .child(
     @ui.div()
@@ -78,11 +84,70 @@ pub impl @ui.Render for Showcase with fn render(self, _window, _cx) {
 }
 
 ///|
-priv struct Sidebar {}
+priv struct Sidebar {
+  mut selected : Int32
+}
 
 ///|
-impl @ui.Render for Sidebar with fn render(_self, _window, _cx) {
-  sidebar().into_any()
+impl @ui.Render for Sidebar with fn render(self, _window, cx) {
+  let theme = @kit.Theme::global()
+  let colors = theme.colors
+  let items = [
+    ("概览 Overview", icon_overview),
+    ("组件 Components", icon_components),
+    ("布局 Layout", icon_layout),
+    ("文字 Typography", icon_typography),
+    ("设置 Settings", icon_settings),
+  ]
+  let nav = @kit.v_flex().gap(2.0).mt(16.0)
+  for i, item in items {
+    let (label, icon) = item
+    let row = @kit.h_flex()
+      .id("nav-\{i}")
+      .items_center()
+      .gap(10.0)
+      .px(12.0)
+      .py(8.0)
+      .rounded(theme.radius)
+      .cursor_pointer()
+      .on_click(
+        cx.listener((this, _, _, cx) => {
+          this.selected = i
+          cx.notify()
+        }),
+      )
+      .child(@ui.svg(icon).size(16.0).flex_none())
+      // 文字在 flex 行里不会自己变窄：包一层清零最小宽度的容器，放不下时折行
+      .child(@ui.div().min_w(0.0).child(label))
+    if i == self.selected {
+      row
+      .bg(colors.accent)
+      .text_color(colors.accent_foreground)
+      .font_weight(600)
+      |> ignore
+    } else {
+      row
+      .text_color(colors.muted_foreground)
+      .hover(s => s.bg(colors.accent.opacity(0.5)))
+      |> ignore
+    }
+    nav.child(row) |> ignore
+  }
+  @kit.v_flex()
+  .size_full()
+  .p(16.0)
+  .bg(colors.background)
+  .border_r(1.0)
+  .border_color(colors.border)
+  .child(@ui.div().text_size(18.0).font_weight(700).child("Moonbow"))
+  .child(
+    @ui.div()
+    .text_size(12.0)
+    .text_color(colors.muted_foreground)
+    .child("MoonBit 上的 GPUI 风格 UI 框架"),
+  )
+  .child(nav)
+  .into_any()
 }
 
 ///|
@@ -143,60 +208,6 @@ impl @ui.Render for Notes with fn render(_self, _window, _cx) {
 }
 
 ///|
-fn sidebar() -> @ui.Div {
-  let items = [
-    ("概览 Overview", icon_overview),
-    ("组件 Components", icon_components),
-    ("布局 Layout", icon_layout),
-    ("文字 Typography", icon_typography),
-    ("设置 Settings", icon_settings),
-  ]
-  let nav = @ui.div().flex_col().gap(2.0).mt(16.0)
-  for i, item in items {
-    let (label, icon) = item
-    let row = @ui.div()
-      .flex_row()
-      .items_center()
-      .gap(10.0)
-      .px(12.0)
-      .py(8.0)
-      .rounded(8.0)
-      .child(@ui.svg(icon).size(16.0).flex_none())
-      // 文字在 flex 行里不会自己变窄：包一层清零最小宽度的容器，放不下时折行
-      .child(@ui.div().min_w(0.0).child(label))
-    nav.child(
-      if i == 1 {
-        row
-        .bg(@scene.rgb(0xDBEAFEU))
-        .text_color(@scene.rgb(0x1D4ED8U))
-        .font_weight(600)
-      } else {
-        row
-        .text_color(@scene.rgb(0x475569U))
-        .cursor_pointer()
-        .hover(s => s.bg(@scene.rgb(0xF1F5F9U)))
-      },
-    )
-    |> ignore
-  }
-  @ui.div()
-  .size_full()
-  .flex_col()
-  .p(16.0)
-  .bg(@scene.rgb(0xFFFFFFU))
-  .border_r(1.0)
-  .border_color(@scene.rgb(0xE2E8F0U))
-  .child(@ui.div().text_size(18.0).font_weight(700).child("Moonbow"))
-  .child(
-    @ui.div()
-    .text_size(12.0)
-    .text_color(@scene.rgb(0x94A3B8U))
-    .child("MoonBit 上的 GPUI 风格 UI 框架"),
-  )
-  .child(nav)
-}
-
-///|
 fn header() -> @ui.Div {
   @ui.div()
   .flex_row()
@@ -222,8 +233,8 @@ fn header() -> @ui.Div {
     .flex_row()
     .items_center()
     .gap(8.0)
-    .child(@ui.component(Button::{ label: "导出", primary: false, }))
-    .child(@ui.component(Button::{ label: "新建项目", primary: true, }))
+    .child(@kit.Button::new("export").label("导出").outline())
+    .child(@kit.Button::new("create").label("新建项目").primary())
     .child(@ui.img(avatar).size(36.0).object_fit(Cover).rounded(18.0)),
   )
 }
@@ -231,6 +242,7 @@ fn header() -> @ui.Div {
 ///|
 /// 标题旁的“实时同步”标记：绿点按呼吸节奏明暗变化（循环动画 + 不透明度）。
 fn sync_badge() -> @ui.Div {
+  let success = @kit.Theme::global().colors.success
   @ui.div()
   .min_w(0.0)
   .flex_row()
@@ -239,11 +251,11 @@ fn sync_badge() -> @ui.Div {
   .px(10.0)
   .py(4.0)
   .rounded(12.0)
-  .bg(@scene.rgb(0xDCFCE7U))
+  .bg(success.opacity(0.15))
   .text_size(12.0)
-  .text_color(@scene.rgb(0x15803DU))
+  .text_color(success)
   .child(
-    @ui.div().size(8.0).rounded(4.0).bg(@scene.rgb(0x22C55EU))
+    @ui.div().size(8.0).rounded(4.0).bg(success)
     |> @ui.with_animation(
       "sync-pulse",
       @ui.Animation::new(1600.0)
@@ -278,46 +290,16 @@ let avatar : @ui.ImageSource = {
 }
 
 ///|
-/// 按钮组件：主按钮为蓝底白字，次按钮为白底描边。
-priv struct Button {
-  label : String
-  primary : Bool
-}
-
-///|
-impl @ui.RenderOnce for Button with fn render(self, _window, _app) {
-  let button = @ui.div()
-    .px(14.0)
-    .min_w(0.0)
-    .py(7.0)
-    .rounded(8.0)
-    .font_weight(600)
-    .cursor_pointer()
-    .child(@ui.div().min_w(0.0).child(self.label))
-  if self.primary {
-    button
-    .bg(@scene.rgb(0x2563EBU))
-    .hover(s => s.bg(@scene.rgb(0x1D4ED8U)))
-    .active(s => s.bg(@scene.rgb(0x1E40AFU)))
-    .text_color(@scene.rgb(0xFFFFFFU))
-    .shadow_sm()
-    .into_any()
-  } else {
-    button
-    .bg(@scene.rgb(0xFFFFFFU))
-    .hover(s => s.bg(@scene.rgb(0xF8FAFCU)).border_color(@scene.rgb(0x94A3B8U)))
-    .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-    .border(1.0)
-    .border_color(@scene.rgb(0xCBD5E1U))
-    .text_color(@scene.rgb(0x334155U))
-    .into_any()
-  }
-}
-
-///|
-/// 白底圆角卡片。
+/// 圆角卡片。
 fn card() -> @ui.Div {
-  @ui.div().bg(@scene.rgb(0xFFFFFFU)).rounded(12.0).shadow_md().p(16.0)
+  let colors = @kit.Theme::global().colors
+  @ui.div()
+  .bg(colors.background)
+  .rounded(12.0)
+  .border(1.0)
+  .border_color(colors.border)
+  .shadow_sm()
+  .p(16.0)
 }
 
 ///|
@@ -332,11 +314,8 @@ priv struct StatCard {
 
 ///|
 impl @ui.RenderOnce for StatCard with fn render(self, _window, _app) {
-  let accent = if self.up {
-    @scene.rgb(0x16A34AU)
-  } else {
-    @scene.rgb(0xDC2626U)
-  }
+  let colors = @kit.Theme::global().colors
+  let accent = if self.up { colors.success } else { colors.danger }
   card()
   // 卡片在横排里：不清零最小宽度的话，放不下时里面的文字不折行，伸到卡片外
   .flex_1()
@@ -346,7 +325,7 @@ impl @ui.RenderOnce for StatCard with fn render(self, _window, _app) {
   .child(
     @ui.div()
     .text_size(13.0)
-    .text_color(@scene.rgb(0x64748BU))
+    .text_color(colors.muted_foreground)
     .child(self.label),
   )
   .child(
@@ -423,6 +402,7 @@ let activity_authors : Array[(UInt32, String, String)] = [
 
 ///|
 fn activity_card(scroll : @ui.ScrollHandle) -> @ui.Div {
+  let colors = @kit.Theme::global().colors
   card()
   .size_full()
   .flex_col()
@@ -444,7 +424,7 @@ fn activity_card(scroll : @ui.ScrollHandle) -> @ui.Div {
       @ui.div()
       .min_w(0.0)
       .text_size(12.0)
-      .text_color(@scene.rgb(0x94A3B8U))
+      .text_color(colors.muted_foreground)
       .child("共 \{activity_count} 条"),
     ),
   )
@@ -459,6 +439,7 @@ fn activity_card(scroll : @ui.ScrollHandle) -> @ui.Div {
 ///|
 /// 活动列表的第 `i` 行。
 fn activity_row(i : Int32) -> @ui.Div {
+  let colors = @kit.Theme::global().colors
   let (avatar, initial, name) = activity_authors[i % activity_authors.length()]
   @ui.div()
   .h_full()
@@ -466,7 +447,7 @@ fn activity_row(i : Int32) -> @ui.Div {
   .items_center()
   .gap(12.0)
   .border_b(1.0)
-  .border_color(@scene.rgb(0xF1F5F9U))
+  .border_color(colors.border)
   .child(
     @ui.div()
     .size(32.0)
@@ -494,7 +475,7 @@ fn activity_row(i : Int32) -> @ui.Div {
     .child(
       @ui.div()
       .text_size(12.0)
-      .text_color(@scene.rgb(0x94A3B8U))
+      .text_color(colors.muted_foreground)
       .child("feat: 元素树、flex 布局与滚动 · \{i + 2} 分钟前"),
     ),
   )
@@ -502,6 +483,7 @@ fn activity_row(i : Int32) -> @ui.Div {
 
 ///|
 fn notes_card() -> @ui.Div {
+  let colors = @kit.Theme::global().colors
   card()
   .size_full()
   .flex_col()
@@ -510,7 +492,6 @@ fn notes_card() -> @ui.Div {
   .child(
     @ui.div()
     .line_height(22.0)
-    .text_color(@scene.rgb(0x334155U))
     .child(
       "整个画面是一棵元素树：div 负责 flex 布局、背景、边框、圆角和阴影，文字元素按容器宽度自动换行。Layout is computed by chicle, then every element paints itself into the scene.",
     ),
@@ -520,9 +501,9 @@ fn notes_card() -> @ui.Div {
     .h(56.0)
     .p(10.0)
     .rounded(8.0)
-    .bg(@scene.rgb(0xFEF3C7U))
+    .bg(colors.warning.opacity(0.15))
     .border(1.0)
-    .border_color(@scene.rgb(0xF59E0BU))
+    .border_color(colors.warning)
     .overflow_hidden()
     .text_size(13.0)
     .child(
@@ -535,7 +516,6 @@ fn notes_card() -> @ui.Div {
     .gap(6.0)
     .text_size(13.0)
     .line_height(20.0)
-    .text_color(@scene.rgb(0x334155U))
     .child(
       "混排方向：中文里嵌一段希伯来文 שלום עולם，这一段从右往左读。",
     )
@@ -550,7 +530,6 @@ fn notes_card() -> @ui.Div {
     .items_start()
     .gap(12.0)
     .text_size(13.0)
-    .text_color(@scene.rgb(0x334155U))
     .child(@ui.div().underline().child("下划线 underline"))
     .child(@ui.div().line_through().child("删除线 strike"))
     .child(
@@ -564,7 +543,7 @@ fn notes_card() -> @ui.Div {
             bounds.x,
             bounds.y,
             bounds.width,
-            @scene.rgb(0xDC2626U),
+            colors.danger,
             wavy=true,
           )
         }).h(4.0),

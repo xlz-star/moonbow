@@ -1,7 +1,7 @@
 import {
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/http",
-  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/kit",
   "xlz-star/moonbow/ui",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",

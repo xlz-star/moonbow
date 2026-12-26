@@ -9,11 +9,12 @@ fn main {
   if @host.IOS {
     register_webview()
   }
-  @ios.run(app, background=@scene.rgb(0xF8FAFCU), (window, app) => {
+  @ios.run(app, (window, app) => {
+    @kit.setup(app)
+    @kit.Theme::follow_system(window) |> ignore
     window.set_title("Moonbow 触控与原生视图")
-    // kit 的对话框需要 Root 提供弹层层；Root 只包住应用的根视图
-    window.set_root(
-      app.new_entity(_ => @kit.Root::from_view(app.new_entity(Demo::new))),
-    )
+    // 对话框画在根层上
+    let demo = app.new_entity(Demo::new)
+    window.set_root(app.new_entity(_ => @kit.Root::from_view(demo)))
   })
 }

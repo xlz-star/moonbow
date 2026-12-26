@@ -1,7 +1,8 @@
 ///|
 fn main {
-  let app = @ui.App::new()
-  @android.run(app, background=@scene.rgb(0xF8FAFCU), (window, app) => {
+  @android.run(@ui.App::new(), (window, app) => {
+    @kit.setup(app)
+    @kit.Theme::follow_system(window) |> ignore
     window.set_title("Moonbow 触控与原生视图")
     window.set_root(app.new_entity(Demo::new))
   })

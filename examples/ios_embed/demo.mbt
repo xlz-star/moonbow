@@ -40,48 +40,42 @@ fn Demo::new(cx : @ui.Context[Demo]) -> Demo {
     pans: 0,
     scroll: @ui.ScrollHandle::new(),
     input: cx.new_entity(input => {
-      @ui.TextInput::new(input, placeholder="粘贴到这里")
+      @ui.TextInput::new(input, placeholder="粘贴到这里", style_fn=() => {
+        @kit.input_style(size=Large)
+      })
     }),
   }
 }
 
 ///|
+/// 手指好点的按钮，高 44 点。
 fn button(
   id : String,
   label : String,
-  on_press : (@ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .px(16.0)
-  .h(44.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(10.0)
-  .border(1.0)
-  .border_color(@scene.rgb(0xCBD5E1U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(16.0)
-  .font_weight(600)
-  .text_color(@scene.rgb(0x1E293BU))
-  .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-  .on_click((_, window, app) => on_press(window, app))
-  .child(label)
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id)
+  .label(label)
+  .outline()
+  .refine(button => button.h(44.0).px(16.0).text_size(16.0))
+  .on_click(on_click)
 }
 
 ///|
 fn section(title : String) -> @ui.Div {
+  let c = @kit.Theme::global().colors
   @ui.div()
   .flex_none()
   .text_size(13.0)
   .font_weight(600)
-  .text_color(@scene.rgb(0x64748BU))
+  .text_color(c.muted_foreground)
   .child(title)
 }
 
 ///|
 pub impl @ui.Render for Demo with fn render(self, window, cx) {
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   // 弹层打开时，边缘返回手势（和系统返回）先关弹层，而不是退出页面
   if self.popup {
     let entity = cx.entity()
@@ -105,7 +99,8 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
   let zoom = self.zoom * self.live_zoom
   @ui.div()
   .size_full()
-  .bg(@scene.rgb(0xF8FAFCU))
+  .bg(c.background)
+  .text_color(c.foreground)
   .child(
     @ui.div()
     .id("page")
@@ -119,7 +114,6 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       .flex_none()
       .text_size(22.0)
       .font_weight(700)
-      .text_color(@scene.rgb(0x0F172AU))
       .child("触控与原生视图"),
     )
     .child(section("计数器（读屏验收）"))
@@ -134,7 +128,6 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         .id("count")
         .text_size(40.0)
         .font_weight(700)
-        .text_color(@scene.rgb(0x0F172AU))
         .child("\{self.count}"),
       )
       .child(
@@ -196,16 +189,11 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
           .flex_col()
           .gap(10.0)
           .rounded(14.0)
-          .bg(@scene.rgb(0xFFFFFFU))
+          .bg(c.popover)
           .border(1.0)
-          .border_color(@scene.rgb(0xCBD5E1U))
+          .border_color(c.border)
           .shadow_lg()
-          .child(
-            @ui.div()
-            .text_size(16.0)
-            .text_color(@scene.rgb(0x0F172AU))
-            .child("Moonbow 弹层"),
-          )
+          .child(@ui.div().text_size(16.0).child("Moonbow 弹层"))
           .child(
             button(
               "popup-close",
@@ -242,7 +230,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         @ui.div()
         .id("page-status")
         .text_size(13.0)
-        .text_color(@scene.rgb(0x475569U))
+        .text_color(c.muted_foreground)
         .child(self.page),
       ),
     )
@@ -258,7 +246,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       .justify_center()
       .gap(8.0)
       .rounded(14.0)
-      .bg(@scene.rgb(0xE0F2FEU))
+      .bg(c.accent)
       .on_pinch(
         cx.listener((this, e : @ui.PinchEvent, _, cx) => {
           match e {
@@ -303,7 +291,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         .w(72.0)
         .h(72.0)
         .rounded(14.0)
-        .bg(@scene.rgb(0x2563EBU))
+        .bg(c.primary)
         .scale(zoom)
         .rotate(self.angle + self.live_angle),
       )
@@ -311,7 +299,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         @ui.div()
         .id("gesture-state")
         .text_size(13.0)
-        .text_color(@scene.rgb(0x0C4A6EU))
+        .text_color(c.accent_foreground)
         .child("缩放 \{zoom} · 旋转 \{degrees}° · \{self.gesture}"),
       ),
     )

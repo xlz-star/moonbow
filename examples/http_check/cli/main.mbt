@@ -11,26 +11,22 @@ fn main {
   let base = args.get(1).unwrap_or("http://127.0.0.1:8787")
   let platform = args.get(2).unwrap_or("desktop")
   let app = @ui.App::new()
-  let finished = Ref(None)
-  @http_check.run(
-    app,
-    () => @http_system.client(app),
-    base,
-    platform,
-    o => {
+  let task = app.spawn(app => {
+    @http_check.run(app, () => @http_system.client(app), base, platform, o => {
       println("\{if o.ok { "PASS" } else { "FAIL" }} \{o.name}：\{o.detail}")
-    },
-    outcomes => finished.val = Some(outcomes),
-  )
+    })
+  })
   // 没有窗口的事件循环：交付结果、触发定时器
+  let finished = Ref(None)
+  app.spawn(_ => finished.val = Some(task.wait())) |> ignore
   while finished.val is None {
     app.poll_background() |> ignore
     sleep_ms(5)
   }
   guard finished.val is Some(outcomes) else { return }
-  let failed = outcomes.iter().filter(o => !o.ok).count()
-  println("\{outcomes.length() - failed}/\{outcomes.length()} 通过")
-  if failed > 0 {
+  let passed = @http_check.passed(outcomes)
+  println("\{passed}/\{outcomes.length()} 通过")
+  if passed < outcomes.length() {
     @env.exit(1)
   }
 }

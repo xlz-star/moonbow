@@ -316,7 +316,7 @@ fn InputsDemo::colors(
 }
 
 ///|
-fn InputsDemo::descriptions(self : InputsDemo, window : @ui.Window) -> @ui.Div {
+fn descriptions_section(window : @ui.Window) -> @ui.Div {
   bd_section(
     "描述列表", "标签与值按列数排成若干行，条目可以跨列；分隔条独占一行",
   )
@@ -324,7 +324,7 @@ fn InputsDemo::descriptions(self : InputsDemo, window : @ui.Window) -> @ui.Div {
     @kit.DescriptionList::new()
     .columns(if is_narrow(window) { 1 } else { 3 })
     .item("名称", "Moonbow", 1)
-    .item("版本", "0.9.0", 1)
+    .item("语言", "MoonBit", 1)
     .item("许可", "Apache-2.0", 1)
     .separator()
     .item("仓库", "github.com/xlz-star/moonbow", 2)
@@ -399,7 +399,7 @@ pub impl @ui.Render for InputsDemo with fn render(self, window, cx) {
   .child(self.steppers(cx))
   .child(self.times(cx))
   .child(self.colors(cx))
-  .child(self.descriptions(window))
+  .child(descriptions_section(window))
   .child(self.hover_cards(cx))
   .into_any()
 }

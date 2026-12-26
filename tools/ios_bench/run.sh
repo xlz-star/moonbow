@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 bundle=dev.moonbow.bench.$$
 GPUI_IOS_TEMPLATE="$here" "$here/../../scripts/create-ios.sh" "$tmp/bench" --bundle-id "$bundle"
 cp "$here/../mobile_bench/shared.mbt.in" "$tmp/bench/main/shared.mbt"
+cp "$here/../mobile_bench/todo.mbt.in" "$tmp/bench/main/todo.mbt"
 xcodebuild -quiet -project "$tmp/bench/ios/Runner.xcodeproj" -scheme Runner \
   -configuration Release -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$tmp/DerivedData" build

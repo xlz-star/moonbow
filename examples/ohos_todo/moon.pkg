@@ -1,7 +1,6 @@
 import {
   "xlz-star/moonbow/examples/showcase",
   "xlz-star/moonbow/ohos",
-  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 

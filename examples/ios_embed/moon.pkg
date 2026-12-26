@@ -2,7 +2,6 @@ import {
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/ios",
   "xlz-star/moonbow/kit",
-  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 

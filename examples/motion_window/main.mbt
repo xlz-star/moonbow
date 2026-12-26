@@ -9,9 +9,6 @@ fn main {
     title="Moonbow 动画",
     width=@motion.width,
     height=@motion.height,
-    background=@motion.background,
   )
-  @platform.run(app, options, (window, app) => {
-    window.set_root(app.new_entity(@motion.MotionDemo::new))
-  })
+  @platform.run(app, options, @motion.mount_motion)
 }

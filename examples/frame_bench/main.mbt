@@ -13,7 +13,7 @@ fn main {
   let app = @ui.App::new()
   app.text_system().load_system_fonts() |> ignore
   let window = @ui.Window::new(app)
-  let showcase = app.new_entity(_ => @showcase.Showcase::new(app))
+  let showcase = app.new_entity(@showcase.Showcase::new)
   window.set_root(showcase)
   let width = @showcase.width
   let height = @showcase.height

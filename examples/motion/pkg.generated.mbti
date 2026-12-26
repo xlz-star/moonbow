@@ -2,14 +2,13 @@
 package "xlz-star/moonbow/examples/motion"
 
 import {
-  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 
 // Values
-pub let background : @scene.Rgba
-
 pub let height : Float
+
+pub fn mount_motion(@ui.Window, @ui.App) -> Unit
 
 pub let width : Float
 

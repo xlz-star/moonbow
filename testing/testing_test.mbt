@@ -45,7 +45,7 @@ fn button(id : String, label : String, on_click : () -> Unit) -> @ui.Div {
 
 ///|
 test "计数器：按编号点按钮、按文字找结果，按键绑定在焦点路径上生效" {
-  @testing.run(setup=@showcase.bind_counter_keys, t => {
+  @testing.run(setup=@showcase.setup_counter, t => {
     let counter = t.mount(@showcase.Counter::new)
     t.expect_one(@testing.by_text("0"))
     t.tap(@testing.by_id("increment"))
@@ -68,14 +68,15 @@ test "检查树快照：省略没有编号、文字和交互的 Div" {
       t.dump(),
       content=(
         #|Div [0, 0, 400x300] 焦点
-        #|  Text "0" [168, 61, 64x90]
-        #|  Div #decrement [56, 167, 88x40] 可点
-        #|    Text "减一 −" [68, 175, 64x23]
-        #|  Div #reset [156, 167, 88x40] 可点
-        #|    Text "清零" [184, 175, 32x23]
-        #|  Div #increment [256, 167, 88x40] 可点
-        #|    Text "加一 +" [268, 175, 64x23]
-        #|  Text "按 + / − / R 改数；Tab 切换按钮，回车或空格触发" [14, 223, 372x17]
+        #|  Div #count [168, 65, 64x90]
+        #|    Text "0" [168, 65, 64x90]
+        #|  Div #decrement [86, 171, 78x32] 可点
+        #|    Text "减一 −" [97, 178, 56x18]
+        #|  Div #reset [176, 171, 50x32] 可点
+        #|    Text "清零" [187, 178, 28x18]
+        #|  Div #increment [238, 171, 76x32] 可点
+        #|    Text "加一 +" [248, 178, 56x18]
+        #|  Text "按 + / − / R 改数；Tab 切换按钮，回车或空格触发" [14, 219, 372x17]
         #|
       ),
     )
@@ -302,8 +303,8 @@ test "多个种子：失败时报出种子" {
 
 ///|
 test "待办：输入框自动获得焦点，输入法提交、回车添加，点勾选框切换" {
-  @testing.run(setup=@showcase.bind_todo_keys, t => {
-    let todo = t.mount(@showcase.Todo::new)
+  @testing.run(setup=@showcase.setup_todo, t => {
+    let todo = t.mount(cx => @showcase.Todo::new(cx))
     t.type_text("买菜")
     t.press("enter")
     t.enter_text(@testing.by_kind(Input), "写周报")
@@ -312,13 +313,14 @@ test "待办：输入框自动获得焦点，输入法提交、回车添加，�
     t.tap(@testing.by_id("check").descendant(of=@testing.by_id("todo-1")))
     assert_eq(t.read(todo).items(), [("买菜", false), ("写周报", true)])
     t.expect_one(@testing.by_text("1 项未完成 · 共 2 项"))
+    t.pump_and_settle()
   })
 }
 
 ///|
 test "模拟输入法：拼音组字、选词提交、删字都走原生编辑器的协议" {
   @testing.run(input=Touch, width=360.0, height=640.0, t => {
-    let todo = t.mount(cx => @showcase.Todo::touch(cx))
+    let todo = t.mount(cx => @showcase.Todo::new(cx, touch=true))
     let ime = t.text_input()
     assert_false(ime.is_active())
     t.tap(@testing.by_kind(Input))
@@ -460,7 +462,7 @@ test "变体：浅色和深色、鼠标和触屏下各跑一次" {
   let results = @testing.variants(
     appearance=[Light, Dark],
     input=[Mouse, Touch],
-    setup=@showcase.bind_counter_keys,
+    setup=@showcase.setup_counter,
     t => {
       let counter = t.mount(@showcase.Counter::new)
       t.tap(@testing.by_id("increment"))

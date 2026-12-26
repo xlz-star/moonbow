@@ -4,6 +4,7 @@
 fn locale_section(window : @ui.Window) -> @ui.Div {
   let app = window.app()
   let strings = @kit.KitStrings::of(window)
+  let c = @kit.Theme::global().colors
   @ui.div()
   .flex_col()
   .gap(10.0)
@@ -18,7 +19,7 @@ fn locale_section(window : @ui.Window) -> @ui.Div {
       .px(10.0)
       .py(6.0)
       .rounded(8.0)
-      .bg(@scene.rgb(0xDCFCE7U))
+      .bg(c.success.opacity(0.15))
       .text_size(14.0)
       .child("\{window.locale().language()}"),
     )
@@ -26,7 +27,7 @@ fn locale_section(window : @ui.Window) -> @ui.Div {
       @ui.div()
       .id("kit-strings")
       .text_size(14.0)
-      .text_color(@scene.rgb(0x334155U))
+      .text_color(c.muted_foreground)
       .child(
         "\{strings.ok} / \{strings.cancel} / \{strings.select_placeholder}",
       ),

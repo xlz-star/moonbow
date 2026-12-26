@@ -20,7 +20,7 @@ fn report(name : String, samples : Array[Int64]) -> Unit {
 ///|
 // 使用三个移动端共用的触屏视图。计时只包住 CPU 构建场景的部分。
 fn measure_ui(window : @ui.Window, app : @ui.App) -> Unit {
-  let todo = app.new_entity(@showcase.Todo::touch)
+  let todo = app.new_entity(Todo::new)
   window.set_root(todo)
   fn render() -> Bool {
     window.render_root(402.0, 780.0, 3.0)
@@ -46,8 +46,8 @@ fn measure_ui(window : @ui.Window, app : @ui.App) -> Unit {
   measure("Todo toggle", () => {
     todo.update(app, (state, cx) => state.toggle(0, cx))
   })
-  let input = todo.read(app).input()
-  for i in todo.read(app).items().length()..<200 {
+  let input = todo.read(app).input
+  for i in todo.read(app).items.length()..<200 {
     input.update(app, (field, cx) => field.set_text("待办事项 \{i}", cx))
     todo.update(app, (state, cx) => state.add(cx))
   }

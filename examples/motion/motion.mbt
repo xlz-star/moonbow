@@ -6,22 +6,17 @@ pub let width : Float = 980.0
 pub let height : Float = 850.0
 
 ///|
-pub let background : @scene.Rgba = @scene.rgb(0xF1F5F9U)
+/// 在窗口里打开动画演示，跟随系统的浅色、深色外观。
+pub fn mount_motion(window : @ui.Window, app : @ui.App) -> Unit {
+  @kit.setup(app)
+  @kit.Theme::follow_system(window) |> ignore
+  window.set_root(app.new_entity(MotionDemo::new))
+}
 
 ///|
-let ink : @scene.Rgba = @scene.rgb(0x0F172AU)
-
-///|
-let muted : @scene.Rgba = @scene.rgb(0x64748BU)
-
-///|
-let line : @scene.Rgba = @scene.rgb(0xE2E8F0U)
-
-///|
-let accent : @scene.Rgba = @scene.rgb(0x2563EBU)
-
-///|
-let white : @scene.Rgba = @scene.rgb(0xFFFFFFU)
+fn colors() -> @kit.ThemeColor {
+  @kit.Theme::global().colors
+}
 
 ///|
 let pi : Float = 3.14159265
@@ -90,14 +85,14 @@ fn panel(
   .gap(4.0)
   .p(16.0)
   .rounded(14.0)
-  .bg(white)
+  .bg(colors().background)
   .border(1.0)
-  .border_color(line)
+  .border_color(colors().border)
   .overflow_hidden()
+  .child(@ui.div().text_size(15.0).font_weight(600).child(title))
   .child(
-    @ui.div().text_size(15.0).font_weight(600).text_color(ink).child(title),
+    @ui.div().text_size(12.0).text_color(colors().muted_foreground).child(note),
   )
-  .child(@ui.div().text_size(12.0).text_color(muted).child(note))
   .child(
     (if top { content.items_start().pt(8.0) } else { content.items_center() }).child(
       body,
@@ -109,25 +104,9 @@ fn panel(
 fn button(
   id : String,
   label : String,
-  on_click : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  // 按钮在横排里：放不下时跟着变窄，文字在里面折行
-  .min_w(0.0)
-  .px(12.0)
-  .py(6.0)
-  .rounded(8.0)
-  .border(1.0)
-  .border_color(line)
-  .bg(white)
-  .text_size(13.0)
-  .text_color(ink)
-  .cursor_pointer()
-  .hover(s => s.bg(@scene.rgb(0xF8FAFCU)))
-  .active(s => s.bg(line))
-  .on_click(on_click)
-  .child(@ui.div().min_w(0.0).child(label))
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id).label(label).outline().small().on_click(on_click)
 }
 
 ///|
@@ -175,7 +154,13 @@ fn MotionDemo::segments(
       .justify_center()
       .text_size(13.0)
       .font_weight(if self.segment == i { 600 } else { 400 })
-      .text_color(if self.segment == i { ink } else { muted })
+      .text_color(
+        if self.segment == i {
+          colors().foreground
+        } else {
+          colors().muted_foreground
+        },
+      )
       .cursor_pointer()
       .on_click(
         cx.listener((this, _, _, cx) => {
@@ -192,7 +177,7 @@ fn MotionDemo::segments(
   .h(36.0)
   .p(4.0)
   .rounded(10.0)
-  .bg(@scene.rgb(0xE2E8F0U))
+  .bg(colors().muted)
   .child(
     @ui.div()
     .absolute()
@@ -201,7 +186,7 @@ fn MotionDemo::segments(
     .w(seg)
     .h(28.0)
     .rounded(8.0)
-    .bg(white)
+    .bg(colors().background)
     .shadow_sm(),
   )
   .child(labels)
@@ -227,9 +212,9 @@ fn MotionDemo::switch(
   let color : @scene.Rgba = window.transition(
     "switch-track",
     if on {
-      accent
+      colors().primary
     } else {
-      @scene.rgb(0xCBD5E1U)
+      colors().input
     },
     @ui.Transition::new(220.0).with_easing(EaseInOut),
   )
@@ -258,15 +243,12 @@ fn MotionDemo::switch(
       .left(knob)
       .size(24.0)
       .rounded(12.0)
-      .bg(white)
+      .bg(colors().background)
       .shadow_sm(),
     ),
   )
   .child(
-    @ui.div()
-    .text_size(13.0)
-    .text_color(ink)
-    .child(if on { "已开启" } else { "已关闭" }),
+    @ui.div().text_size(13.0).child(if on { "已开启" } else { "已关闭" }),
   )
 }
 
@@ -292,7 +274,7 @@ fn MotionDemo::notice(
         } else {
           "显示"
         },
-        cx.listener((this, _, _, cx) => {
+        cx.handler((this, _, cx) => {
           this.notice = !this.notice
           cx.notify()
         }),
@@ -308,16 +290,14 @@ fn MotionDemo::notice(
       .px(12.0)
       .py(8.0)
       .rounded(10.0)
-      .bg(@scene.rgb(0xEFF6FFU))
+      .bg(colors().info.opacity(0.12))
       .border(1.0)
-      .border_color(@scene.rgb(0xBFDBFEU))
+      .border_color(colors().info.opacity(0.4))
       .opacity(p)
       .translate(0.0, (1.0 - p) * 8.0)
       .scale(0.96 + 0.04 * p)
-      .child(@icons.icon(Bell).size(16.0).text_color(accent))
-      .child(
-        @ui.div().text_size(13.0).text_color(ink).child("后台任务已完成"),
-      ),
+      .child(@icons.icon(Bell).size(16.0).text_color(colors().info))
+      .child(@ui.div().text_size(13.0).child("后台任务已完成")),
     )
     |> ignore
   }
@@ -357,11 +337,11 @@ fn MotionDemo::pulse(window : @ui.Window) -> @ui.Div {
       @ui.div()
       .size(14.0)
       .rounded(7.0)
-      .bg(@scene.rgb(0x22C55EU))
+      .bg(colors().success)
       .opacity(breath)
       .scale(0.8 + 0.4 * breath),
     )
-    .child(@ui.div().text_size(13.0).text_color(ink).child("在线")),
+    .child(@ui.div().text_size(13.0).child("在线")),
   )
   .child(
     @ui.div()
@@ -372,9 +352,9 @@ fn MotionDemo::pulse(window : @ui.Window) -> @ui.Div {
       @ui.div()
       .size(20.0)
       .rotate(angle)
-      .child(@icons.icon(LoaderCircle).size(20.0).text_color(accent)),
+      .child(@icons.icon(LoaderCircle).size(20.0).text_color(colors().info)),
     )
-    .child(@ui.div().text_size(13.0).text_color(ink).child("同步中…")),
+    .child(@ui.div().text_size(13.0).child("同步中…")),
   )
 }
 
@@ -399,7 +379,7 @@ fn MotionDemo::toast(
     button(
       "toast-replay",
       "再来一次",
-      cx.listener((this, _, _, cx) => {
+      cx.handler((this, _, cx) => {
         this.toast += 1
         cx.notify()
       }),
@@ -413,11 +393,16 @@ fn MotionDemo::toast(
     .px(12.0)
     .py(8.0)
     .rounded(10.0)
-    .bg(ink)
+    .bg(colors().foreground)
     .shadow_md()
     .motion_transform(value)
-    .child(@icons.icon(Check).size(16.0).text_color(@scene.rgb(0x4ADE80U)))
-    .child(@ui.div().text_size(13.0).text_color(white).child("已保存")),
+    .child(@icons.icon(Check).size(16.0).text_color(colors().success))
+    .child(
+      @ui.div()
+      .text_size(13.0)
+      .text_color(colors().background)
+      .child("已保存"),
+    ),
   )
 }
 
@@ -447,9 +432,9 @@ fn MotionDemo::stagger(
       .px(10.0)
       .py(5.0)
       .rounded(12.0)
-      .bg(@scene.rgb(0xEEF2FFU))
+      .bg(colors().accent)
       .text_size(12.0)
-      .text_color(@scene.rgb(0x4338CAU))
+      .text_color(colors().accent_foreground)
       .motion_transform(value)
       .child(@ui.div().min_w(0.0).child(name)),
     )
@@ -465,7 +450,7 @@ fn MotionDemo::stagger(
     button(
       "stagger-replay",
       "重播",
-      cx.listener((this, _, _, cx) => {
+      cx.handler((this, _, cx) => {
         this.list += 1
         cx.notify()
       }),
@@ -494,7 +479,7 @@ fn MotionDemo::reveal(
     .gap(4.0)
     .pt(6.0)
     .text_size(12.0)
-    .text_color(muted)
+    .text_color(colors().muted_foreground)
     .child("自动保存：每 30 秒")
     .child("保留历史版本：20 个")
     .child("同步到云端：仅 Wi-Fi")
@@ -518,15 +503,9 @@ fn MotionDemo::reveal(
       @ui.div()
       .size(16.0)
       .rotate(progress * pi / 2.0)
-      .child(@icons.icon(ChevronRight).size(16.0).text_color(ink)),
+      .child(@icons.icon(ChevronRight).size(16.0)),
     )
-    .child(
-      @ui.div()
-      .text_size(13.0)
-      .font_weight(600)
-      .text_color(ink)
-      .child("高级设置"),
-    ),
+    .child(@ui.div().text_size(13.0).font_weight(600).child("高级设置")),
   )
   .child(@ui.motion_reveal("reveal-body", progress, body.into_any()))
 }
@@ -553,7 +532,7 @@ fn MotionDemo::card(
     button(
       id,
       label,
-      cx.listener((this, _, _, cx) => {
+      cx.handler((this, _, cx) => {
         this.card = card
         cx.notify()
       }),
@@ -582,11 +561,11 @@ fn MotionDemo::card(
     .items_center()
     .justify_center()
     .rounded(12.0)
-    .bg(accent)
+    .bg(colors().primary)
     .shadow_md()
     .text_size(14.0)
     .font_weight(600)
-    .text_color(white)
+    .text_color(colors().primary_foreground)
     .cursor_pointer()
     .motion_transform(value)
     .on_click(
@@ -601,6 +580,7 @@ fn MotionDemo::card(
 
 ///|
 pub impl @ui.Render for MotionDemo with fn render(self, window, cx) {
+  window.set_background(colors().sidebar)
   let reduce = window.app().reduce_motion()
   let header = @ui.div()
     .flex_row()
@@ -612,17 +592,11 @@ pub impl @ui.Render for MotionDemo with fn render(self, window, cx) {
       .min_w(0.0)
       .flex_col()
       .gap(2.0)
-      .child(
-        @ui.div()
-        .text_size(22.0)
-        .font_weight(700)
-        .text_color(ink)
-        .child("动画"),
-      )
+      .child(@ui.div().text_size(22.0).font_weight(700).child("动画"))
       .child(
         @ui.div()
         .text_size(13.0)
-        .text_color(muted)
+        .text_color(colors().muted_foreground)
         .child(
           "移植自 gpui-kit Base Motion：状态改了，动画负责把变化画连贯",
         ),
@@ -641,14 +615,14 @@ pub impl @ui.Render for MotionDemo with fn render(self, window, cx) {
           } else {
             "减少动态效果：关"
           },
-          (_, _, app) => app.set_reduce_motion(!app.reduce_motion()),
+          (_, app) => app.set_reduce_motion(!app.reduce_motion()),
         ),
       )
       .child(
         button(
           "trigger-all",
           "全部演示",
-          cx.listener((this, _, _, cx) => this.trigger_all(cx)),
+          cx.handler((this, _, cx) => this.trigger_all(cx)),
         ),
       ),
     )
@@ -660,7 +634,8 @@ pub impl @ui.Render for MotionDemo with fn render(self, window, cx) {
   .flex_col()
   .gap(12.0)
   .p(20.0)
-  .bg(background)
+  .bg(colors().sidebar)
+  .text_color(colors().foreground)
   .child(header)
   .child(
     row(

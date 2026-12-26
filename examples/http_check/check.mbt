@@ -14,11 +14,11 @@ pub struct Outcome {
 
 ///|
 /// 公网上证书有效的地址，检查 TLS。
-pub let tls_ok_url : String = "https://appcp-cn-dev.api.18bit.cn/api/health"
+let tls_ok_url : String = "https://example.com/"
 
 ///|
 /// 证书过期的地址，检查 TLS 失败。
-pub let tls_bad_url : String = "https://expired.badssl.com/"
+let tls_bad_url : String = "https://expired.badssl.com/"
 
 ///|
 priv struct Runner {
@@ -30,23 +30,38 @@ priv struct Runner {
 }
 
 ///|
-/// 一项检查：发请求，最后调用一次 `done(是否通过, 说明)`。
+/// 一项检查，返回是否通过和说明。请求失败时直接抛出，由 `run` 记成没通过。
 priv struct Check {
   name : String
-  run : (Runner, (Bool, String) -> Unit) -> Unit
+  run : async (Runner) -> (Bool, String)
 }
 
 ///|
-fn Runner::url(self : Runner, path : String) -> String {
-  self.base + path
+/// 向本地服务的 `path` 发 GET。
+async fn Runner::get(self : Runner, path : String) -> @http.Response {
+  self.client.fetch(@http.Request::new(self.base + path))
 }
 
 ///|
-fn describe(result : Result[@http.Response, @http.HttpError]) -> String {
-  match result {
-    Ok(response) =>
-      "status \{response.status}, \{response.body.length()} 字节"
-    Err(error) => "错误 \{@debug.to_string(error)}"
+/// 发请求，返回失败的原因；成功时是 `None`。
+async fn failure(
+  client : @http.Client,
+  request : @http.Request,
+) -> @http.HttpError? {
+  let _ = client.fetch(request) catch { error => return Some(error) }
+  None
+}
+
+///|
+fn describe(response : @http.Response) -> String {
+  "status \{response.status}, \{response.body.length()} 字节"
+}
+
+///|
+fn describe_failure(error : @http.HttpError?) -> String {
+  match error {
+    Some(error) => "错误 \{@debug.to_string(error)}"
+    None => "请求成功了"
   }
 }
 
@@ -112,32 +127,26 @@ fn echo_check(
 ) -> Check {
   {
     name,
-    run: (r, done) => {
-      r.client.send(
-        @http.Request::new(r.url("/echo"), verb~, body~, headers~),
-        result => {
-          guard result is Ok(response) &&
-            response.status == 200 &&
-            parse_echo(response) is Some(echo) else {
-            return done(false, describe(result))
-          }
-          guard echo.verb == verb else {
-            return done(false, "服务端收到的方法是 \{echo.verb}")
-          }
-          guard echo.body_hex == hex(body) else {
-            return done(false, "正文不一致：\{echo.body_hex}")
-          }
-          let (ok, detail) = extra(echo)
-          done(ok, detail)
-        },
+    run: r => {
+      let response = r.client.fetch(
+        @http.Request::new(r.base + "/echo", verb~, body~, headers~),
       )
-      |> ignore
+      guard response.status == 200 && parse_echo(response) is Some(echo) else {
+        return (false, describe(response))
+      }
+      guard echo.verb == verb else {
+        return (false, "服务端收到的方法是 \{echo.verb}")
+      }
+      guard echo.body_hex == hex(body) else {
+        return (false, "正文不一致：\{echo.body_hex}")
+      }
+      extra(echo)
     },
   }
 }
 
 ///|
-/// 期望得到 `error` 的检查，`elapsed` 给出允许的最长耗时（毫秒）。
+/// 期望得到 `error` 的检查，`within` 是允许的最长耗时（毫秒）。
 fn error_check(
   name : String,
   request : (Runner) -> @http.Request,
@@ -146,14 +155,14 @@ fn error_check(
 ) -> Check {
   {
     name,
-    run: (r, done) => {
+    run: r => {
       let start = r.app.now()
-      r.client.send(request(r), result => {
-        let elapsed = r.app.now() - start
-        let detail = "\{describe(result)}，\{elapsed.to_int()} 毫秒"
-        done(result == Err(error) && elapsed <= within, detail)
-      })
-      |> ignore
+      let result = failure(r.client, request(r))
+      let elapsed = r.app.now() - start
+      (
+        result == Some(error) && elapsed <= within,
+        "\{describe_failure(result)}，\{elapsed.to_int()} 毫秒",
+      )
     },
   }
 }
@@ -188,34 +197,24 @@ fn native_checks() -> Array[Check] {
     ),
     {
       name: "多条 Set-Cookie 逐条保留",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(r.url("/cookies")), result => {
-          guard result is Ok(response) else {
-            return done(false, describe(result))
-          }
-          let cookies = response.header_values("set-cookie")
-          let multi = response.header_values("x-multi")
-          done(
-            cookies ==
-            [
-              "a=1; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; HttpOnly", "b=2; Path=/",
-            ],
-            "Set-Cookie \{@debug.to_string(cookies)}；X-Multi \{@debug.to_string(multi)}",
-          )
-        })
-        |> ignore
+      run: r => {
+        let response = r.get("/cookies")
+        let cookies = response.header_values("set-cookie")
+        let multi = response.header_values("x-multi")
+        (
+          cookies ==
+          [
+            "a=1; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; HttpOnly", "b=2; Path=/",
+          ],
+          "Set-Cookie \{@debug.to_string(cookies)}；X-Multi \{@debug.to_string(multi)}",
+        )
       },
     },
     {
       name: "公网 HTTPS",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(tls_ok_url), result => {
-          done(
-            result is Ok(response) && response.status < 500,
-            describe(result),
-          )
-        })
-        |> ignore
+      run: r => {
+        let response = r.client.fetch(@http.Request::new(tls_ok_url))
+        (response.status < 500, describe(response))
       },
     },
   ]
@@ -248,16 +247,11 @@ fn checks() -> Array[Check] {
     }),
     {
       name: "HEAD 没有正文",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(r.url("/echo"), verb="HEAD"), result => {
-          done(
-            result is Ok(response) &&
-            response.status == 200 &&
-            response.body.is_empty(),
-            describe(result),
-          )
-        })
-        |> ignore
+      run: r => {
+        let response = r.client.fetch(
+          @http.Request::new(r.base + "/echo", verb="HEAD"),
+        )
+        (response.status == 200 && response.body.is_empty(), describe(response))
       },
     },
     {
@@ -266,116 +260,88 @@ fn checks() -> Array[Check] {
       } else {
         "默认不跟随重定向，返回 3xx 本身"
       },
-      run: (r, done) => {
-        r.client.send(@http.Request::new(r.url("/redirect")), result => {
-          done(
-            if @host.WEB {
-              result == Err(Unavailable)
-            } else {
-              result is Ok(response) &&
-              response.status == 302 &&
-              response.header("location") == Some("/echo") &&
-              text(response) == "moved"
-            },
-            describe(result),
-          )
-        })
-        |> ignore
+      run: r => {
+        if @host.WEB {
+          let request = @http.Request::new(r.base + "/redirect")
+          let result = failure(r.client, request)
+          return (result == Some(Unavailable), describe_failure(result))
+        }
+        let response = r.get("/redirect")
+        (
+          response.status == 302 &&
+          response.header("location") == Some("/echo") &&
+          text(response) == "moved",
+          describe(response),
+        )
       },
     },
     {
       name: "follow_redirects 时跟随",
-      run: (r, done) => {
-        r.client.send(
-          @http.Request::new(r.url("/redirect"), follow_redirects=true),
-          result => {
-            done(
-              result is Ok(response) &&
-              response.status == 200 &&
-              parse_echo(response) is Some(_),
-              describe(result),
-            )
-          },
+      run: r => {
+        let response = r.client.fetch(
+          @http.Request::new(r.base + "/redirect", follow_redirects=true),
         )
-        |> ignore
+        (
+          response.status == 200 && parse_echo(response) is Some(_),
+          describe(response),
+        )
       },
     },
     {
       name: "请求不压缩，正文按实际字节计数",
-      run: (r, done) => {
-        r.client.send(@http.Request::new(r.url("/gzip"), max_bytes=4000), result => {
-          done(
-            result is Ok(response) &&
-            response.body.length() == 4000 &&
-            response.header("content-encoding") is None,
-            describe(result),
-          )
-        })
-        |> ignore
+      run: r => {
+        let response = r.client.fetch(
+          @http.Request::new(r.base + "/gzip", max_bytes=4000),
+        )
+        (
+          response.body.length() == 4000 &&
+          response.header("content-encoding") is None,
+          describe(response),
+        )
       },
     },
     {
       name: "正文正好等于上限",
-      run: (r, done) => {
-        r.client.send(
-          @http.Request::new(r.url("/big?n=5000"), max_bytes=5000),
-          result => {
-            done(
-              result is Ok(response) && response.body.length() == 5000,
-              describe(result),
-            )
-          },
+      run: r => {
+        let response = r.client.fetch(
+          @http.Request::new(r.base + "/big?n=5000", max_bytes=5000),
         )
-        |> ignore
+        (response.body.length() == 5000, describe(response))
       },
     },
     error_check(
       "正文超过上限",
-      r => @http.Request::new(r.url("/big?n=200000"), max_bytes=5000),
+      r => @http.Request::new(r.base + "/big?n=200000", max_bytes=5000),
       TooLarge,
     ),
     error_check(
       "响应迟迟不来时超时",
       r => {
-        @http.Request::new(r.url("/slow?ms=4000&id=timeout"), timeout_ms=1000)
+        @http.Request::new(r.base + "/slow?ms=4000&id=timeout", timeout_ms=1000)
       },
       Timeout,
       within=2500.0,
     ),
     error_check(
       "正文一直在慢慢来时按总时限超时",
-      r => @http.Request::new(r.url("/drip"), timeout_ms=1500),
+      r => @http.Request::new(r.base + "/drip", timeout_ms=1500),
       Timeout,
       within=3000.0,
     ),
     {
-      name: "取消后不回调，服务端看到连接断开",
-      run: (r, done) => {
+      name: "取消任务后服务端看到连接断开",
+      run: r => {
         r.serial += 1
         let id = "cancel\{r.serial}"
-        let called = Ref(false)
-        let task = r.client.send(
-          @http.Request::new(r.url("/slow?ms=3000&id=\{id}")),
-          _ => called.val = true,
+        let task = r.app.spawn(_ => r.get("/slow?ms=3000&id=\{id}"))
+        r.app.sleep(500.0)
+        task.cancel()
+        r.app.sleep(2000.0)
+        let state = text(r.get("/slow-status?id=\{id}"))
+        (
+          task.status() is Canceled && state == "aborted",
+          "服务端 \{state}，任务 \{@debug.to_string(task.status())}",
         )
-        r.app.after(500.0, app => {
-          task.cancel()
-          app.after(2000.0, _ => {
-            r.client.send(@http.Request::new(r.url("/slow-status?id=\{id}")), result => {
-              let state = match result {
-                Ok(response) => text(response)
-                Err(_) => describe(result)
-              }
-              done(
-                !called.val && state == "aborted",
-                "服务端 \{state}，回调 \{called.val}",
-              )
-            })
-            |> ignore
-          })
-          |> ignore
-        })
-        |> ignore
       },
     },
     error_check(
@@ -385,7 +351,7 @@ fn checks() -> Array[Check] {
     ),
     error_check(
       "不合法的请求不发出",
-      r => @http.Request::new(r.url("/echo"), headers=[("Host", "evil")]),
+      r => @http.Request::new(r.base + "/echo", headers=[("Host", "evil")]),
       InvalidRequest,
     ),
     error_check(
@@ -404,54 +370,30 @@ fn checks() -> Array[Check] {
     ),
     {
       name: "同一个客户端复用连接",
-      run: (r, done) => {
-        let port = (result : Result[@http.Response, @http.HttpError]) => {
-          match result {
-            Ok(response) => text(response)
-            Err(_) => describe(result)
-          }
-        }
-        r.client.send(@http.Request::new(r.url("/conn")), first => {
-          r.client.send(@http.Request::new(r.url("/conn")), second => {
-            done(
-              first is Ok(_) && port(first) == port(second),
-              "客户端端口 \{port(first)} 和 \{port(second)}",
-            )
-          })
-          |> ignore
-        })
-        |> ignore
+      run: r => {
+        let first = text(r.get("/conn"))
+        let second = text(r.get("/conn"))
+        (first == second, "客户端端口 \{first} 和 \{second}")
       },
     },
     {
       name: "关闭客户端时进行中的请求得到 Canceled",
-      run: (r, done) => {
+      run: r => {
         r.serial += 1
         let id = "close\{r.serial}"
         let other = (r.make_client)()
-        let result = Ref(None)
-        other.send(@http.Request::new(r.url("/slow?ms=3000&id=\{id}")), res => {
-          result.val = Some(res)
+        let task = r.app.spawn(_ => {
+          failure(other, @http.Request::new(r.base + "/slow?ms=3000&id=\{id}"))
         })
-        |> ignore
-        r.app.after(500.0, app => {
-          other.close()
-          app.after(2000.0, _ => {
-            r.client.send(@http.Request::new(r.url("/slow-status?id=\{id}")), status => {
-              let state = match status {
-                Ok(response) => text(response)
-                Err(_) => describe(status)
-              }
-              done(
-                result.val == Some(Err(Canceled)) && state == "aborted",
-                "服务端 \{state}，结果 \{@debug.to_string(result.val)}",
-              )
-            })
-            |> ignore
-          })
-          |> ignore
-        })
-        |> ignore
+        r.app.sleep(500.0)
+        other.close()
+        let result = task.wait()
+        r.app.sleep(2000.0)
+        let state = text(r.get("/slow-status?id=\{id}"))
+        (
+          result == Some(Canceled) && state == "aborted",
+          "服务端 \{state}，结果 \{describe_failure(result)}",
+        )
       },
     },
   ])
@@ -459,53 +401,51 @@ fn checks() -> Array[Check] {
 }
 
 ///|
-/// 依次运行所有检查。每项结束时调用 `on_outcome`，全部结束后把结果发到
-/// `base/report?platform=<platform>`，再调用 `on_done`。
-pub fn run(
+/// 依次运行所有检查，每项结束时调用 `on_outcome`。全部结束后把结果发到
+/// `base/report?platform=<platform>`，再返回全部结果。
+pub async fn run(
   app : @ui.App,
   make_client : () -> @http.Client,
   base : String,
   platform : String,
   on_outcome : (Outcome) -> Unit,
-  on_done : (Array[Outcome]) -> Unit,
-) -> Unit {
+) -> Array[Outcome] {
   let client = make_client()
   let runner = { app, client, make_client, base, serial: 0, }
-  let list = checks()
   let outcomes : Array[Outcome] = []
-  fn step(i : Int32) -> Unit {
-    if i >= list.length() {
-      let passed = outcomes.iter().filter(o => o.ok).count()
-      let report = StringBuilder()
-      report.write_string(
-        "[\{platform}] \{passed}/\{outcomes.length()} 通过\n",
-      )
-      for o in outcomes {
-        report.write_string(
-          "\{if o.ok { "PASS" } else { "FAIL" }} \{o.name}：\{o.detail}\n",
-        )
-      }
-      client.send(
-        @http.Request::new(
-          base + "/report?platform=" + platform,
-          verb="POST",
-          headers=[("Content-Type", "text/plain; charset=utf-8")],
-          body=@utf8.encode(report.to_string()),
-        ),
-        _ => on_done(outcomes),
-      )
-      |> ignore
-      return
+  for check in checks() {
+    let (ok, detail) = (check.run)(runner) catch {
+      error => (false, "错误 \{error}")
     }
-    let check = list[i]
-    (check.run)(runner, (ok, detail) => {
-      let outcome = { name: check.name, ok, detail, }
-      outcomes.push(outcome)
-      on_outcome(outcome)
-      // 回调在一次更新里，下一项排到之后，不在回调里嵌套发起
-      app.after(0.0, _ => step(i + 1)) |> ignore
-    })
+    let outcome = { name: check.name, ok, detail, }
+    outcomes.push(outcome)
+    on_outcome(outcome)
   }
+  let report = StringBuilder()
+  report.write_string(
+    "[\{platform}] \{passed(outcomes)}/\{outcomes.length()} 通过\n",
+  )
+  for o in outcomes {
+    report.write_string(
+      "\{if o.ok { "PASS" } else { "FAIL" }} \{o.name}：\{o.detail}\n",
+    )
+  }
+  // 服务没开报告目录时也不影响结果
+  failure(
+    client,
+    @http.Request::new(
+      base + "/report?platform=" + platform,
+      verb="POST",
+      headers=[("Content-Type", "text/plain; charset=utf-8")],
+      body=@utf8.encode(report.to_string()),
+    ),
+  )
+  |> ignore
+  outcomes
+}
 
-  step(0)
+///|
+/// 通过的项数。
+pub fn passed(outcomes : Array[Outcome]) -> Int32 {
+  outcomes.iter().filter(o => o.ok).count()
 }

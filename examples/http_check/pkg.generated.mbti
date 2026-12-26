@@ -7,11 +7,11 @@ import {
 }
 
 // Values
-pub fn run(@ui.App, () -> @http.Client, String, String, (Outcome) -> Unit, (Array[Outcome]) -> Unit) -> Unit
+pub fn mount(@ui.Window, @ui.App, () -> @http.Client, String) -> Unit
 
-pub let tls_bad_url : String
+pub fn passed(Array[Outcome]) -> Int32
 
-pub let tls_ok_url : String
+pub async fn run(@ui.App, () -> @http.Client, String, String, (Outcome) -> Unit) -> Array[Outcome]
 
 // Errors
 

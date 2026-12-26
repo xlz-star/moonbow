@@ -1,5 +1,6 @@
 import {
   "xlz-star/moonbow/icons",
+  "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }

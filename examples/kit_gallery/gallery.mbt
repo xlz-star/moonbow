@@ -10,12 +10,6 @@ pub let height : Float = 1180.0
 let chrome_text_cap : Float = 1.5
 
 ///|
-/// 窗口底色，跟着主题走。
-pub fn background() -> @scene.Rgba {
-  @kit.Theme::global().colors.background
-}
-
-///|
 /// 展示页的各页标题，标题栏中间的标签栏按这个顺序切换。第 0 页是基础组件，
 /// 其余每页是一组组件的完整演示。
 let page_titles : Array[String] = [
@@ -154,6 +148,15 @@ pub fn KitGallery::new(cx : @ui.Context[KitGallery]) -> KitGallery {
     lifecycle_page: cx.new_entity(LifecycleDemo::new),
     worker_page: cx.new_entity(cx => WorkerDemo::new(cx)),
   }
+}
+
+///|
+/// 在窗口里打开组件库展示页，跟随系统的浅色、深色外观。各平台的入口都只调用它。
+pub fn mount_gallery(window : @ui.Window, app : @ui.App) -> Unit {
+  @kit.setup(app)
+  @kit.Theme::follow_system(window) |> ignore
+  window.set_title("Moonbow 组件库")
+  kit_gallery_root(app, window) |> ignore
 }
 
 ///|

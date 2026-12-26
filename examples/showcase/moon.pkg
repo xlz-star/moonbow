@@ -1,7 +1,13 @@
 import {
+  "xlz-star/moonbow/host",
+  "xlz-star/moonbow/kit",
   "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
   "xlz-star/moonbow/vector",
 }
+
+import {
+  "xlz-star/moonbow/testing",
+} for "test"
 
 supported_targets = "native+wasm-gc"

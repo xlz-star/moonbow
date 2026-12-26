@@ -2,32 +2,27 @@
 package "xlz-star/moonbow/examples/showcase"
 
 import {
-  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/ui",
 }
 
 // Values
-pub let add_todo : @ui.Action
-
-pub let background : @scene.Rgba
-
-pub fn bind_counter_keys(@ui.App) -> Unit
-
-pub fn bind_todo_keys(@ui.App) -> Unit
-
 pub let counter_height : Float
 
 pub let counter_width : Float
 
-pub let decrement : @ui.Action
-
 pub let height : Float
 
-pub let increment : @ui.Action
+pub fn mount_counter(@ui.Window, @ui.App) -> Unit
 
-pub let press : @ui.Action
+pub fn mount_showcase(@ui.Window, @ui.App) -> Unit
 
-pub let reset : @ui.Action
+pub fn mount_todo(@ui.Window, @ui.App) -> Unit
+
+pub let sample_items : Array[(String, Bool)]
+
+pub fn setup_counter(@ui.App) -> Unit
+
+pub fn setup_todo(@ui.App) -> Unit
 
 pub let todo_height : Float
 
@@ -41,26 +36,19 @@ pub let width : Float
 pub struct Counter {
   mut count : Int32
   focus : @ui.FocusHandle
-  decrement_focus : @ui.FocusHandle
-  reset_focus : @ui.FocusHandle
-  increment_focus : @ui.FocusHandle
 }
 pub fn Counter::count(Self) -> Int32
 pub fn Counter::new(@ui.Context[Self]) -> Self
 pub impl @ui.Render for Counter
 
 type Showcase
-pub fn Showcase::new(@ui.App) -> Self
+pub fn Showcase::new(@ui.Context[Self]) -> Self
 pub impl @ui.Render for Showcase
 
 type Todo
-pub fn Todo::add(Self, @ui.Context[Self]) -> Unit
 pub fn Todo::input(Self) -> @ui.Entity[@ui.TextInput]
 pub fn Todo::items(Self) -> Array[(String, Bool)]
-pub fn Todo::new(@ui.Context[Self]) -> Self
-pub fn Todo::remove(Self, Int32, @ui.Context[Self]) -> Unit
-pub fn Todo::toggle(Self, Int32, @ui.Context[Self]) -> Unit
-pub fn Todo::touch(@ui.Context[Self], paste? : (@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit) -> Self
+pub fn Todo::new(@ui.Context[Self], touch? : Bool, items? : Array[(String, Bool)]) -> Self
 pub impl @ui.Render for Todo
 
 // Type aliases

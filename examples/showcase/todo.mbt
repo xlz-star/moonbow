@@ -6,66 +6,75 @@ pub let todo_width : Float = 480.0
 pub let todo_height : Float = 560.0
 
 ///|
-pub let add_todo : @ui.Action = @ui.action("todo::add")
+let add_todo : @ui.Action = @ui.action("todo::add")
 
 ///|
 /// 待办的按键：输入框里按回车添加。
-pub fn bind_todo_keys(app : @ui.App) -> Unit {
+pub fn setup_todo(app : @ui.App) -> Unit {
+  @kit.setup(app)
   app.bind_keys([@ui.KeyBinding::new("enter", add_todo, context="Todo")])
 }
 
 ///|
+/// 在窗口里打开待办。手机上用触屏的尺寸，带几条示例数据。
+pub fn mount_todo(window : @ui.Window, app : @ui.App) -> Unit {
+  setup_todo(app)
+  @kit.Theme::follow_system(window) |> ignore
+  window.set_title("待办")
+  let touch = @host.IOS || @host.ANDROID || @host.OHOS
+  window.set_root(
+    app.new_entity(cx => {
+      Todo::new(cx, touch~, items=if touch { sample_items } else { [] })
+    }),
+  )
+}
+
+///|
+/// 手机上打开时已有的待办：文字和是否完成。
+pub let sample_items : Array[(String, Bool)] = [
+  ("去图书馆还书", false),
+  ("整理周末的照片", false),
+  ("给阳台的绿植浇水", true),
+]
+
+///|
 priv struct TodoItem {
+  /// 行的编号跟着这一项走：删掉前面的行，后面的行仍认得出是谁
+  id : Int32
   text : String
   mut done : Bool
 }
 
 ///|
-/// 待办视图：输入框 + 添加按钮 + 可勾选、可删除的列表。
+/// 待办视图：输入框、添加按钮，和可勾选、可删除的列表。
 struct Todo {
   input : @ui.Entity[@ui.TextInput]
   items : Array[TodoItem]
+  mut next_id : Int32
   scroll : @ui.ScrollHandle
   touch : Bool
-  paste : ((@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit)?
 }
 
 ///|
-pub fn Todo::new(cx : @ui.Context[Todo]) -> Todo {
-  {
-    input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="要做什么？回车添加")
-    }),
-    items: [],
-    scroll: @ui.ScrollHandle::new(),
-    touch: false,
-    paste: None,
-  }
-}
-
-///|
-/// 触控示例按需唤起键盘，带三条可操作的示例数据。
-pub fn Todo::touch(
+/// `touch` 为真时行和按钮按手指的尺寸来，轻点输入框才唤起键盘。
+pub fn Todo::new(
   cx : @ui.Context[Todo],
-  paste? : (@ui.Window, @ui.Entity[@ui.TextInput]) -> Unit,
+  touch~ : Bool = false,
+  items~ : Array[(String, Bool)] = [],
 ) -> Todo {
   {
     input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="添加新待办", style={
-        ..@ui.TextInputStyle::default(),
-        padding_y: 10.0,
-        padding_x: 14.0,
-        corner_radius: 12.0,
-      })
+      @ui.TextInput::new(
+        cx,
+        placeholder="要做什么？回车添加",
+        return_key=Done,
+        style_fn=() => @kit.input_style(size=if touch { Large } else { Medium }),
+      )
     }),
-    items: [
-      { text: "去图书馆还书", done: false, },
-      { text: "整理周末的照片", done: false, },
-      { text: "给阳台的绿植浇水", done: true, },
-    ],
+    items: items.mapi((id, item) => { id, text: item.0, done: item.1, }),
+    next_id: items.length(),
     scroll: @ui.ScrollHandle::new(),
-    touch: true,
-    paste,
+    touch,
   }
 }
 
@@ -82,298 +91,164 @@ pub fn Todo::items(self : Todo) -> Array[(String, Bool)] {
 
 ///|
 /// 把输入框里的文字加成一项并清空输入框；只有空白时不添加。
-pub fn Todo::add(self : Todo, cx : @ui.Context[Todo]) -> Unit {
+fn Todo::add(self : Todo, cx : @ui.Context[Todo]) -> Unit {
   let app = cx.app()
   let text = self.input.read(app).text().trim().to_owned()
   guard !text.is_empty() else { return }
-  self.items.push({ text, done: false, })
+  self.items.push({ id: self.next_id, text, done: false, })
+  self.next_id += 1
   self.input.update(app, (input, cx) => input.set_text("", cx))
   cx.notify()
 }
 
 ///|
-pub fn Todo::toggle(self : Todo, index : Int32, cx : @ui.Context[Todo]) -> Unit {
-  self.items[index].done = !self.items[index].done
-  cx.notify()
-}
-
-///|
-pub fn Todo::remove(self : Todo, index : Int32, cx : @ui.Context[Todo]) -> Unit {
-  self.items.remove(index) |> ignore
-  cx.notify()
-}
-
-///|
 pub impl @ui.Render for Todo with fn render(self, window, cx) {
+  let colors = @kit.Theme::global().colors
+  window.set_background(colors.background)
   // 桌面打开窗口就能直接输入，手机上轻点输入框再显示键盘。
   if !self.touch && window.focused_id() is None {
     self.input.read(cx.app()).focus_handle().focus(window)
   }
-  let list = self.render_list(cx)
   let remaining = self.items.iter().filter(item => !item.done).count()
-  if self.touch {
-    return self.touch_view(window, cx, list, remaining)
-  }
-  @ui.div()
-  .size_full()
-  .flex_col()
-  .gap(16.0)
-  .p(24.0)
-  .bg(@scene.rgb(0xF8FAFCU))
-  .text_color(@scene.rgb(0x0F172AU))
-  .key_context("Todo")
-  .on_action(add_todo, cx.handler((this, _, cx) => this.add(cx)))
-  .child(@ui.div().text_size(24.0).font_weight(700).child("待办 Todos"))
-  .child(
-    @ui.div()
-    .flex_row()
-    .items_center()
-    .gap(8.0)
-    .child(@ui.div().flex_1().child(self.input))
-    .child(
-      @ui.div()
-      .id("add")
-      .px(16.0)
-      .py(7.0)
-      .rounded(8.0)
-      .bg(@scene.rgb(0x2563EBU))
-      .hover(s => s.bg(@scene.rgb(0x1D4ED8U)))
-      .active(s => s.bg(@scene.rgb(0x1E40AFU)))
-      .text_color(@scene.rgb(0xFFFFFFU))
-      .font_weight(600)
-      .cursor_pointer()
-      .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
-      .child("添加"),
-    ),
-  )
-  .child(list)
-  .child(
-    @ui.div()
-    .text_size(12.0)
-    .text_color(@scene.rgb(0x64748BU))
-    .child("\{remaining} 项未完成 · 共 \{self.items.length()} 项"),
-  )
-  .into_any()
-}
-
-///|
-fn Todo::render_list(self : Todo, cx : @ui.Context[Todo]) -> @ui.AnyElement {
-  let list = @ui.div().flex_1().min_h(0.0)
-  if self.touch && !self.items.is_empty() {
-    // 每行 56 点，另留 8 点间距。滚动时只构建可见行。
-    let items = self.items
-    return @ui.uniform_list(list, self.scroll, items.length(), 64.0, (
-      start,
-      end,
-    ) => {
-      Array::makei(end - start, offset => {
-        let i = start + offset
-        todo_row(i, items[i], cx, true).h(56.0).w_full()
-      })
-    })
-  }
-  list.flex_col().gap(8.0).overflow_y_scroll(self.scroll) |> ignore
-  for i, item in self.items {
-    list.child(todo_row(i, item, cx, self.touch)) |> ignore
-  }
-  if self.items.is_empty() {
-    list.child(
-      @ui.div()
-      .py(24.0)
-      .flex_row()
-      .justify_center()
-      .text_color(@scene.rgb(0x94A3B8U))
-      .child("还没有待办，在上面输入一项"),
-    )
-    |> ignore
-  }
-  list.into_any()
-}
-
-///|
-fn Todo::touch_view(
-  self : Todo,
-  window : @ui.Window,
-  cx : @ui.Context[Todo],
-  list : @ui.AnyElement,
-  remaining : Int32,
-) -> @ui.AnyElement {
-  let (width, height) = window.viewport_size()
-  let compact = height < 300.0
-  let sheet = @ui.div()
+  let page = @kit.v_flex()
     .size_full()
     .max_w(640.0)
-    .flex_col()
-    .px(if width < 360.0 { 14.0 } else { 22.0 })
-    .py(if compact { 6.0 } else { 20.0 })
-    .gap(if compact { 8.0 } else { 18.0 })
-    .text_size(16.0)
-    .text_color(@scene.rgb(0x0F172AU))
-    .key_context("Todo")
-    .on_action(add_todo, cx.handler((this, _, cx) => this.add(cx)))
-  if !compact {
-    sheet.child(
-      @ui.div()
-      .flex_row()
+    .p(if self.touch { 20.0 } else { 24.0 })
+    .gap(16.0)
+  // 键盘弹出后剩不下多少高度，标题让给列表
+  if window.viewport_size().1 >= 300.0 {
+    page.child(
+      @kit.h_flex()
       .items_center()
       .justify_between()
-      .child(@ui.div().text_size(28.0).font_weight(700).child("待办事项"))
       .child(
         @ui.div()
-        .text_size(14.0)
-        .text_color(@scene.rgb(0x475569U))
-        .child("\{remaining} 项未完成"),
+        .text_size(@kit.rem(1.5))
+        .font_weight(700)
+        .child("待办 Todos"),
+      )
+      .child(
+        @ui.div()
+        .text_size(@kit.rem(0.75))
+        .text_color(colors.muted_foreground)
+        .child("\{remaining} 项未完成 · 共 \{self.items.length()} 项"),
       ),
     )
     |> ignore
   }
-  let editor = @ui.div()
-    .flex_none()
-    .flex_row()
-    .items_center()
-    .gap(10.0)
-    .child(@ui.div().flex_1().min_w(0.0).line_height(22.0).child(self.input))
-  if self.paste is Some(paste) {
-    let input = self.input
-    editor.child(
-      @ui.div()
-      .id("paste")
-      .flex_none()
-      .h(44.0)
-      .px(8.0)
-      .flex_row()
-      .items_center()
-      .text_color(@scene.rgb(0x1D4ED8U))
-      .on_mouse_down(Left, (_, window, _) => window.prevent_default())
-      .on_click((_, window, _) => paste(window, input))
-      .child("粘贴"),
+  let add = @kit.Button::new("add")
+    .label("添加")
+    .primary()
+    .on_click(
+      cx.handler((this, window, cx) => {
+        this.add(cx)
+        // 鼠标点按钮会拿走焦点，还给输入框好接着输入；手机上点按钮不影响键盘
+        if !this.touch {
+          this.input.read(cx.app()).focus_handle().focus(window)
+        }
+      }),
     )
+  if self.touch {
+    add.refine(button => button.h(44.0).px(18.0)) |> ignore
+  }
+  page
+  .child(
+    @kit.h_flex()
+    .gap(8.0)
+    .child(@ui.div().flex_1().min_w(0.0).child(self.input))
+    .child(add),
+  )
+  .child(self.list(cx))
+  |> ignore
+  let root = @kit.v_flex()
+    .size_full()
+    .items_center()
+    .bg(colors.background)
+    .text_color(colors.foreground)
+    .text_size(@kit.rem(if self.touch { 1.0 } else { 0.875 }))
+    .key_context("Todo")
+    .on_action(add_todo, cx.handler((this, _, cx) => this.add(cx)))
+    .child(page)
+  if self.touch {
+    // 点空白处收起键盘；点按钮和输入框时它们会拦下默认动作
+    root.on_mouse_down(Left, (_, window, _) => {
+      if !window.default_prevented() {
+        window.blur()
+      }
+    })
     |> ignore
   }
-  editor.child(
-    @ui.div()
-    .id("add")
-    .flex_none()
-    .h(44.0)
-    .px(18.0)
-    .rounded(12.0)
-    .flex_row()
-    .items_center()
-    .bg(@scene.rgb(0x2563EBU))
-    .text_color(@scene.rgb(0xFFFFFFU))
-    .font_weight(600)
-    // 焦点留在输入框，软键盘不收，可以接着输入下一项
-    .on_mouse_down(Left, (_, window, _) => window.prevent_default())
-    .on_click(cx.listener((this, _, _, cx) => this.add(cx)))
-    .child("添加"),
-  )
-  |> ignore
-  sheet.child(editor).child(list) |> ignore
-  @ui.div()
-  .size_full()
-  .flex_col()
-  .items_center()
-  .bg(@scene.rgb(0xF8FAFCU))
-  .on_mouse_down(Left, (_, window, _) => {
-    if !window.default_prevented() {
-      window.blur()
-    }
-  })
-  .child(sheet)
-  .into_any()
+  root.into_any()
 }
 
 ///|
-fn todo_row(
-  i : Int32,
-  item : TodoItem,
-  cx : @ui.Context[Todo],
-  touch : Bool,
-) -> @ui.Div {
-  let green = @scene.rgb(0x16A34AU)
-  let check = @ui.div()
-    .id("check-box")
-    .size(20.0)
-    .flex_none()
-    .rounded(5.0)
-    .border(2.0)
-    .flex_row()
-    .items_center()
-    .justify_center()
+/// 待办的列表，每行一样高，只构建看得见的行。
+fn Todo::list(self : Todo, cx : @ui.Context[Todo]) -> @ui.AnyElement {
+  let list = @ui.div().flex_1().min_h(0.0)
+  if self.items.is_empty() {
+    return list
+      .flex_row()
+      .justify_center()
+      .pt(24.0)
+      .text_color(@kit.Theme::global().colors.muted_foreground)
+      .child("还没有待办，在上面输入一项")
+      .into_any()
+  }
+  // 行之间没有间距，每行多算 8 点，画的时候空出来
+  let height : Float = if self.touch { 56.0 } else { 40.0 }
+  @ui.uniform_list(list, self.scroll, self.items.length(), height + 8.0, (
+    start,
+    end,
+  ) => {
+    Array::makei(end - start, offset => {
+      self.row(self.items[start + offset], cx).h(height)
+    })
+  })
+}
+
+///|
+fn Todo::row(self : Todo, item : TodoItem, cx : @ui.Context[Todo]) -> @ui.Div {
+  let theme = @kit.Theme::global()
+  let colors = theme.colors
+  let text = @ui.div().truncate().child(item.text)
   if item.done {
-    check
-    .bg(green)
-    .border_color(green)
-    .text_size(12.0)
-    .text_color(@scene.rgb(0xFFFFFFU))
-    .child("✓")
-    |> ignore
-  } else {
-    check
-    .bg(@scene.rgb(0xFFFFFFU))
-    .border_color(@scene.rgb(0xCBD5E1U))
-    .hover(s => s.border_color(@scene.rgb(0x94A3B8U)))
-    |> ignore
+    text.line_through().text_color(colors.muted_foreground) |> ignore
   }
-  let target = if touch {
-    @ui.div()
-    .flex_none()
-    .size(44.0)
-    .flex_row()
-    .items_center()
-    .justify_center()
-    .child(check)
-  } else {
-    check
-  }
-  let label = @ui.div().flex_1().min_w(0.0)
-  if touch {
-    label.truncate() |> ignore
-  }
-  @ui.div()
-  .id("todo-\{i}")
-  .flex_none()
-  .flex_row()
-  .items_center()
-  .gap(if touch { 4.0 } else { 12.0 })
-  .px(if touch { 6.0 } else { 12.0 })
-  .py(if touch { 6.0 } else { 10.0 })
-  .rounded(if touch { 12.0 } else { 8.0 })
-  .bg(@scene.rgb(0xFFFFFFU))
-  .shadow_sm()
-  .child(
-    target
-    .id("check")
-    .a11y_role(CheckBox)
-    .a11y_label(item.text)
-    .a11y_checked(item.done)
-    .cursor_pointer()
-    .on_click(cx.listener((this, _, _, cx) => this.toggle(i, cx))),
-  )
-  .child(
-    label
-    .text_color(
-      if item.done {
-        @scene.rgb(0x94A3B8U)
-      } else {
-        @scene.rgb(0x0F172AU)
-      },
+  let check = @kit.Checkbox::new("check")
+    .checked(item.done)
+    .child(text)
+    // 整行左侧都能点，不用对准小方框
+    .refine(check => check.flex_1().min_w(0.0).h_full().items_center())
+    .on_click(
+      cx.listener((_, done : Bool, _, cx) => {
+        item.done = done
+        cx.notify()
+      }),
     )
-    .child(item.text),
-  )
-  .child(
-    @ui.div()
-    .id("remove")
+  let remove = @kit.Button::new("remove")
+    .icon(Trash)
     .a11y_label("删除 \{item.text}")
-    .px(8.0)
-    .flex_none()
-    .py(if touch { 12.0 } else { 2.0 })
-    .rounded(6.0)
-    .text_size(if touch { 15.0 } else { 12.0 })
-    .text_color(@scene.rgb(if touch { 0xB91C1CU } else { 0x94A3B8U }))
-    .hover(s => s.bg(@scene.rgb(0xFEE2E2U)))
-    .cursor_pointer()
-    .on_click(cx.listener((this, _, _, cx) => this.remove(i, cx)))
-    .child("删除"),
-  )
+    .ghost()
+    .on_click(
+      cx.handler((this, _, cx) => {
+        this.items.retain(other => other.id != item.id)
+        cx.notify()
+      }),
+    )
+  if self.touch {
+    check.large() |> ignore
+    remove.refine(button => button.size(44.0)) |> ignore
+  }
+  @kit.h_flex()
+  .id("todo-\{item.id}")
+  .w_full()
+  .items_center()
+  .gap(8.0)
+  .pl(12.0)
+  .pr(4.0)
+  .rounded(theme.radius)
+  .border(1.0)
+  .border_color(colors.border)
+  .child(check)
+  .child(remove)
 }

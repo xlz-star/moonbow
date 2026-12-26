@@ -13,8 +13,6 @@ import {
 }
 
 // Values
-pub fn background() -> @scene.Rgba
-
 pub let carousel_demo_height : Float
 
 pub let carousel_demo_width : Float
@@ -52,6 +50,8 @@ pub fn kit_gallery_root(@ui.App, @ui.Window) -> @ui.Entity[KitGallery]
 pub let menu_demo_height : Float
 
 pub let menu_demo_width : Float
+
+pub fn mount_gallery(@ui.Window, @ui.App) -> Unit
 
 pub let navigation_demo_height : Float
 

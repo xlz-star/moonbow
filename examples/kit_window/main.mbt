@@ -10,7 +10,6 @@ fn main {
   if app.text_system().load_system_fonts() == 0 {
     println("Moonbow: 没有找到系统字体，文字不会显示")
   }
-  @kit.setup(app)
   @paths.set_app_id("com.moonbow.kit-window")
   let prefs = @prefs.open(app) catch {
     error => {
@@ -26,12 +25,10 @@ fn main {
     title="Moonbow 组件库",
     width=@kit_gallery.width,
     height=860.0,
-    background=@kit_gallery.background(),
     placement?,
   )
   @platform.run(app, options, (window, app) => {
-    @kit.Theme::follow_system(window) |> ignore
-    @kit_gallery.kit_gallery_root(app, window) |> ignore
+    @kit_gallery.mount_gallery(window, app)
     window.observe_geometry((_, window, _) => {
       if window.placement() is Some(placement) {
         prefs.set_string("window", placement.encode())

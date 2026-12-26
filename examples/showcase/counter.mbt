@@ -6,22 +6,19 @@ pub let counter_width : Float = 420.0
 pub let counter_height : Float = 300.0
 
 ///|
-pub let increment : @ui.Action = @ui.action("counter::increment")
+let increment : @ui.Action = @ui.action("counter::increment")
 
 ///|
-pub let decrement : @ui.Action = @ui.action("counter::decrement")
+let decrement : @ui.Action = @ui.action("counter::decrement")
 
 ///|
-pub let reset : @ui.Action = @ui.action("counter::reset")
+let reset : @ui.Action = @ui.action("counter::reset")
 
 ///|
-/// 触发获得焦点的按钮。
-pub let press : @ui.Action = @ui.action("counter::press")
-
-///|
-/// 计数器的按键：焦点在计数器内时 `+` / `=` / 上箭头加一，`-` / 下箭头减一，
-/// `r` 清零；焦点在按钮上时回车或空格触发按钮。
-pub fn bind_counter_keys(app : @ui.App) -> Unit {
+/// 计数器的按键：焦点在计数器内时 `+` / `=` / 上箭头加一，`-` / 下箭头减一，`r` 清零。
+/// 按钮的回车和空格由 `@kit.setup` 登记。
+pub fn setup_counter(app : @ui.App) -> Unit {
+  @kit.setup(app)
   app.bind_keys([
     @ui.KeyBinding::new("=", increment, context="Counter"),
     @ui.KeyBinding::new("+", increment, context="Counter"),
@@ -29,9 +26,16 @@ pub fn bind_counter_keys(app : @ui.App) -> Unit {
     @ui.KeyBinding::new("-", decrement, context="Counter"),
     @ui.KeyBinding::new("down", decrement, context="Counter"),
     @ui.KeyBinding::new("r", reset, context="Counter"),
-    @ui.KeyBinding::new("enter", press, context="CounterButton"),
-    @ui.KeyBinding::new("space", press, context="CounterButton"),
   ])
+}
+
+///|
+/// 在窗口里打开计数器。各平台的入口都只调用它，要做的初始化写在这里。
+pub fn mount_counter(window : @ui.Window, app : @ui.App) -> Unit {
+  setup_counter(app)
+  @kit.Theme::follow_system(window) |> ignore
+  window.set_title("计数器")
+  window.set_root(app.new_entity(Counter::new))
 }
 
 ///|
@@ -39,20 +43,11 @@ pub fn bind_counter_keys(app : @ui.App) -> Unit {
 pub struct Counter {
   mut count : Int32
   focus : @ui.FocusHandle
-  decrement_focus : @ui.FocusHandle
-  reset_focus : @ui.FocusHandle
-  increment_focus : @ui.FocusHandle
 }
 
 ///|
 pub fn Counter::new(cx : @ui.Context[Counter]) -> Counter {
-  {
-    count: 0,
-    focus: cx.focus_handle(),
-    decrement_focus: cx.focus_handle().tab_stop(true),
-    reset_focus: cx.focus_handle().tab_stop(true),
-    increment_focus: cx.focus_handle().tab_stop(true),
-  }
+  { count: 0, focus: cx.focus_handle(), }
 }
 
 ///|
@@ -61,118 +56,65 @@ pub fn Counter::count(self : Counter) -> Int32 {
 }
 
 ///|
-fn Counter::add(
+fn Counter::set(
   self : Counter,
-  delta : Int32,
+  count : Int32,
   cx : @ui.Context[Counter],
 ) -> Unit {
-  self.count += delta
+  self.count = count
   cx.notify()
-}
-
-///|
-fn Counter::clear(self : Counter, cx : @ui.Context[Counter]) -> Unit {
-  self.count = 0
-  cx.notify()
-}
-
-///|
-/// 计数器按钮：点击或获得焦点时按回车 / 空格都调用 `on_press`。
-fn counter_button(
-  id : String,
-  label : String,
-  focus : @ui.FocusHandle,
-  on_press : (@ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .w(88.0)
-  .h(40.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(10.0)
-  .border(2.0)
-  .border_color(@scene.rgb(0xE2E8F0U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(16.0)
-  .font_weight(600)
-  .text_color(@scene.rgb(0x1E293BU))
-  .cursor_pointer()
-  .hover(s => s.bg(@scene.rgb(0xF1F5F9U)))
-  .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-  .focus(s => s.border_color(@scene.rgb(0x2563EBU)))
-  .shadow_sm()
-  .track_focus(focus)
-  .key_context("CounterButton")
-  .on_click((_, window, app) => on_press(window, app))
-  .on_action(press, on_press)
-  .child(label)
 }
 
 ///|
 pub impl @ui.Render for Counter with fn render(self, window, cx) {
+  let colors = @kit.Theme::global().colors
+  window.set_background(colors.background)
   // 没有元素获得焦点时按键只到根节点，计数器的按键绑定不生效；先把焦点给自己
   if window.focused_id() is None {
     self.focus.focus(window)
   }
-  let count_color = if self.count < 0 {
-    @scene.rgb(0xDC2626U)
-  } else {
-    @scene.rgb(0x0F172AU)
-  }
-  @ui.div()
+  let add = cx.handler((this, _, cx) => this.set(this.count + 1, cx))
+  let subtract = cx.handler((this, _, cx) => this.set(this.count - 1, cx))
+  let clear = cx.handler((this, _, cx) => this.set(0, cx))
+  @kit.v_flex()
   .size_full()
-  .flex_col()
   .items_center()
   .justify_center()
   .gap(16.0)
-  .bg(@scene.rgb(0xF8FAFCU))
+  .bg(colors.background)
+  .text_color(colors.foreground)
   .track_focus(self.focus)
   .key_context("Counter")
-  .on_action(increment, cx.handler((this, _, cx) => this.add(1, cx)))
-  .on_action(decrement, cx.handler((this, _, cx) => this.add(-1, cx)))
-  .on_action(reset, cx.handler((this, _, cx) => this.clear(cx)))
+  .on_action(increment, add)
+  .on_action(decrement, subtract)
+  .on_action(reset, clear)
   .child(
     @ui.div()
+    .id("count")
+    .a11y_live(Polite)
     .text_size(64.0)
     .font_weight(700)
-    .text_color(count_color)
+    .text_color(if self.count < 0 { colors.danger } else { colors.foreground })
     .child("\{self.count}"),
   )
   .child(
-    @ui.div()
-    .flex_row()
+    @kit.h_flex()
     .gap(12.0)
     .child(
-      counter_button(
-        "decrement",
-        "减一 −",
-        self.decrement_focus,
-        cx.handler((this, _, cx) => this.add(-1, cx)),
-      ),
+      @kit.Button::new("decrement")
+      .label("减一 −")
+      .outline()
+      .on_click(subtract),
     )
+    .child(@kit.Button::new("reset").label("清零").outline().on_click(clear))
     .child(
-      counter_button(
-        "reset",
-        "清零",
-        self.reset_focus,
-        cx.handler((this, _, cx) => this.clear(cx)),
-      ),
-    )
-    .child(
-      counter_button(
-        "increment",
-        "加一 +",
-        self.increment_focus,
-        cx.handler((this, _, cx) => this.add(1, cx)),
-      ),
+      @kit.Button::new("increment").label("加一 +").primary().on_click(add),
     ),
   )
   .child(
     @ui.div()
-    .text_size(12.0)
-    .text_color(@scene.rgb(0x64748BU))
+    .text_size(@kit.rem(0.75))
+    .text_color(colors.muted_foreground)
     .child("按 + / − / R 改数；Tab 切换按钮，回车或空格触发"),
   )
   .into_any()

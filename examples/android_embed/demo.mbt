@@ -37,52 +37,47 @@ fn Demo::new(cx : @ui.Context[Demo]) -> Demo {
     volume: 40.0,
     scroll: @ui.ScrollHandle::new(),
     input: cx.new_entity(input => {
-      @ui.TextInput::new(input, placeholder="粘贴到这里")
+      @ui.TextInput::new(input, placeholder="粘贴到这里", style_fn=() => {
+        @kit.input_style(size=Large)
+      })
     }),
   }
 }
 
 ///|
+/// 手指好点的按钮，高 44 点。
 fn button(
   id : String,
   label : String,
-  on_press : (@ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .px(16.0)
-  .h(44.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(10.0)
-  .border(1.0)
-  .border_color(@scene.rgb(0xCBD5E1U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(16.0)
-  .font_weight(600)
-  .text_color(@scene.rgb(0x1E293BU))
-  .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-  .on_click((_, window, app) => on_press(window, app))
-  .child(label)
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id)
+  .label(label)
+  .outline()
+  .refine(button => button.h(44.0).px(16.0).text_size(16.0))
+  .on_click(on_click)
 }
 
 ///|
 fn section(title : String) -> @ui.Div {
+  let c = @kit.Theme::global().colors
   @ui.div()
   .text_size(13.0)
   .font_weight(600)
-  .text_color(@scene.rgb(0x64748BU))
+  .text_color(c.muted_foreground)
   .child(title)
 }
 
 ///|
-pub impl @ui.Render for Demo with fn render(self, _window, cx) {
+pub impl @ui.Render for Demo with fn render(self, window, cx) {
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   let degrees = (self.angle + self.live_angle) * 180.0 / 3.14159265
   let zoom = self.zoom * self.live_zoom
   @ui.div()
   .size_full()
-  .bg(@scene.rgb(0xF8FAFCU))
+  .bg(c.background)
+  .text_color(c.foreground)
   .child(
     @ui.div()
     .id("page")
@@ -92,11 +87,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
     .gap(14.0)
     .p(16.0)
     .child(
-      @ui.div()
-      .text_size(22.0)
-      .font_weight(700)
-      .text_color(@scene.rgb(0x0F172AU))
-      .child("触控与原生视图"),
+      @ui.div().text_size(22.0).font_weight(700).child("触控与原生视图"),
     )
     .child(section("计数器（读屏验收）"))
     .child(
@@ -109,7 +100,6 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         .id("count")
         .text_size(40.0)
         .font_weight(700)
-        .text_color(@scene.rgb(0x0F172AU))
         .child("\{self.count}"),
       )
       .child(
@@ -145,40 +135,28 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
     )
     .child(
       // 滑块：读屏用 SET_PROGRESS 设值，用 SCROLL_FORWARD / BACKWARD 加减一档
-      @ui.div()
-      .id("volume")
-      .w_full()
+      @kit.h_flex()
       .h(44.0)
       .flex_none()
-      .flex_row()
       .items_center()
-      .px(14.0)
-      .rounded(10.0)
-      .bg(@scene.rgb(0xE2E8F0U))
-      .text_size(15.0)
-      .text_color(@scene.rgb(0x1E293BU))
-      .a11y_role(Slider)
-      .a11y_label("音量")
-      .a11y_range(self.volume, min=0.0, max=100.0, step=10.0)
-      .a11y_on_increment(
-        cx.handler((this, _, cx) => {
-          this.volume = (this.volume + 10.0).min(100.0)
-          cx.notify()
-        }),
-      )
-      .a11y_on_decrement(
-        cx.handler((this, _, cx) => {
-          this.volume = (this.volume - 10.0).max(0.0)
-          cx.notify()
-        }),
-      )
-      .a11y_on_set_numeric_value(
-        cx.listener((this, value : Double, _, cx) => {
-          this.volume = value.max(0.0).min(100.0)
-          cx.notify()
-        }),
-      )
-      .child("音量 \{self.volume.to_int()}"),
+      .gap(12.0)
+      .child("音量 \{self.volume.to_int()}")
+      .child(
+        @ui.div()
+        .flex_1()
+        .child(
+          @kit.Slider::new("volume")
+          .a11y_label("音量")
+          .value(self.volume)
+          .step(10.0)
+          .on_change(
+            cx.listener((this, value : Double, _, cx) => {
+              this.volume = value
+              cx.notify()
+            }),
+          ),
+        ),
+      ),
     )
     .child(section("原生视图：WebView"))
     .child(
@@ -226,16 +204,11 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
           .flex_col()
           .gap(10.0)
           .rounded(14.0)
-          .bg(@scene.rgb(0xFFFFFFU))
+          .bg(c.popover)
           .border(1.0)
-          .border_color(@scene.rgb(0xCBD5E1U))
+          .border_color(c.border)
           .shadow_lg()
-          .child(
-            @ui.div()
-            .text_size(16.0)
-            .text_color(@scene.rgb(0x0F172AU))
-            .child("Moonbow 弹层"),
-          )
+          .child(@ui.div().text_size(16.0).child("Moonbow 弹层"))
           .child(
             button(
               "popup-close",
@@ -271,7 +244,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         @ui.div()
         .id("page-status")
         .text_size(13.0)
-        .text_color(@scene.rgb(0x475569U))
+        .text_color(c.muted_foreground)
         .child(self.page),
       ),
     )
@@ -287,7 +260,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
       .justify_center()
       .gap(8.0)
       .rounded(14.0)
-      .bg(@scene.rgb(0xE0F2FEU))
+      .bg(c.accent)
       .on_pinch(
         cx.listener((this, e : @ui.PinchEvent, _, cx) => {
           match e {
@@ -325,7 +298,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         .w(72.0)
         .h(72.0)
         .rounded(14.0)
-        .bg(@scene.rgb(0x2563EBU))
+        .bg(c.primary)
         .scale(zoom)
         .rotate(self.angle + self.live_angle),
       )
@@ -333,7 +306,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         @ui.div()
         .id("gesture-state")
         .text_size(13.0)
-        .text_color(@scene.rgb(0x0C4A6EU))
+        .text_color(c.accent_foreground)
         .child("缩放 \{zoom} · 旋转 \{degrees}° · \{self.gesture}"),
       ),
     )
@@ -347,14 +320,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
     .child(
       section("留白：把页面滚动起来，网页跟着移动并被裁剪"),
     )
-    .child(
-      @ui.div()
-      .w_full()
-      .h(420.0)
-      .flex_none()
-      .rounded(14.0)
-      .bg(@scene.rgb(0xE2E8F0U)),
-    )
+    .child(@ui.div().w_full().h(420.0).flex_none().rounded(14.0).bg(c.muted))
     .child(@ui.div().h(24.0)),
   )
   .into_any()

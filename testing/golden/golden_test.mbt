@@ -327,7 +327,7 @@ test "基准图名要以 .png 结尾，不能是绝对路径、含 .. 或空段�
 ///|
 test "渲染是确定的：同一个画面连续渲染两次逐字节相同（默认容差 0 才靠得住）" {
   @testing.run(
-    setup=@showcase.bind_counter_keys,
+    setup=@showcase.setup_counter,
     width=@showcase.counter_width,
     height=@showcase.counter_height,
     t => {
@@ -353,7 +353,7 @@ test "渲染是确定的：同一个画面连续渲染两次逐字节相同（�
 test "界面真的改了会被抓住：计数减成负数后和基准图不一致，差异区域盖住变红的数字" {
   let (dir, out) = sandbox("counter_change")
   @testing.run(
-    setup=@showcase.bind_counter_keys,
+    setup=@showcase.setup_counter,
     width=@showcase.counter_width,
     height=@showcase.counter_height,
     t => {
@@ -386,8 +386,7 @@ test "界面真的改了会被抓住：计数减成负数后和基准图不一�
 // ---- 仓库里的基准图：`__golden__/` ----
 
 ///|
-/// 计数器点两下，鼠标移开：浅色和深色外观下的画面。计数器用的是固定配色，两张
-/// 基准图相同，深色那张守住“外观切换不会弄坏它”。
+/// 计数器点两下，鼠标移开：主题跟着系统外观走，浅色和深色各一张基准图。
 test "计数器：浅色和深色外观下的画面和基准图一致" {
   for
     pair in [
@@ -396,12 +395,12 @@ test "计数器：浅色和深色外观下的画面和基准图一致" {
     ] {
     let (appearance, name) = pair
     @testing.run(
-      setup=@showcase.bind_counter_keys,
       appearance~,
       width=@showcase.counter_width,
       height=@showcase.counter_height,
       t => {
-        t.mount(@showcase.Counter::new) |> ignore
+        @showcase.mount_counter(t.window(), t.app())
+        t.pump()
         t.tap(@testing.by_id("increment"))
         t.tap(@testing.by_id("increment"))
         t.mouse_exit()

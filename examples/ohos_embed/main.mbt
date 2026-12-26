@@ -27,56 +27,46 @@ fn Demo::new(cx : @ui.Context[Demo]) -> Demo {
     taps: 0,
     overlay: false,
     input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="在这里输入，再粘贴")
+      @ui.TextInput::new(cx, placeholder="在这里输入，再粘贴", style_fn=() => {
+        @kit.input_style(size=Large)
+      })
     }),
     scroll: @ui.ScrollHandle::new(),
   }
 }
 
 ///|
-let ink : @scene.Rgba = @scene.rgb(0x0F172AU)
-
-///|
-let muted : @scene.Rgba = @scene.rgb(0x64748BU)
-
-///|
+/// 手指好点的按钮，高 44 点。
 fn button(
   id : String,
   label : String,
-  on_click : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .h(44.0)
-  .px(20.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(10.0)
-  .border(2.0)
-  .border_color(@scene.rgb(0xE2E8F0U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(16.0)
-  .font_weight(600)
-  .text_color(@scene.rgb(0x1E293BU))
-  .cursor_pointer()
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id)
+  .label(label)
+  .outline()
+  .refine(button => button.h(44.0).px(16.0).text_size(16.0))
   .on_click(on_click)
-  .child(label)
 }
 
 ///|
 fn card(title : String) -> @ui.Div {
+  let c = @kit.Theme::global().colors
   @ui.div()
   .w_full()
   .flex_col()
   .gap(10.0)
   .p(16.0)
   .rounded(14.0)
-  .bg(@scene.rgb(0xFFFFFFU))
+  .bg(c.popover)
   .border(1.0)
-  .border_color(@scene.rgb(0xE2E8F0U))
+  .border_color(c.border)
   .child(
-    @ui.div().text_size(14.0).font_weight(600).text_color(muted).child(title),
+    @ui.div()
+    .text_size(14.0)
+    .font_weight(600)
+    .text_color(c.muted_foreground)
+    .child(title),
   )
 }
 
@@ -88,12 +78,15 @@ fn format_number(value : Float, digits : Int32) -> String {
 }
 
 ///|
-pub impl @ui.Render for Demo with fn render(self, _window, cx) {
+pub impl @ui.Render for Demo with fn render(self, window, cx) {
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   @ui.div()
   .id("root")
   .size_full()
   .overflow_y_scroll(self.scroll)
-  .bg(@scene.rgb(0xF8FAFCU))
+  .bg(c.background)
+  .text_color(c.foreground)
   .child(
     @ui.div()
     .w_full()
@@ -104,7 +97,6 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
       @ui.div()
       .text_size(22.0)
       .font_weight(700)
-      .text_color(ink)
       .child("Moonbow · 鸿蒙宿主验收"),
     )
     // 读屏：按钮名称“加一 +”，激活后计数变化；计数是实时区域
@@ -116,7 +108,6 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         .a11y_live(Polite)
         .text_size(48.0)
         .font_weight(700)
-        .text_color(ink)
         .child("\{self.count}"),
       )
       .child(
@@ -127,7 +118,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
           button(
             "decrement",
             "减一 −",
-            cx.listener((this : Demo, _ : @ui.ClickEvent, _, cx) => {
+            cx.handler((this, _, cx) => {
               this.count -= 1
               cx.notify()
             }),
@@ -137,7 +128,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
           button(
             "increment",
             "加一 +",
-            cx.listener((this : Demo, _ : @ui.ClickEvent, _, cx) => {
+            cx.handler((this, _, cx) => {
               this.count += 1
               cx.notify()
             }),
@@ -158,7 +149,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         .justify_center()
         .gap(6.0)
         .rounded(12.0)
-        .bg(@scene.rgb(0xDBEAFEU))
+        .bg(c.accent)
         .on_pinch(
           cx.listener((this : Demo, e : @ui.PinchEvent, _, cx) => {
             match e {
@@ -197,13 +188,11 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
           @ui.div()
           .text_size(20.0)
           .font_weight(600)
-          .text_color(ink)
           .child("缩放 \{format_number(self.scale, 2)}×"),
         )
         .child(
           @ui.div()
           .text_size(16.0)
-          .text_color(ink)
           .child(
             "旋转 \{format_number(self.angle * 57.29578, 1)}°  双指轻点 \{self.taps}",
           ),
@@ -211,7 +200,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
         .child(
           @ui.div()
           .text_size(12.0)
-          .text_color(muted)
+          .text_color(c.muted_foreground)
           .child("用两根手指捏合、旋转或一起轻点"),
         ),
       ),
@@ -222,22 +211,13 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
       .child(
         @ui.div()
         .text_size(17.0)
-        .text_color(ink)
         .child(
           @ui.text(
             "长按这段文字选词，拖动手柄调整范围，再点复制。Moonbow selection handles.",
           ).selectable(id="selectable"),
         ),
       )
-      .child(
-        @ui.div()
-        .w_full()
-        .p(10.0)
-        .rounded(8.0)
-        .border(1.0)
-        .border_color(@scene.rgb(0xCBD5E1U))
-        .child(self.input),
-      ),
+      .child(self.input),
     )
     // 原生视图：WebView 在画布之上，下面的按钮弹出的 Moonbow 弹层要盖住它且触摸不穿透
     .child(
@@ -268,13 +248,12 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
             .h(96.0)
             .p(12.0)
             .rounded(12.0)
-            .bg(@scene.rgb(0xFFFFFFU))
+            .bg(c.popover)
             .shadow_md()
             .occlude()
             .text_size(14.0)
-            .text_color(ink)
             .on_click(
-              cx.listener((this : Demo, _ : @ui.ClickEvent, _, cx) => {
+              cx.listener((this, _, _, cx) => {
                 this.overlay = false
                 cx.notify()
               }),
@@ -295,7 +274,7 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
           } else {
             "弹出弹层"
           },
-          cx.listener((this : Demo, _ : @ui.ClickEvent, _, cx) => {
+          cx.handler((this, _, cx) => {
             this.overlay = !this.overlay
             cx.notify()
           }),
@@ -309,8 +288,9 @@ pub impl @ui.Render for Demo with fn render(self, _window, cx) {
 
 ///|
 fn main {
-  let app = @ui.App::new()
-  @ohos.run(app, background=@scene.rgb(0xF8FAFCU), (window, app) => {
+  @ohos.run(@ui.App::new(), (window, app) => {
+    @kit.setup(app)
+    @kit.Theme::follow_system(window) |> ignore
     window.set_root(app.new_entity(Demo::new))
   })
 }

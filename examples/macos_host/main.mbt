@@ -144,12 +144,8 @@ fn Demo::new(cx : @ui.Context[Demo]) -> Demo {
   {
     focus: cx.focus_handle(),
     input: cx.new_entity(cx => {
-      @ui.TextInput::new(cx, placeholder="输入文字，试试编辑菜单", style={
-        ..@ui.TextInputStyle::default(),
-        // 背景透明、文字颜色继承外层，浅色深色主题下都看得清
-        background: { r: 0.0, g: 0.0, b: 0.0, a: 0.0, },
-        text_color: None,
-        border_width: 0.0,
+      @ui.TextInput::new(cx, placeholder="输入文字，试试编辑菜单", style_fn=() => {
+        @kit.input_style()
       })
     }),
     scroll: @ui.ScrollHandle::new(),
@@ -217,28 +213,9 @@ fn Demo::notify_user(self : Demo, cx : @ui.Context[Demo]) -> Unit {
 fn button(
   id : String,
   label : String,
-  on_click : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  let c = @kit.Theme::global().colors
-  @ui.div()
-  .id(id)
-  .px(14.0)
-  .h(34.0)
-  .flex_row()
-  .items_center()
-  .justify_center()
-  .rounded(8.0)
-  .border(1.0)
-  .border_color(c.border)
-  .bg(c.secondary)
-  .text_size(14.0)
-  .font_weight(500)
-  .text_color(c.foreground)
-  .cursor_pointer()
-  .hover(s => s.bg(c.muted))
-  .active(s => s.bg(c.accent))
-  .on_click(on_click)
-  .child(label)
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id).label(label).outline().on_click(on_click)
 }
 
 ///|
@@ -248,6 +225,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
   }
   let strings = @kit.KitStrings::of(window)
   let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   let degrees = (shared.angle * 180.0 / 3.1415927).round()
   let rows = @ui.div().flex_col()
   for i in 0..<30 {
@@ -284,21 +262,21 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "inc",
           "加一 +",
-          cx.listener((this, _, window, cx) => this.add(1, window, cx)),
+          cx.handler((this, window, cx) => this.add(1, window, cx)),
         ),
       )
       .child(
         button(
           "dec",
           "减一 −",
-          cx.listener((this, _, window, cx) => this.add(-1, window, cx)),
+          cx.handler((this, window, cx) => this.add(-1, window, cx)),
         ),
       )
       .child(
         button(
           "reset",
           "重置",
-          cx.listener((this, _, window, cx) => this.clear(window, cx)),
+          cx.handler((this, window, cx) => this.clear(window, cx)),
         ),
       ),
     )
@@ -310,14 +288,14 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "notify",
           "发送通知",
-          cx.listener((this, _, _, cx) => this.notify_user(cx)),
+          cx.handler((this, _, cx) => this.notify_user(cx)),
         ),
       )
       .child(
         button(
           "popup",
           "弹层",
-          cx.listener((_, _, _, cx) => {
+          cx.handler((_, _, cx) => {
             shared.popup = !shared.popup
             cx.notify()
           }),
@@ -327,7 +305,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "scroll-web",
           "滚动网页",
-          cx.listener((this, _, _, cx) => {
+          cx.handler((this, _, cx) => {
             this.web_scroll.scroll_to(
               if this.web_scroll.offset() == 0.0 {
                 220.0
@@ -348,7 +326,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "zoom",
           "缩放窗口",
-          cx.listener((_, _, window, cx) => {
+          cx.handler((_, window, cx) => {
             (@ui.WindowChrome::global().toggle_maximize)(window, cx.app())
             cx.notify()
           }),
@@ -358,24 +336,14 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "dblclick",
           "模拟双击标题栏",
-          cx.listener((_, _, window, cx) => {
+          cx.handler((_, window, cx) => {
             (@ui.WindowChrome::global().double_click)(window, cx.app())
             cx.notify()
           }),
         ),
       ),
     )
-    .child(
-      @ui.div()
-      .px(10.0)
-      .py(6.0)
-      .rounded(8.0)
-      .border(1.0)
-      .border_color(c.border)
-      .bg(c.background)
-      .text_size(14.0)
-      .child(self.input),
-    )
+    .child(self.input)
     .child(
       @ui.div()
       .id("gestures")
@@ -473,7 +441,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       button(
         "popup-close",
         "关闭",
-        cx.listener((_, _, _, cx) => {
+        cx.handler((_, _, cx) => {
           shared.popup = false
           cx.notify()
         }),
@@ -565,7 +533,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
           } else {
             "切到深色"
           },
-          cx.listener((_, _, _, cx) => {
+          cx.handler((_, _, cx) => {
             @kit.Theme::change(
               if @kit.Theme::global().is_dark() {
                 Light
@@ -581,7 +549,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
         button(
           "titlebar-notify",
           "通知",
-          cx.listener((this, _, _, cx) => this.notify_user(cx)),
+          cx.handler((this, _, cx) => this.notify_user(cx)),
         ),
       ),
     ),
@@ -610,7 +578,6 @@ fn main {
     title="Moonbow macOS 宿主",
     width=900.0,
     height=620.0,
-    background=@scene.rgb(0xFFFFFFU),
     titlebar=Custom,
   )
   @platform.run(app, options, (window, app) => {

@@ -27,28 +27,12 @@ fn Demo::record(self : Demo, line : String) -> Unit {
 }
 
 ///|
-fn action_button(
+fn button(
   id : String,
   label : String,
-  on_click : (@ui.ClickEvent, @ui.Window, @ui.App) -> Unit,
-) -> @ui.Div {
-  @ui.div()
-  .id(id)
-  .px(14.0)
-  .h(34.0)
-  .flex_row()
-  .items_center()
-  .rounded(8.0)
-  .border(1.0)
-  .border_color(@scene.rgb(0xCBD5E1U))
-  .bg(@scene.rgb(0xFFFFFFU))
-  .text_size(14.0)
-  .text_color(@scene.rgb(0x1E293BU))
-  .cursor_pointer()
-  .hover(s => s.bg(@scene.rgb(0xF1F5F9U)))
-  .active(s => s.bg(@scene.rgb(0xE2E8F0U)))
-  .on_click(on_click)
-  .child(label)
+  on_click : (@ui.Window, @ui.App) -> Unit,
+) -> @kit.Button {
+  @kit.Button::new(id).label(label).outline().on_click(on_click)
 }
 
 ///|
@@ -86,8 +70,8 @@ fn describe_clipboard(app : @ui.App) -> String {
 
 ///|
 pub impl @ui.Render for Demo with fn render(self, window, cx) {
-  let accent = @scene.rgb(0x2563EBU)
-  let muted = @scene.rgb(0x64748BU)
+  let c = @kit.Theme::global().colors
+  window.set_background(c.background)
   let zone_text = if @ui.external_paths.value() is Some(dragged) {
     "松开以放下 \{dragged.paths.length()} 个文件"
   } else if self.dropped.is_empty() {
@@ -100,12 +84,12 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
   .flex_col()
   .gap(14.0)
   .p(20.0)
-  .bg(@scene.rgb(0xF8FAFCU))
-  .text_color(@scene.rgb(0x0F172AU))
+  .bg(c.background)
+  .text_color(c.foreground)
   .child(
     @ui.div()
     .text_size(13.0)
-    .text_color(muted)
+    .text_color(c.muted_foreground)
     .child(
       "窗口在前台：" +
       (if window.is_active() { "是" } else { "否" }) +
@@ -122,12 +106,11 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     .justify_center()
     .rounded(12.0)
     .border(2.0)
-    .border_color(@scene.rgb(0xCBD5E1U))
-    .bg(@scene.rgb(0xFFFFFFU))
+    .border_color(c.border)
     .text_size(14.0)
-    .text_color(muted)
+    .text_color(c.muted_foreground)
     .drag_over(@ui.external_paths, (s, _, _, _) => {
-      s.bg(@scene.rgb(0xDBEAFEU)).border_color(accent)
+      s.bg(c.accent).border_color(c.primary)
     })
     .on_drop(
       @ui.external_paths,
@@ -151,10 +134,10 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     .flex_row()
     .gap(8.0)
     .child(
-      action_button(
+      button(
         "read",
         "读剪贴板",
-        cx.listener((this, _e : @ui.ClickEvent, _, cx) => {
+        cx.handler((this, _, cx) => {
           this.clipboard = describe_clipboard(cx.app())
           this.record(this.clipboard)
           cx.notify()
@@ -162,23 +145,32 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       ),
     )
     .child(
-      action_button(
+      button(
         "notify",
         "发通知",
-        cx.listener((this, _e : @ui.ClickEvent, _, cx) => {
+        cx.handler((this, _, cx) => {
+          let demo = cx.entity()
           cx
           .app()
-          .show_notification("Moonbow", "来自平台层的测试通知")
+          .post_notification(
+            @ui.Notification::new("Moonbow", "来自平台层的测试通知", on_click=app => {
+              demo.update(app, (this, cx) => {
+                this.record("通知被点击")
+                cx.notify()
+              })
+            }),
+          )
+          |> ignore
           this.record("已发通知")
           cx.notify()
         }),
       ),
     )
     .child(
-      action_button(
+      button(
         "later",
         "3 秒后通知并跳动",
-        cx.listener((this, _e : @ui.ClickEvent, window, cx) => {
+        cx.handler((this, window, cx) => {
           this.record(
             "3 秒后通知并让 Dock 图标跳动，现在可以切到别的应用",
           )
@@ -194,10 +186,10 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       ),
     )
     .child(
-      action_button(
+      button(
         "badge",
         "角标 +1",
-        cx.listener((this, _e : @ui.ClickEvent, _, cx) => {
+        cx.handler((this, _, cx) => {
           this.badge += 1
           cx.app().set_dock_badge(this.badge.to_string())
           cx.notify()
@@ -205,10 +197,10 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
       ),
     )
     .child(
-      action_button(
+      button(
         "clear",
         "清除角标",
-        cx.listener((this, _e : @ui.ClickEvent, _, cx) => {
+        cx.handler((this, _, cx) => {
           this.badge = 0
           cx.app().set_dock_badge("")
           cx.notify()
@@ -221,7 +213,7 @@ pub impl @ui.Render for Demo with fn render(self, window, cx) {
     .flex_col()
     .gap(4.0)
     .text_size(12.0)
-    .text_color(muted)
+    .text_color(c.muted_foreground)
     .children(self.log.map(line => @ui.div().child(line))),
   )
   .into_any()
@@ -239,6 +231,8 @@ fn main {
     height=460.0,
   )
   @platform.run(app, options, (window, app) => {
+    @kit.setup(app)
+    @kit.Theme::follow_system(window) |> ignore
     let demo = app.new_entity(Demo::new)
     // 窗口前后台切换时重绘状态行
     window.observe_active((_, _, app) => demo.notify(app)) |> ignore

@@ -22,7 +22,7 @@ import { "xlz-star/moonbow@$version" }
 EOF
 cat > "$app/main/moon.pkg" <<EOF
 import {
-  "xlz-star/moonbow/examples/showcase",
+  "xlz-star/moonbow/scene",
   "xlz-star/moonbow/$platform" @mobile,
   "xlz-star/moonbow/ui",
 }
@@ -32,6 +32,7 @@ options("native-stub": [ "direct.c" ])
 EOF
 cp "$here/direct.c" "$app/main/"
 cp "$here/shared.mbt.in" "$app/main/shared.mbt"
+cp "$here/todo.mbt.in" "$app/main/todo.mbt"
 cp "$here/main.mbt.in" "$app/main/main.mbt"
 if [ "$platform" = android ]; then
   main=$app/android/app/src/main
