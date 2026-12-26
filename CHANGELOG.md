@@ -2,7 +2,11 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.13.1（2026-12-26）
+
+**升级前先看**
+
+- 框架的公开接口没有变化。直接引用了示例包 `examples/showcase`、`examples/motion`、`examples/kit_gallery`、`examples/http_check` 的代码要改：界面改由 `mount_*` 打开，`bind_counter_keys`、`bind_todo_keys` 换成 `setup_counter`、`setup_todo`，`Todo::touch(cx)` 换成 `Todo::new(cx, touch=true, items=sample_items)`。
 
 **新增**
 
@@ -15,6 +19,8 @@
 
 **修复**
 
+- 深色界面里看得见滚动条了：`Div` 和 `List` 的滑块按继承到的文字颜色选深浅，浅色文字用半透明的白，深色文字仍用半透明的黑。以前固定是黑色。
+- `http/cupertino`、`websocket/cupertino` 不再调用 macOS 12 才有的 `NSURLSessionTask.delegate`，桌面应用的最低版本是 macOS 11.0。
 - agent_chat：分支还没推送时直接创建 PR，只推送一次，不再反复推送。
 
 ## 框架 0.13.0、CLI 0.14.0（2026-12-25）

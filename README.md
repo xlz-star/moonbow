@@ -548,7 +548,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.13.0",
+  "xlz-star/moonbow@0.13.1",
 }
 ```
 
@@ -3120,7 +3120,9 @@ fn machine_prefix() -> Bytes? {
 
 ### 图元合批与纹理上传
 
-路径光栅化之后放在单独的图集页里，不再显示就整页清空重用，持续变化的图表不会让图集一直变大。放不进一页的路径切成小块，全透明的块不占空间。
+矢量路径由 GPU 画。CPU 把轮廓拆成线段，按 16 像素的方格分好，着色器再算每个像素被盖住的面积，不占图集。分好的方格按路径内容、样式和缩放缓存，只换位置或颜色时不用重算，不再显示后清掉。某一格里线段太密时，这条路径改由 CPU 画成遮罩。
+
+遮罩和较大的 SVG 放在单独的图集页里，不再显示就整页清空重用，图集不会一直变大。放不进一页的切成小块，全透明的块不占空间。
 
 场景先剔除不透明度为零或完全落在裁剪区域外的图元，再按绘制顺序合并相邻、可以一起绘制的图元。圆角矩形和阴影由着色器计算覆盖率。Metal 和 D3D11 后端复用实例数据缓冲区，按页跟踪字形图集的版本，只上传新增或变化的页。Windows 在构建时预编译着色器，macOS 通过 Metal 图层直接显示窗口内容。
 
@@ -3141,7 +3143,7 @@ fn machine_prefix() -> Bytes? {
 | `markdown` | 可追加的 Markdown 文档（用 `moonbitstack/moonmd` 解析），渲染成元素树 |
 | `highlight` | 121 种语言的语法高亮（用 `bobzhang/codemirror-lang`），语言识别、深浅两套配色、惰性的 `Highlighter` |
 | `icons` | Lucide 图标子集，以 SVG 字符串内嵌 |
-| `vector` | 路径构造器，以及把路径和 SVG 光栅化进图集的缓存（用 `moon_zeno`、`Milky2018/svg`） |
+| `vector` | 路径构造器，把路径的轮廓按方格分好交给 GPU 画，把 SVG 光栅化进图集，两者都有缓存（用 `moon_zeno`、`Milky2018/svg`） |
 | `image` | 用 Wuffs 解码 PNG、JPEG、GIF、BMP、WebP，生成预乘 alpha 的 RGBA 和多级纹理，可以作为后台任务运行 |
 | `background` | C 线程池和消息流，结果在主线程交付 |
 | `process` | 子进程：后台写标准输入，按行读标准输出和标准错误 |
