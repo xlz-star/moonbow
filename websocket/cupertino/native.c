@@ -8,7 +8,7 @@
 #include "../../http/cupertino/session.h"
 
 // 一条连接。`conn->platform` 持有它；它用到的 `conn` 在任务结束（`_done`）之前一直有效。
-@interface MoonbowWebSocket : NSObject <NSURLSessionWebSocketDelegate>
+@interface MoonbowWebSocket : NSObject
 @end
 
 @implementation MoonbowWebSocket {
@@ -116,39 +116,23 @@
   }];
 }
 
-- (void)URLSession:(NSURLSession *)session
-          webSocketTask:(NSURLSessionWebSocketTask *)task
-    didOpenWithProtocol:(NSString *)protocol {
+- (void)openedWithProtocol:(NSString *)protocol {
   const char *text = protocol.UTF8String;
   ws_push(_conn, WS_OPENED, text, text == NULL ? 0 : strlen(text));
   [self receive];
   if (_ping_ms > 0) [self startPing];
 }
 
-- (void)URLSession:(NSURLSession *)session
-       webSocketTask:(NSURLSessionWebSocketTask *)task
-    didCloseWithCode:(NSURLSessionWebSocketCloseCode)code
-              reason:(NSData *)reason {
+- (void)closedWithCode:(NSURLSessionWebSocketCloseCode)code reason:(NSData *)reason {
   if (_closed) return;
   _closed = YES;
   ws_push_closed(_conn, (uint32_t)code, reason.bytes, reason.length);
 }
 
-- (void)URLSession:(NSURLSession *)session
-                          task:(NSURLSessionTask *)task
-    willPerformHTTPRedirection:(NSHTTPURLResponse *)response
-                    newRequest:(NSURLRequest *)request
-             completionHandler:(void (^)(NSURLRequest *))completionHandler {
-  // 不跟随重定向，各端一致
-  completionHandler(nil);
-}
-
-- (void)URLSession:(NSURLSession *)session
-                    task:(NSURLSessionTask *)task
-    didCompleteWithError:(NSError *)error {
+- (void)completedWithError:(NSError *)error {
   _done = YES;
   if (_ping != nil) dispatch_source_cancel(_ping);
-  NSHTTPURLResponse *response = (NSHTTPURLResponse *)task.response;
+  NSHTTPURLResponse *response = (NSHTTPURLResponse *)_task.response;
   NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? response.statusCode : 0;
   int32_t code = HTTP_UNAVAILABLE;
   if (_closed) {
@@ -167,12 +151,51 @@
 
 @end
 
+// 会话的委托，把回调交给任务对应的连接。
+@interface MoonbowWebSocketDelegate : NSObject <NSURLSessionWebSocketDelegate>
+@end
+
+@implementation MoonbowWebSocketDelegate
+
+- (void)URLSession:(NSURLSession *)session
+          webSocketTask:(NSURLSessionWebSocketTask *)task
+    didOpenWithProtocol:(NSString *)protocol {
+  MoonbowWebSocket *socket = cupertino_attached(task);
+  [socket openedWithProtocol:protocol];
+}
+
+- (void)URLSession:(NSURLSession *)session
+       webSocketTask:(NSURLSessionWebSocketTask *)task
+    didCloseWithCode:(NSURLSessionWebSocketCloseCode)code
+              reason:(NSData *)reason {
+  MoonbowWebSocket *socket = cupertino_attached(task);
+  [socket closedWithCode:code reason:reason];
+}
+
+- (void)URLSession:(NSURLSession *)session
+                          task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+                    newRequest:(NSURLRequest *)request
+             completionHandler:(void (^)(NSURLRequest *))completionHandler {
+  // 不跟随重定向，各端一致
+  completionHandler(nil);
+}
+
+- (void)URLSession:(NSURLSession *)session
+                    task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+  MoonbowWebSocket *socket = cupertino_attached(task);
+  [socket completedWithError:error];
+}
+
+@end
+
 static MoonbowWebSocket *cupertino_socket(http_req *conn) {
   return (__bridge MoonbowWebSocket *)conn->platform;
 }
 
 MOONBIT_FFI_EXPORT void *moonbow_ws_cupertino_session_new(void) {
-  return cupertino_session_object();
+  return cupertino_session_object([[MoonbowWebSocketDelegate alloc] init]);
 }
 
 MOONBIT_FFI_EXPORT void moonbow_ws_cupertino_session_close(void *session) {
@@ -180,7 +203,10 @@ MOONBIT_FFI_EXPORT void moonbow_ws_cupertino_session_close(void *session) {
 }
 
 static void cupertino_free(http_req *conn) {
-  if (conn->platform != NULL) CFRelease(conn->platform);
+  if (conn->platform == NULL) return;
+  MoonbowWebSocket *socket = (__bridge_transfer MoonbowWebSocket *)conn->platform;
+  // 连接和任务互相持有，在这里断开
+  cupertino_attach(socket->_task, nil);
 }
 
 MOONBIT_FFI_EXPORT void *moonbow_ws_cupertino_connect(void *session_object, moonbit_bytes_t url,
@@ -211,7 +237,7 @@ MOONBIT_FFI_EXPORT void *moonbow_ws_cupertino_connect(void *session_object, moon
     socket->_conn = conn;
     socket->_task = [url_session webSocketTaskWithRequest:request];
     socket->_task.maximumMessageSize = max_bytes;
-    socket->_task.delegate = socket;
+    cupertino_attach(socket->_task, socket);
     socket->_queue = url_session.delegateQueue;
     socket->_ping_ms = ping_ms;
     conn->platform = (__bridge_retained void *)socket;

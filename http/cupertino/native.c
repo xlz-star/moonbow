@@ -1,5 +1,5 @@
 // macOS、iOS：NSURLSession。每个客户端一个临时会话（连接池），每个请求一个
-// 数据任务，任务自己的委托在会话的串行队列上收响应。其他平台只留空实现供链接。
+// 数据任务，会话的委托在自己的串行队列上收响应。其他平台只留空实现供链接。
 
 #include "../transport.h"
 
@@ -46,19 +46,15 @@ static void cupertino_split_cookies(http_req *req, NSString *name, NSString *com
   }
 }
 
-@interface MoonbowHttpTask : NSObject <NSURLSessionDataDelegate>
-- (instancetype)initWithRequest:(http_req *)req;
+// 任务对应的请求，任务结束之前一直有效。
+static http_req *cupertino_req(NSURLSessionTask *task) {
+  return (http_req *)[(NSValue *)cupertino_attached(task) pointerValue];
+}
+
+@interface MoonbowHttpDelegate : NSObject <NSURLSessionDataDelegate>
 @end
 
-@implementation MoonbowHttpTask {
-  http_req *_req;
-}
-
-- (instancetype)initWithRequest:(http_req *)req {
-  self = [super init];
-  _req = req;
-  return self;
-}
+@implementation MoonbowHttpDelegate
 
 - (void)URLSession:(NSURLSession *)session
                           task:(NSURLSessionTask *)task
@@ -66,14 +62,14 @@ static void cupertino_split_cookies(http_req *req, NSString *name, NSString *com
                     newRequest:(NSURLRequest *)request
              completionHandler:(void (^)(NSURLRequest *))completionHandler {
   // 传 nil 时把 3xx 响应本身（连同正文）交回
-  completionHandler(_req->follow ? request : nil);
+  completionHandler(cupertino_req(task)->follow ? request : nil);
 }
 
 - (void)URLSession:(NSURLSession *)session
               dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveResponse:(NSURLResponse *)response
      completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
-  http_req *req = _req;
+  http_req *req = cupertino_req(dataTask);
   NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
   if (![http isKindOfClass:[NSHTTPURLResponse class]]) {
     completionHandler(NSURLSessionResponseCancel);
@@ -102,7 +98,7 @@ static void cupertino_split_cookies(http_req *req, NSString *name, NSString *com
 - (void)URLSession:(NSURLSession *)session
           dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveData:(NSData *)data {
-  http_req *req = _req;
+  http_req *req = cupertino_req(dataTask);
   __block int ok = 1;
   [data enumerateByteRangesUsingBlock:^(const void *bytes, NSRange range, BOOL *stop) {
     if (!http_push_body(req, bytes, range.length)) {
@@ -116,13 +112,14 @@ static void cupertino_split_cookies(http_req *req, NSString *name, NSString *com
 - (void)URLSession:(NSURLSession *)session
                     task:(NSURLSessionTask *)task
     didCompleteWithError:(NSError *)error {
-  http_req *req = _req;
-  http_complete(req, error == nil ? HTTP_OK : cupertino_error(error));
+  http_complete(cupertino_req(task), error == nil ? HTTP_OK : cupertino_error(error));
 }
 
 @end
 
-MOONBIT_FFI_EXPORT void *moonbow_cupertino_session_new(void) { return cupertino_session_object(); }
+MOONBIT_FFI_EXPORT void *moonbow_cupertino_session_new(void) {
+  return cupertino_session_object([[MoonbowHttpDelegate alloc] init]);
+}
 
 MOONBIT_FFI_EXPORT void moonbow_cupertino_session_close(void *session) {
   http_session_close(session);
@@ -164,7 +161,7 @@ MOONBIT_FFI_EXPORT void *moonbow_cupertino_start(void *session_object, moonbit_b
     }
     NSURLSession *urlSession = (__bridge NSURLSession *)session->handle;
     NSURLSessionDataTask *task = [urlSession dataTaskWithRequest:request];
-    task.delegate = [[MoonbowHttpTask alloc] initWithRequest:req];
+    cupertino_attach(task, [NSValue valueWithPointer:req]);
     req->platform = (__bridge_retained void *)task;
     req->platform_free = cupertino_free;
   }
