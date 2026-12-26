@@ -1156,14 +1156,14 @@ fn Div::paint_contents(
   if ia.group is Some(name) && ia.hitbox is Some(_) {
     window.pop_group(name)
   }
-  if text_color is Some(_) {
-    window.paint_text_colors.pop() |> ignore
-  }
   if self.scroll is Some(scroll) &&
     !self.scrollbars_hidden &&
     clip is Some(clip) &&
     ia.hitbox is Some(hitbox) {
     paint_scrollbars(scroll, clip.bounds, bounds, hitbox, window)
+  }
+  if text_color is Some(_) {
+    window.paint_text_colors.pop() |> ignore
   }
   if has_node {
     window.pop_dispatch_node()

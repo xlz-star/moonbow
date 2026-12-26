@@ -189,10 +189,17 @@ fn ScrollbarFade::update(
 }
 
 ///|
-/// 不透明度为 `opacity` 时滑块的颜色：完全显示时是 `base` 本身，其余按比例变透明。
-fn scrollbar_color(base : UInt32, opacity : Double) -> @scene.Rgba {
-  let color = @scene.rgba(base)
-  { ..color, a: color.a * Float::from_double(opacity), }
+/// 滑块的颜色，叠在内容上：继承到的文字颜色 `text` 是深色时用半透明的黑，是浅色（说明底色
+/// 是深的）时用半透明的白，拖动时更浓。`opacity` 是淡入淡出的不透明度。
+fn scrollbar_color(
+  text : @scene.Rgba,
+  dragging : Bool,
+  opacity : Double,
+) -> @scene.Rgba {
+  let light_text = text.r * 0.299 + text.g * 0.587 + text.b * 0.114 > 0.5
+  let base = @scene.rgb(if light_text { 0xFFFFFFU } else { 0x000000U })
+  let alpha : Float = if dragging { 122.0 / 255.0 } else { 71.0 / 255.0 }
+  { ..base, a: alpha * Float::from_double(opacity), }
 }
 
 ///|
@@ -284,18 +291,12 @@ fn paint_scrollbars(
     let hovered = scroll.fade.hovered && window.is_hovered(hitbox)
     scroll.fade.update(scroll, hovered, window)
   }
+  let text = window.inherited_text_color(window.text_style().color)
   if vertical is Some((track, thumb)) {
     if opacity > 0.0 {
       window.paint_quad(
         thumb,
-        background=scrollbar_color(
-          if scroll.is_dragging() {
-            0x0000007AU
-          } else {
-            0x00000047U
-          },
-          opacity,
-        ),
+        background=scrollbar_color(text, scroll.is_dragging(), opacity),
         corner_radii=@scene.Corners::all(scrollbar_width / 2.0),
       )
     }
@@ -305,14 +306,7 @@ fn paint_scrollbars(
     if opacity > 0.0 {
       window.paint_quad(
         thumb,
-        background=scrollbar_color(
-          if scroll.is_dragging_x() {
-            0x0000007AU
-          } else {
-            0x00000047U
-          },
-          opacity,
-        ),
+        background=scrollbar_color(text, scroll.is_dragging_x(), opacity),
         corner_radii=@scene.Corners::all(scrollbar_width / 2.0),
       )
     }

@@ -224,6 +224,49 @@ test "滚动条：鼠标离开窗口也算离开滚动条区域" {
 }
 
 ///|
+/// 深色界面里黑色的滑块看不见。颜色可以设在滚动容器自己身上，也可以从外层继承。
+test "滚动条：文字是浅色时滑块换成白色，div 和 list 都一样" {
+  let app = @ui.App::new()
+  app.set_scrollbar_visibility(Always)
+  let light = @scene.rgb(0xFAFAFAU)
+  let dark = @scene.rgb(0x0A0A0AU)
+  let rows = (scroll : @ui.ScrollHandle) => {
+    @ui.div()
+    .h(100.0)
+    .flex_col()
+    .overflow_y_scroll(scroll)
+    .child(@ui.div().h(300.0).flex_none())
+  }
+  let state = @ui.ListState::new(20)
+  let thumb = (tree : @ui.Div) => {
+    let window = @ui.Window::new(app)
+    window.draw(tree.into_any(), 400.0, 300.0, 1.0)
+    window
+    .scene()
+    .quads()
+    .iter()
+    .filter(quad => quad.bounds.width == 6.0)
+    .map(quad => quad.background)
+    .collect()
+  }
+  let white : Array[@scene.Background] = [Solid(@scene.rgba(0xFFFFFF47U))]
+  let black : Array[@scene.Background] = [Solid(@scene.rgba(0x00000047U))]
+  let scroll = @ui.ScrollHandle::new()
+  let box = () => @ui.div().w(80.0)
+  assert_true(thumb(box().child(rows(scroll).text_color(light))) == white)
+  assert_true(thumb(box().text_color(light).child(rows(scroll))) == white)
+  // 离得近的颜色优先：深色界面里的浅色卡片用黑色
+  assert_true(
+    thumb(box().text_color(light).child(rows(scroll).text_color(dark))) == black,
+  )
+  let list = () => {
+    @ui.list(state, @ui.div().h(100.0).style(), _ => @ui.div().h(25.0))
+  }
+  assert_true(thumb(box().text_color(light).child(list())) == white)
+  assert_true(thumb(box().child(list())) == black)
+}
+
+///|
 test "滚动条：拖动滑块期间一直显示且颜色更深，松开后再停留 1 秒" {
   let rig = sb_rig()
   rig.scroll.scroll_to(30.0)

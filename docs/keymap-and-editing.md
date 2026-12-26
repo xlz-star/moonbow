@@ -248,6 +248,9 @@ deno run --allow-read --allow-write scripts/gen_cjk_dict.ts <jieba 的 dict.txt>
 纵向和横向滑块共用一个不透明度。第一次绘制只记下偏移，不算滚动；内容放得下时没有滑块，也不请求帧。
 隐藏着的滑块仍然可以按住拖动（悬停会先让它显示出来）。
 
+滑块的颜色跟着继承到的文字颜色走：文字是深色时用半透明的黑，是浅色时用半透明的白，拖动时更浓。深色界面在根元素上设了
+浅色的 `text_color` 就够了，局部换了底色的滚动容器把 `text_color` 设在自己或外层元素上。
+
 ### 常显模式
 
 `App::set_scrollbar_visibility(Always)` 让滑块一直完全显示，不渐变、不请求帧（macOS 系统设置里“显示滚动条：总是”，
