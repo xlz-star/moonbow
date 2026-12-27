@@ -368,7 +368,7 @@ Wayland 窗口优先使用 Mailbox 呈现最新帧，驱动不支持时自动回
 
 ### 运行自带示例
 
-从 GitHub 取下仓库，在仓库目录下运行：
+示例只在 GitHub 仓库里，不随 Mooncakes 的包发布。取下仓库，在仓库目录下运行：
 
 ```bash
 git clone https://github.com/xlz-star/moonbow.git
@@ -397,7 +397,7 @@ ANDROID_ABI=x86_64 scripts/android.sh run        # x86_64 模拟器
 
 #### 在自己的应用中使用
 
-以 [android_todo](examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/moonbow/android`、`xlz-star/moonbow/ui` 和 `xlz-star/moonbow/examples/showcase`。`mount_todo(window, app)` 登记按键、跟随系统的深浅色、设置根视图，各平台的入口都调用它；换成自己应用的同类函数，就能复用桌面或 iOS 的业务代码。
+以 [android_todo](https://github.com/xlz-star/moonbow/tree/main/examples/android_todo) 为例，可执行包在 `moon.pkg` 中导入 `xlz-star/moonbow/android`、`xlz-star/moonbow/ui` 和放界面代码的包（示例里是 `examples/showcase`）。`mount_todo(window, app)` 登记按键、跟随系统的深浅色、设置根视图，各平台的入口都调用它；换成自己应用的同类函数，就能复用桌面或 iOS 的业务代码。
 
 ```moonbit
 ///|
@@ -453,7 +453,7 @@ OHOS_SIGNING_CONFIG=/path/to/signing.json BUNDLE_ID=com.example.todo scripts/oho
 
 #### 接入自己的鸿蒙应用
 
-沿用独立 MoonBit 模块，在 `main/moon.pkg` 中导入 `xlz-star/moonbow/ohos`、`xlz-star/moonbow/ui` 和业务包。参考[计数器](examples/ohos_counter/main.mbt)或[待办](examples/ohos_todo/main.mbt)，使用 `@ohos.run(app, (window, app) => { ... })` 设置根视图。
+沿用独立 MoonBit 模块，在 `main/moon.pkg` 中导入 `xlz-star/moonbow/ohos`、`xlz-star/moonbow/ui` 和业务包。参考[计数器](https://github.com/xlz-star/moonbow/blob/main/examples/ohos_counter/main.mbt)或[待办](https://github.com/xlz-star/moonbow/blob/main/examples/ohos_todo/main.mbt)，使用 `@ohos.run(app, (window, app) => { ... })` 设置根视图。
 
 ```bash
 GPUI_APP_ROOT=../my-app BUNDLE_ID=com.example.myapp scripts/ohos.sh hap main
@@ -2810,7 +2810,7 @@ client.close() // 进行中的请求得到 Canceled
 **测试**
 - `@http.Client::mock(app, handler)` 不联网，由 `handler` 根据校验过的请求给出结果，校验、正文上限和时限与真实客户端相同。
 - 也可以实现 `@http.Transport` 换成别的网络栈。
-- [examples/http_check](examples/http_check) 逐项检查各端行为是否一致，浏览器做不到的几项不检查，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
+- [examples/http_check](https://github.com/xlz-star/moonbow/tree/main/examples/http_check) 逐项检查各端行为是否一致，浏览器做不到的几项不检查，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
 
 ```bash
 deno run --allow-net tools/http_check/server.ts 8787 &
@@ -2952,7 +2952,7 @@ export function registerServices(bus: GPUIMessenger): void {
 
 鸿蒙触屏单指按住 500 毫秒会在按下位置触发一次右键按下和松开。可用 `.on_mouse_down(Right, ...)` 或 `@kit.context_menu` 打开自绘菜单，抬手不会再点击菜单项。移动超过 8 vp 时改为滚动。取消触摸、增加触点、切到后台或按下停止惯性滚动时不会触发长按。自管工程需要同时更新 ArkTS 宿主和 `libmoonbow.so`。
 
-自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。[鸿蒙待办示例](examples/ohos_todo/main.mbt)在输入框旁提供“粘贴”入口。点开后，用户再点一次系统 `PasteButton`，宿主在授权成功的点击回调内读取文本。此路径不需要 `ohos.permission.READ_PASTEBOARD`，也不会发起常驻读取授权申请。
+自绘输入框通过 IME Kit 处理中文预编辑、选区和光标位置。[鸿蒙待办示例](https://github.com/xlz-star/moonbow/blob/main/examples/ohos_todo/main.mbt)在输入框旁提供“粘贴”入口。点开后，用户再点一次系统 `PasteButton`，宿主在授权成功的点击回调内读取文本。此路径不需要 `ohos.permission.READ_PASTEBOARD`，也不会发起常驻读取授权申请。
 
 ```moonbit
 // 在菜单点击回调中传入原输入框实体。默认替换预编辑区或选区，可单独撤销。
@@ -3173,6 +3173,8 @@ fn machine_prefix() -> Bytes? {
 
 ## 示例
 
+源码在 [examples/](https://github.com/xlz-star/moonbow/tree/main/examples)，不随 Mooncakes 的包发布，[取下仓库](#运行自带示例)后运行。
+
 | 示例 | 内容 | 运行 |
 |---|---|---|
 | `hello_window` | 组件演示：侧栏、统计卡片、虚拟列表、混排文字、缓存视图 | `moon run examples/hello_window --target native` |
@@ -3233,7 +3235,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 2. **CHANGELOG.md**：把“未发布”改成“框架 x.y.z、CLI x.y.z（日期）”。用 `git diff <上次发版的提交> -- '*.mbti'` 查看公开接口的变化，破坏性变更都要写进“升级前先看”。
 3. **README.md**：核对依赖示例里的版本号、支持的平台、特性、包一览、示例和限制。`docs/` 里“适用于框架”的版本和插件的版本范围示例一起改，CLI 命令有变化时更新 `cli/README.md`。
 4. **查漏**：用 `rg -F '旧版本号'` 搜一遍。
-5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。
+5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。根目录的 `.moonignore` 决定哪些文件进包，`examples/` 不进，所以框架的包和它们的测试不能依赖示例。
 6. **skill**：框架升 minor，或 `skills/moonbow/` 里写到的接口、命令有变化时，更新它和开头写的适用版本。`references/` 里的示例放进 `mb create` 新建的应用，`mb test` 要能通过。版本号和框架用同一个 minor，已发布的版本不能覆盖。
 7. **发布**：提交并推送，先发框架，再发 CLI，最后发 skill。第一次发布前用 `moon login` 登录 mooncakes。
 

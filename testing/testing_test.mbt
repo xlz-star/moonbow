@@ -44,46 +44,6 @@ fn button(id : String, label : String, on_click : () -> Unit) -> @ui.Div {
 }
 
 ///|
-test "计数器：按编号点按钮、按文字找结果，按键绑定在焦点路径上生效" {
-  @testing.run(setup=@showcase.setup_counter, t => {
-    let counter = t.mount(@showcase.Counter::new)
-    t.expect_one(@testing.by_text("0"))
-    t.tap(@testing.by_id("increment"))
-    t.tap(@testing.by_id("increment"))
-    assert_eq(t.read(counter).count(), 2)
-    t.expect_one(@testing.by_text("2"))
-    t.tap(@testing.by_id("decrement"))
-    t.press("= = =")
-    assert_eq(t.read(counter).count(), 4)
-    t.tap(@testing.by_text("清零"))
-    assert_eq(t.read(counter).count(), 0)
-  })
-}
-
-///|
-test "检查树快照：省略没有编号、文字和交互的 Div" {
-  @testing.run(width=400.0, height=300.0, t => {
-    t.mount(@showcase.Counter::new) |> ignore
-    inspect(
-      t.dump(),
-      content=(
-        #|Div [0, 0, 400x300] 焦点
-        #|  Div #count [168, 65, 64x90]
-        #|    Text "0" [168, 65, 64x90]
-        #|  Div #decrement [86, 171, 78x32] 可点
-        #|    Text "减一 −" [97, 178, 56x18]
-        #|  Div #reset [176, 171, 50x32] 可点
-        #|    Text "清零" [187, 178, 28x18]
-        #|  Div #increment [238, 171, 76x32] 可点
-        #|    Text "加一 +" [248, 178, 56x18]
-        #|  Text "按 + / − / R 改数；Tab 切换按钮，回车或空格触发" [14, 219, 372x17]
-        #|
-      ),
-    )
-  })
-}
-
-///|
 test "找不到时列出界面上的元素；找到多个时列出全部" {
   @testing.run(t => {
     t.mount(
@@ -302,56 +262,6 @@ test "多个种子：失败时报出种子" {
 }
 
 ///|
-test "待办：输入框自动获得焦点，输入法提交、回车添加，点勾选框切换" {
-  @testing.run(setup=@showcase.setup_todo, t => {
-    let todo = t.mount(cx => @showcase.Todo::new(cx))
-    t.type_text("买菜")
-    t.press("enter")
-    t.enter_text(@testing.by_kind(Input), "写周报")
-    t.press("enter")
-    assert_eq(t.read(todo).items(), [("买菜", false), ("写周报", false)])
-    t.tap(@testing.by_id("check").descendant(of=@testing.by_id("todo-1")))
-    assert_eq(t.read(todo).items(), [("买菜", false), ("写周报", true)])
-    t.expect_one(@testing.by_text("1 项未完成 · 共 2 项"))
-    t.pump_and_settle()
-  })
-}
-
-///|
-test "模拟输入法：拼音组字、选词提交、删字都走原生编辑器的协议" {
-  @testing.run(input=Touch, width=360.0, height=640.0, t => {
-    let todo = t.mount(cx => @showcase.Todo::new(cx, touch=true))
-    let ime = t.text_input()
-    assert_false(ime.is_active())
-    t.tap(@testing.by_kind(Input))
-    assert_true(ime.is_active())
-    ime.clear_log()
-    ime.compose("ni")
-    ime.compose("ni hao")
-    ime.commit("你好")
-    ime.delete_surrounding(1, 0)
-    ime.commit("们")
-    let input = t.read(todo).input()
-    assert_eq(t.read(input).text(), "你们")
-    assert_eq(ime.text(), "你们")
-    assert_eq(ime.selection(), (2, 2))
-    // 框架把每次变化都同步回原生编辑器；组字中框架不重启输入
-    assert_eq(ime.log().map(s => (s.text, s.start, s.end, s.reset)), [
-      ("ni", 2, 2, false),
-      ("ni hao", 6, 6, false),
-      ("你好", 2, 2, false),
-      ("你", 1, 1, false),
-      ("你们", 2, 2, false),
-    ])
-    // 失焦后关闭编辑器、收起键盘
-    t.window().blur()
-    t.pump()
-    assert_false(ime.is_active())
-    assert_eq(ime.log()[ime.log().length() - 1].focus, -1)
-  })
-}
-
-///|
 test "手势：按住拖动，中途失败时 defer 松开" {
   @testing.run(t => {
     let events = []
@@ -455,26 +365,6 @@ test "无障碍：点击区域太小、文字对比度不够都列出来" {
       20.9,
     )
   })
-}
-
-///|
-test "变体：浅色和深色、鼠标和触屏下各跑一次" {
-  let results = @testing.variants(
-    appearance=[Light, Dark],
-    input=[Mouse, Touch],
-    setup=@showcase.setup_counter,
-    t => {
-      let counter = t.mount(@showcase.Counter::new)
-      t.tap(@testing.by_id("increment"))
-      t.read(counter).count()
-    },
-  )
-  assert_eq(results.map(r => ("\{r.0}", r.1)), [
-    ("浅色/从左到右/鼠标", 1),
-    ("浅色/从左到右/触屏", 1),
-    ("深色/从左到右/鼠标", 1),
-    ("深色/从左到右/触屏", 1),
-  ])
 }
 
 ///|

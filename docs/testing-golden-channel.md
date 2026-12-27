@@ -51,7 +51,7 @@ UPDATE_GOLDENS=1 moon test --target native testing/golden
 
 `Tester` 为此新增 `size()`（逻辑尺寸，`resize` 之后是新的）和 `scale()`。
 
-仓库里的例子见 `testing/golden/golden_test.mbt`：计数器和组件库表单在浅色、深色外观下各一张基准图（`testing/golden/__golden__/`）。
+仓库里的例子：`testing/golden/golden_test.mbt` 是组件库表单，`examples/showcase/golden_test.mbt` 是计数器，浅色、深色外观下各一张基准图，放在各自目录的 `__golden__/` 里。
 
 ## 2. 方法通道测试替身
 

@@ -482,7 +482,7 @@ Web 一列未核对。
 `testing/semantics.mbt` 提供：
 
 ```moonbit
-@testing.run(setup=@showcase.bind_counter_keys, t => {
+@testing.run(setup=@showcase.setup_counter, t => {
   let counter = t.mount(@showcase.Counter::new)
   // 只用读屏看得到的东西找按钮；语义点击调用 on_click，和鼠标点击走同一份回调
   t.semantic_tap(@testing.by_role(Button, name="加一 +"))

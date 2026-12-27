@@ -326,89 +326,22 @@ test "基准图名要以 .png 结尾，不能是绝对路径、含 .. 或空段�
 
 ///|
 test "渲染是确定的：同一个画面连续渲染两次逐字节相同（默认容差 0 才靠得住）" {
-  @testing.run(
-    setup=@showcase.setup_counter,
-    width=@showcase.counter_width,
-    height=@showcase.counter_height,
-    t => {
-      t.mount(@showcase.Counter::new) |> ignore
-      let first = @golden.render(t)
-      let second = @golden.render(t)
-      assert_eq((first.width, first.height), (420, 300))
-      assert_eq(first.rgba, second.rgba)
-      // 逻辑尺寸乘缩放系数
-      t.resize(100.0, 60.0)
-      let small = @golden.render(t)
-      assert_eq((small.width, small.height), (100, 60))
-    },
-  )
+  @testing.run(setup=app => @kit.setup(app), width=420.0, height=300.0, t => {
+    t.mount_element(kit_form)
+    let first = @golden.render(t)
+    let second = @golden.render(t)
+    assert_eq((first.width, first.height), (420, 300))
+    assert_eq(first.rgba, second.rgba)
+    // 逻辑尺寸乘缩放系数
+    t.resize(100.0, 60.0)
+    let small = @golden.render(t)
+    assert_eq((small.width, small.height), (100, 60))
+  })
   @testing.run(scale=2.0, width=40.0, height=30.0, t => {
     t.mount_element(() => @ui.div().size_full().into_any())
     let hidpi = @golden.render(t)
     assert_eq((hidpi.width, hidpi.height), (80, 60))
   })
-}
-
-///|
-test "界面真的改了会被抓住：计数减成负数后和基准图不一致，差异区域盖住变红的数字" {
-  let (dir, out) = sandbox("counter_change")
-  @testing.run(
-    setup=@showcase.setup_counter,
-    width=@showcase.counter_width,
-    height=@showcase.counter_height,
-    t => {
-      t.mount(@showcase.Counter::new) |> ignore
-      @golden.expect_matches(t, "c.png", update=true, dir~, artifacts=out)
-      @golden.expect_matches(t, "c.png", update=false, dir~, artifacts=out)
-      t.tap(@testing.by_id("decrement"))
-      let failure = raised(() => {
-        @golden.expect_matches(t, "c.png", update=false, dir~, artifacts=out)
-      })
-      guard failure is Some(@golden.Mismatch(different~, region~, diff~, ..)) else {
-        fail("计数变了应当和基准图不一致：\{describe(failure)}")
-      }
-      assert_true(different > 100)
-      // 方块字体里每个字都是实心方块，“-1” 比 “0” 多一个方块并且变红：差异区域
-      // 和数字的位置重叠
-      let digit = t.one(@testing.by_text("-1")).node.bounds
-      let (x, y, w, h) = region
-      assert_true(
-        Float::from_int(x) < digit.x + digit.width &&
-        Float::from_int(x + w) > digit.x &&
-        Float::from_int(y) < digit.y + digit.height &&
-        Float::from_int(y + h) > digit.y,
-      )
-      assert_true(@fs.path_exists(diff))
-    },
-  )
-}
-
-// ---- 仓库里的基准图：`__golden__/` ----
-
-///|
-/// 计数器点两下，鼠标移开：主题跟着系统外观走，浅色和深色各一张基准图。
-test "计数器：浅色和深色外观下的画面和基准图一致" {
-  for
-    pair in [
-      (@ui.WindowAppearance::Light, "counter_light.png"),
-      (Dark, "counter_dark.png"),
-    ] {
-    let (appearance, name) = pair
-    @testing.run(
-      appearance~,
-      width=@showcase.counter_width,
-      height=@showcase.counter_height,
-      t => {
-        @showcase.mount_counter(t.window(), t.app())
-        t.pump()
-        t.tap(@testing.by_id("increment"))
-        t.tap(@testing.by_id("increment"))
-        t.mouse_exit()
-        // 容差 1：不同 GPU 的抗锯齿可能差一个色阶
-        @golden.expect_matches(t, name, tolerance=1)
-      },
-    )
-  }
 }
 
 ///|

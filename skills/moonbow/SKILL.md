@@ -9,7 +9,7 @@ Written for framework 0.13.x and CLI 0.14.x. Check `xlz-star/moonbow@` in `moon.
 
 ## Look things up, do not guess
 
-Method names resemble GPUI, Flutter and React but often differ. The installed package contains its docs, sources and examples at exactly the version the project uses. `.mooncakes/` appears after the first `mb check`.
+Method names resemble GPUI, Flutter and React but often differ. The installed package contains its docs and sources at exactly the version the project uses. `.mooncakes/` appears after the first `mb check`. Examples are only in the [GitHub repository](https://github.com/xlz-star/moonbow/tree/main/examples).
 
 ```sh
 D=.mooncakes/xlz-star/moonbow            # with a moon.work member, use that directory instead
@@ -26,7 +26,7 @@ The docs are in Chinese. Full signatures of a package are in `$D/<package>/pkg.g
 | A complete app with tests to copy from | [references/example.md](references/example.md) |
 | Loading data, HTTP, cancellation, mocks | [references/async.md](references/async.md), `$D/docs/async.md` |
 | Devices, packaging, signing, versions, plugins | [references/platforms.md](references/platforms.md), `$D/cli/README.md` |
-| Any kit component in use | `$D/examples/kit_gallery/*.mbt` |
+| Any kit component in use | [examples/kit_gallery](https://github.com/xlz-star/moonbow/tree/main/examples/kit_gallery) on GitHub |
 | Kit overview and theming | README chapter 15, `$D/docs/kit-components-{a,b,c}.md` |
 | Keyboard, focus, shortcuts | README chapter 6, `$D/docs/keymap-and-editing.md` |
 | Lists, scrolling, pull to refresh | README chapter 7, `$D/docs/scrolling.md` |

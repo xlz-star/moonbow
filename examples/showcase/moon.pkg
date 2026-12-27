@@ -10,4 +10,15 @@ import {
   "xlz-star/moonbow/testing",
 } for "test"
 
+// 截图对比只有原生后端。
+#cfg(target="native")
+import {
+  "xlz-star/moonbow/testing/golden",
+  "moonbitlang/x/fs",
+} for "test"
+
 supported_targets = "native+wasm-gc"
+
+options(
+  targets: { "golden_test.mbt": [ "native" ], "testing_test.mbt": [ "native" ] },
+)

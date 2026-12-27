@@ -1,0 +1,12 @@
+# 决定 moon publish 打包哪些文件。有了它，打包时不再看根目录的 .gitignore，
+# 所以先重复那边的规则，两边要一起改。
+_build/
+target/
+.mooncakes/
+dist/
+host/target.mbt
+appinfo/generated.mbt
+/cli/*.embed.mbt
+
+# 示例只放在仓库里，不进 Mooncakes 发布包。框架的包（包括测试）不能依赖它们。
+/examples/

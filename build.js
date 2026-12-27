@@ -99,6 +99,8 @@ if (process.argv[2] === "--target") process.exit(0);
 const name = readModuleName();
 const link_configs = [];
 function link(pkg, flags) {
+  // 发布包不带 examples/。给不存在的包配链接参数，Moon 会让整个构建失败。
+  if (!fs.existsSync(path.join(moduleRoot, pkg))) return;
   link_configs.push({ package: `${name}/${pkg}`, link_flags: flags });
 }
 const vars = {
