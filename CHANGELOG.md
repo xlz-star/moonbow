@@ -8,6 +8,10 @@
 
 - 发布包里不再带 `examples/`，示例只放在 [GitHub 仓库](https://github.com/xlz-star/moonbow/tree/main/examples)里。直接导入 `xlz-star/moonbow/examples/...` 的代码，要把用到的示例复制到自己的项目里。
 
+**改进**
+
+- 发布包从 6.5 MB 减到 4.5 MB，文件从 1751 个减到 1060 个：示例、测试、开发工具和内置依赖里没用到的包都只放在仓库里。
+
 ## 框架 0.13.1（2026-12-26）
 
 **升级前先看**

@@ -8,5 +8,38 @@ host/target.mbt
 appinfo/generated.mbt
 /cli/*.embed.mbt
 
-# 示例只放在仓库里，不进 Mooncakes 发布包。框架的包（包括测试）不能依赖它们。
+# 下面这些使用者的构建用不到，只放在仓库里。框架的包不能依赖它们，改完要用打出来的包
+# 建一个应用，各平台都构建一遍：moon publish 的检查查不出脚本和链接参数的问题。
+#
+# 不能排除 cli/：在 cli/ 下发布命令行工具时，这里的规则同样生效，会把它的包排空。
+
+# 示例和开发工具
 /examples/
+/tools/
+/scripts/gen_*
+/scripts/bundle-agent-chat.sh
+
+# 测试
+*_test.mbt
+*_wbtest.mbt
+*.test.cjs
+__golden__/
+/scripts/test/
+/android/test/
+/ohos/test/
+/vendor/chicle/tests/
+/vendor/chicle/cmd/
+/vendor/moon_cosmic/unicode_linebreak/LineBreakTest.txt
+
+# 内置依赖里没有用到的包
+/vendor/chicle/style_helpers/
+/vendor/moon_cosmic/edit_syntect/
+/vendor/moon_cosmic/edit_vi/
+/vendor/moon_cosmic/linebreak/
+/vendor/moon_cosmic/modit/
+/vendor/moon_cosmic/syntect/
+
+# 仓库自己的说明
+AGENTS.md
+/docs/TODO.md
+/moonbow.plugins.lock

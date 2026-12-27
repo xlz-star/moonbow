@@ -205,7 +205,7 @@ let client = @websocket.Client::mock(app, peer => {
 
 ### 真实连接的自检
 
-[tools/websocket_check](../tools/websocket_check) 对本地的测试服务器逐项检查各端行为是否一致，包括错误的握手、不合法的帧、过大的消息、突然断开、证书错误，以及连续连接断开 200 次后的线程数和句柄数。
+[tools/websocket_check](https://github.com/xlz-star/moonbow/tree/main/tools/websocket_check) 对本地的测试服务器逐项检查各端行为是否一致，包括错误的握手、不合法的帧、过大的消息、突然断开、证书错误，以及连续连接断开 200 次后的线程数和句柄数。
 
 ```bash
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost

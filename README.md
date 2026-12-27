@@ -73,11 +73,11 @@ moonbow run --watch
 
 ## 移动端性能测评
 
-三个应用都用 `moon 0.1.20261126` 按 Release 编译，运行同一份[基准](tools/mobile_bench/shared.mbt.in)。iOS 26.5（iPhone 17 Pro）和 Android 16（API 36）运行在同一台 Apple M5 的 ARM64 模拟器上。HarmonyOS 6.1.0（API 24）运行在华为 MatePad 11.5″S 灵动款真机上。硬件和运行环境不同，数据适合在同一环境下复测，不能据此比较系统快慢或推算实际帧率。
+三个应用都用 `moon 0.1.20261126` 按 Release 编译，运行同一份[基准](https://github.com/xlz-star/moonbow/blob/main/tools/mobile_bench/shared.mbt.in)。iOS 26.5（iPhone 17 Pro）和 Android 16（API 36）运行在同一台 Apple M5 的 ARM64 模拟器上。HarmonyOS 6.1.0（API 24）运行在华为 MatePad 11.5″S 灵动款真机上。硬件和运行环境不同，数据适合在同一环境下复测，不能据此比较系统快慢或推算实际帧率。
 
 ### 待办页构建一帧场景
 
-使用基准自带的[触屏待办视图](tools/mobile_bench/todo.mbt.in)，固定逻辑视口为 402 × 780，缩放 3 倍。每项连续预热 24 帧，再测 500 帧。P50 是中位数，P99 是第 99 百分位，耗时越低越好。
+使用基准自带的[触屏待办视图](https://github.com/xlz-star/moonbow/blob/main/tools/mobile_bench/todo.mbt.in)，固定逻辑视口为 402 × 780，缩放 3 倍。每项连续预热 24 帧，再测 500 帧。P50 是中位数，P99 是第 99 百分位，耗时越低越好。
 
 | 操作 | iOS P50 (µs) | iOS P99 (µs) | Android P50 (µs) | Android P99 (µs) | 鸿蒙 P50 (µs) | 鸿蒙 P99 (µs) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -110,7 +110,7 @@ moonbow run --watch
 
 ### 复测移动端性能
 
-三个移动端共用[测量代码](tools/mobile_bench/shared.mbt.in)，包含同样的待办、C 函数、原生缓冲区和消息往返。Swift 调用仅在 iOS 上测量。按对应平台的环境要求连接设备或启动模拟器，在仓库根目录选择命令。
+三个移动端共用[测量代码](https://github.com/xlz-star/moonbow/blob/main/tools/mobile_bench/shared.mbt.in)，包含同样的待办、C 函数、原生缓冲区和消息往返。Swift 调用仅在 iOS 上测量。按对应平台的环境要求连接设备或启动模拟器，在仓库根目录选择命令。
 
 鸿蒙基准通过 `GPUIBench` 标签输出 INFO 日志。若设备只记录警告及以上级别的日志，运行前用 `hdc shell hilog -b I -T GPUIBench` 临时开启该标签的 INFO 日志。测完后按原级别恢复，例如 `hdc shell hilog -b W -T GPUIBench`。连接多台设备时，给这两条 `hdc` 命令加上 `-t "$HDC_TARGET"`。
 
@@ -121,7 +121,7 @@ tools/mobile_bench/run.sh ohos hap   # 构建鸿蒙基准应用
 OHOS_SIGNING_CONFIG=/path/to/signing.json BUNDLE_ID=com.example.gpuibench tools/mobile_bench/run.sh ohos run
 ```
 
-同时启动多台模拟器时，iOS 用 `SIMULATOR_UDID`，Android 用 `ANDROID_SERIAL`，鸿蒙用 `HDC_TARGET` 选择设备。iOS 的[脚本](tools/ios_bench/run.sh)创建临时 Xcode 工程，运行 Release 应用并在退出时卸载。Android 和鸿蒙的[脚本](tools/mobile_bench/run.sh)生成独立应用，运行后将设备日志保存在 `_build/mobile_bench/<android 或 ohos>/results.log`。鸿蒙签名要求见[快速开始](#harmonyos-next)。输出时间单位为纳秒，末尾的 `GPUI BENCH OK` 表示各项均完成且结果校验通过。跨设备比较时请同时记录型号、系统版本和模拟器架构。
+同时启动多台模拟器时，iOS 用 `SIMULATOR_UDID`，Android 用 `ANDROID_SERIAL`，鸿蒙用 `HDC_TARGET` 选择设备。iOS 的[脚本](https://github.com/xlz-star/moonbow/blob/main/tools/ios_bench/run.sh)创建临时 Xcode 工程，运行 Release 应用并在退出时卸载。Android 和鸿蒙的[脚本](https://github.com/xlz-star/moonbow/blob/main/tools/mobile_bench/run.sh)生成独立应用，运行后将设备日志保存在 `_build/mobile_bench/<android 或 ohos>/results.log`。鸿蒙签名要求见[快速开始](#harmonyos-next)。输出时间单位为纳秒，末尾的 `GPUI BENCH OK` 表示各项均完成且结果校验通过。跨设备比较时请同时记录型号、系统版本和模拟器架构。
 
 ## 框架概览
 
@@ -2810,7 +2810,7 @@ client.close() // 进行中的请求得到 Canceled
 **测试**
 - `@http.Client::mock(app, handler)` 不联网，由 `handler` 根据校验过的请求给出结果，校验、正文上限和时限与真实客户端相同。
 - 也可以实现 `@http.Transport` 换成别的网络栈。
-- [examples/http_check](https://github.com/xlz-star/moonbow/tree/main/examples/http_check) 逐项检查各端行为是否一致，浏览器做不到的几项不检查，配合 [tools/http_check/server.ts](tools/http_check/server.ts) 使用：
+- [examples/http_check](https://github.com/xlz-star/moonbow/tree/main/examples/http_check) 逐项检查各端行为是否一致，浏览器做不到的几项不检查，配合 [tools/http_check/server.ts](https://github.com/xlz-star/moonbow/blob/main/tools/http_check/server.ts) 使用：
 
 ```bash
 deno run --allow-net tools/http_check/server.ts 8787 &
@@ -3018,7 +3018,7 @@ Swift 处理函数在 `@MainActor` 上运行，支持 `await`。耗时计算应�
 
 ### Direct FFI
 
-MoonBit 可以按符号名直接调用链接到 Runner 的 C 函数，也可以调用 Swift 导出的 C ABI 函数。下面是[基准工程](tools/ios_bench)里的两个整数运算。两端都使用有符号 32 位整数。
+MoonBit 可以按符号名直接调用链接到 Runner 的 C 函数，也可以调用 Swift 导出的 C ABI 函数。下面是[基准工程](https://github.com/xlz-star/moonbow/tree/main/tools/ios_bench)里的两个整数运算。两端都使用有符号 32 位整数。
 
 在 `main/direct.mbt` 中声明外部符号。
 
@@ -3089,7 +3089,7 @@ fn machine_prefix() -> Bytes? {
 ```
 
 - **共享与复制**。`length()` 和 `slice(offset, length)` 不复制内容，偏移和长度用 `Int64` 表示。切片会保留原存储。`Buffer::from_bytes` 复制输入，`read_bytes` 复制指定范围，`to_bytes` 复制全部内容。超出 `Bytes` 长度上限时 `to_bytes` 返回 `None`。
-- **同步借用**。在 MoonBit 的 `extern "C"` 声明前写 `#borrow(source)`，C 函数在调用期间用 `gpui_buffer_unwrap(source)` 读取原生指针。不要释放或保存这个借来的指针。可对照[基准中的 `bench_length`](tools/ios_bench/ios/Runner/Direct.c)。
+- **同步借用**。在 MoonBit 的 `extern "C"` 声明前写 `#borrow(source)`，C 函数在调用期间用 `gpui_buffer_unwrap(source)` 读取原生指针。不要释放或保存这个借来的指针。可对照[基准中的 `bench_length`](https://github.com/xlz-star/moonbow/blob/main/tools/ios_bench/ios/Runner/Direct.c)。
 - **跨线程持有**。在 MoonBit 所在线程调用 `gpui_buffer_unwrap_retain` 取得独立的 `GPUIBuffer *` 引用。工作线程只使用原生指针，完成后调用 `gpui_buffer_release`，或把这份引用交给 Swift 的 [`GPUINativeBuffer(adopting:)`](ios/swift/Buffer.swift) 管理。最后一份引用可能在任意线程释放，释放回调必须线程安全，不能访问 MoonBit 对象。
 
 ## 性能优化
@@ -3235,7 +3235,7 @@ moon info && moon fmt                               # 更新 .mbti 接口文件�
 2. **CHANGELOG.md**：把“未发布”改成“框架 x.y.z、CLI x.y.z（日期）”。用 `git diff <上次发版的提交> -- '*.mbti'` 查看公开接口的变化，破坏性变更都要写进“升级前先看”。
 3. **README.md**：核对依赖示例里的版本号、支持的平台、特性、包一览、示例和限制。`docs/` 里“适用于框架”的版本和插件的版本范围示例一起改，CLI 命令有变化时更新 `cli/README.md`。
 4. **查漏**：用 `rg -F '旧版本号'` 搜一遍。
-5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。根目录的 `.moonignore` 决定哪些文件进包，`examples/` 不进，所以框架的包和它们的测试不能依赖示例。
+5. **检查**：跑上面的类型检查和测试，再在根目录和 `cli/` 下各跑一次 `moon publish --dry-run`。根目录的 `.moonignore` 决定哪些文件进包：示例、测试、`tools/` 等使用者用不到的都不进，框架的包不能依赖它们。在 `cli/` 下发布时这些规则同样生效，所以不能排除 `cli/`。改了 `.moonignore`、`build.js` 或 `scripts/` 后，把 `_build/publish/` 里打好的包解压到一个新应用的 `.mooncakes/xlz-star/moonbow`，各平台跑一遍 `mb build`：`moon publish` 的检查不链接，也不运行脚本。
 6. **skill**：框架升 minor，或 `skills/moonbow/` 里写到的接口、命令有变化时，更新它和开头写的适用版本。`references/` 里的示例放进 `mb create` 新建的应用，`mb test` 要能通过。版本号和框架用同一个 minor，已发布的版本不能覆盖。
 7. **发布**：提交并推送，先发框架，再发 CLI，最后发 skill。第一次发布前用 `moon login` 登录 mooncakes。
 
