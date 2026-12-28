@@ -2,11 +2,11 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.13.2（2026-12-28）
 
 **升级前先看**
 
-- 发布包里不再带 `examples/`，示例只放在 [GitHub 仓库](https://github.com/xlz-star/moonbow/tree/main/examples)里。直接导入 `xlz-star/moonbow/examples/...` 的代码，要把用到的示例复制到自己的项目里。
+- 框架的公开接口没有变化。发布包里不再带 `examples/`，示例只放在 [GitHub 仓库](https://github.com/xlz-star/moonbow/tree/main/examples)里。直接导入 `xlz-star/moonbow/examples/...` 的代码，要把用到的示例复制到自己的项目里。
 
 **改进**
 
