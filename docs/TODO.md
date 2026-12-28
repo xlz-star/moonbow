@@ -1,6 +1,8 @@
 # Moonbow 待办事项
 
-参考 Zed 的 GPUI 早期版本，用 MoonBit 实现跨平台桌面 UI 框架。macOS 使用 AppKit，Windows 和 Linux 使用 SDL3。
+参考 Zed 的 GPUI 早期版本，用 MoonBit 实现跨平台 UI 框架。macOS 使用 AppKit，Windows 和 Linux 使用 SDL3，iOS、Android、鸿蒙和浏览器各有自己的宿主。
+
+还没做的看[已知缺陷](#已知缺陷)和[其余待做](#其余待做)，前面是已完成部分的记录。
 
 目标应用是一个够用的、T3 Code 式的 agent 聊天客户端（`examples/agent_chat`），框架
 功能按它的需要取舍。
@@ -38,7 +40,7 @@
 | SVG | `Milky2018/svg` 0.6.0 | SVG 解析和软件渲染；图标取 alpha 通道当遮罩 |
 | 图片解码 | Wuffs v0.4（单文件 C 库，放在 `vendor/wuffs`） | PNG、JPEG、GIF、BMP、WebP，在后台线程上解码。mooncakes 上没有图片解码的 C 绑定；纯 MoonBit 的解码器不能放到后台线程（MoonBit 的引用计数不是原子操作），所以自己绑。Wuffs 由内存安全的语言生成，解码器实例之间不共享状态。`moonbitstack/moonimage` 只在测试里用来编码测试图片 |
 | 子进程 | 自己写（`process` 包） | mooncakes 上的子进程包要么同步阻塞读，要么依赖 `moonbitlang/async` 自己的事件循环，和主线程上的 AppKit 事件循环没法共存 |
-| 无障碍 | `Milky2018/moon_accesskit` | 只有数据模型，MVP 之后再接 |
+| 无障碍 | `Milky2018/moon_accesskit` | 只用它的数据模型，各平台的读屏接口自己接，见[无障碍](accessibility.md) |
 
 ## 里程碑
 
@@ -184,7 +186,7 @@
 - [x] Option-方向键按词移动 / 扩选，Option-退格 / Option-Delete 删词，Cmd-退格删到开头
 - [x] 撤销 / 重做（Cmd-Z / Cmd-Shift-Z）：连续输入、连续删除各合并成一步（间隔 1 秒内且位置相接），一次输入法组字一步，粘贴单独一步
 - [x] 修按键匹配：按输入字符匹配原先忽略 Shift，平台层的 Cmd-Z（带 `key_char = "z"`）会被 `cmd-shift-z` 截走；现在只有 Shift 打出的符号（`=` 打出 `+`）才忽略 Shift
-- [ ] 中文按词移动：UAX #29 把每个汉字切成一段，没有词典分词
+- [x] 中文按词移动、删除和双击选词：连续的汉字按词典切词，其余按 UAX #29
 - [x] 输入法 `DeleteSurrounding`：按 UTF-8 字节换算 UTF-16 范围删掉光标前后的文字，选区保留（`InputHandler` 新增 `text` / `selected_range`）；编辑范围在选区外时选区平移或不动，不再被折叠
 - [x] `unmarkText`：窗口库原先转成空预编辑，和取消组字分不清，只能删掉文字；`vendor/window` 的补丁让它带上预编辑文字，按“清空预编辑 + 提交”发出
 - [x] 组字时点击输入框或失去焦点：按原样接受预编辑文字，并让平台层关一下输入法结束这次组字（`Window::reset_ime`）；没有预编辑区时的空预编辑不再删除选区
@@ -308,6 +310,16 @@
 - [x] `Div::translate` / `scale` / `rotate` / `transform` / `motion_transform`，以元素中心为原点，不影响布局
 - [x] 测试：移植 gpui-kit 的缓动、时间轴、过渡、关键帧、进出场、依次播放、弹簧测试，另加多分量弹簧、元素状态丢弃、视图实例隔离、`with_animation` 减少动态效果；变换的几何、离屏像素（平移缩放、旋转抗锯齿、窗口裁剪、遮罩随旋转、精灵双线性）、命中测试和事件坐标
 - [x] 验收（`examples/motion`）：离屏用假时钟截取“全部演示”后 0、120、400、1400 毫秒的画面，各面板的中间状态正确；真实窗口里旋转卡片后，点旋转后的形状内、原矩形外的位置计数加一，点原矩形转走的角不计数
+
+### 动画补齐：尺寸、列表、共享元素 ✅
+
+0.14.0 发布，用法见 [README](../README.md#9-动画与定时器)。
+
+- [x] 编号可以不写，默认用调用处的源码位置（上面两节里的 `id` 参数都挪到了末尾）；两处动画在同一帧里共用状态时打印源码位置
+- [x] 播完回调 `on_finish`、弹簧的初速度 `velocity`、起始值 `from`、`repeat_synced`、`with_max_fps`
+- [x] `Div::transition`：状态样式切换和换颜色时，背景、边框、文字颜色平滑变化
+- [x] `animate_size`、`animated_list`、`shared_element`，后者跟着 `kit` 的 `Navigation` 的转场和侧滑返回走
+- [x] 验收：假时钟测试各阶段的位置、不透明度和裁剪；iOS 模拟器连拍、浏览器里点击看过转场，Android 和鸿蒙只构建过
 
 ### 组件库移植：gpui-kit 主题和基础组件 ✅
 
@@ -620,15 +632,15 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 
 ### 国际化（i18n）和本地化生成器（l10n）
 
-AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，形态照下面的设计，以后迁到框架上。
+0.10.0 发布，用法见[国际化](i18n.md)。
 
-- [ ] i18n 核心包
+- [x] i18n 核心包
   - `Locale` 和语言匹配：按用户偏好列表在已支持的语言里选，带回退链（例如 `zh-Hant-HK` → `zh-Hant` → `zh`）
   - 当前语言随界面树向下传递，元素按所在位置取；切换语言后受影响的视图重画
   - kit 组件自带的文字（按钮、日期选择、空状态等）可以整体替换
   - 复数和格式化接口：数字、日期、相对时间、列表，具体规则可以由数据包提供
   - 六端系统语言变化通知：macOS、Windows、Linux、iOS、Android、鸿蒙，接到 `App` 上，和系统外观、布局方向的处理方式一致
-- [ ] 独立的 l10n 生成器：读 ARB 文件，生成类型化的 MoonBit 代码（每条消息一个函数，参数和复数分支有类型检查），缺译和多余的键在生成时报错
+- [x] l10n 生成器 `mb gen-l10n`：读 ARB 文件，生成类型化的 MoonBit 代码（每条消息一个函数，参数和复数分支有类型检查），缺译和多余的键在生成时报错
 
 ### 界面测试框架（`testing`）
 
@@ -640,13 +652,13 @@ AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，�
 - [x] 模拟移动端输入法：移动宿主和测试共用 `@ui.PlatformEditor` 同步协议，可以组字、提交、删字、按软键盘的键，记录每次同步
 - [x] `pump`、`run_until_parked`、`pump_and_settle`（停不下来时说明还有什么在动）；测试结束时检查遗留的定时器、帧请求、后台任务和消息流
 - [x] 多种子运行（失败报出种子，`SEED` 重跑）；外观、布局方向、输入方式的变体；元素树文本快照；点击区域和文字对比度检查
-- [ ] 截图对比（golden）：离屏渲染后和仓库里的基准图逐像素比较，不一致时输出差异图，`--update` 时重写基准图
-- [ ] 读屏层：要等无障碍树（见下面“其余待做”）。现在的无障碍检查只有点击区域大小和文字对比度
+- [x] 截图对比（`testing/golden`）：离屏渲染后和仓库里的基准图逐像素比较，不一致时输出差异图，`UPDATE_GOLDENS=1` 时重写基准图
+- [x] 读屏层：按角色、名字、值找节点，执行读屏动作，语义树文本快照，检查没有名字的控件（`expect_accessible`）
 - [x] 用它改写 kit 的测试：kit 的测试都在 `kit_run` / `kit_eval` 里跑，用 `mount_element`、`redraw`、`pump` 和测试环境的点击、按键、滚动；有限的动画在测试结束前用 `pump_and_settle` 播完
 - [x] 测试环境支持多个窗口：`open_window` 在同一个应用里再开窗口，返回操作它的 `Tester`；时钟、后台任务、假平台共用，`pump`、`pump_and_settle` 推进所有窗口，测试结束时检查每个窗口的帧请求（报错时指出是第几个窗口）并一起释放；`activate` 换活动窗口，`close_window` 关掉一个
-- [ ] 方法通道的测试替身：现在桌面测试里 `@channel.MethodChannel::invoke` 一律返回 unavailable，依赖宿主的页面测不了。参照 Flutter 的 `setMockMethodCallHandler`，按通道名登记处理函数，回复像真实宿主一样延后到下一轮交付；`EventChannel` 能由测试推事件
-- [ ] `FakeTextInput` 记下光标位置：现在的同步记录不含光标框，测“光标留在视口里”只能读 `window.ime_cursor_bounds()`；加上取最近一次同步的接口
-- [ ] `tap_target` 按合并后的点击区域检查：祖先已经是达标的可点区域时（例如整行可点、里面是输入框），不再单独报里面的元素
+- [x] 方法通道的测试替身：`@channel.mock_method`、`mock_message`、`mock_binary`、`mock_events`、`mock_stream`，按通道名登记，回复像真实宿主一样延后到下一轮交付，事件由测试推
+- [x] `FakeTextInput` 记下光标位置：`caret_bounds()`，`log()` 里每次同步也带着
+- [x] `tap_target` 按合并后的点击区域检查：祖先已经是达标的可点区域时（例如整行可点、里面是输入框），不再单独报里面的元素
 
 ## 已知缺陷
 
@@ -670,14 +682,13 @@ AnyVeil 先在应用层用 ARB 加生成器自己做简体、繁体和英文，�
 
 ## 其余待做
 
-按 agent 聊天客户端的需要排：
+- [ ] 动画在延迟期间也每帧重画：`Transition::with_delay`、`Timing` 的延迟，`Sequence` 里靠延迟停留的步骤。应当睡到延迟结束再画
+- [ ] `uniform_list` 和 `list` 没有增删、换位动画；`animated_list` 每帧构建全部项，只适合几百项以内
+- [ ] 发布包带着两个用不到的依赖：`piediff` 只有 `examples/agent_chat` 在用，`yaml` 只有 `vendor/chicle` 里没人调用的代码在用
+- [ ] Agent 聊天在真实窗口里没测到的：拼音输入法组字（要切换系统输入法、把窗口拿到前台）；审批卡只用离屏驱动在真实 Claude Code 上验过，没有在真实窗口里点；Codex 的审批请求没碰到（模型网关不通），OpenCode 这次也没发权限请求
+- [ ] 组件库还没有移植的（gpui-kit 有）：带前后缀、清除按钮的 Input，OTP Input
 
-- Agent 聊天的 P0、P1（见上）
-- 真实窗口里没测到的：拼音输入法组字（要切换系统输入法、把窗口拿到前台）；审批卡只用离屏驱动在真实 Claude Code 上验过，没有在真实窗口里点；Codex 的审批请求没碰到（模型网关不通），OpenCode 这次也没发权限请求
-- 组件库还没有移植的（gpui-kit 有）：Sidebar、Notification、Dock、Tree、Form、完整的 Input（搜索、多种输入类型）、时间选择、Command、Pagination、Breadcrumb、Avatar、Stepper、Carousel、Chart、Color Picker、Description List、Hover Card、Rating、Setting、Title Bar、Toolbar、Status Bar 等
-- 框架里 GPUI 有、这里还没有的：多键序列的按键绑定（如 `cmd-k cmd-s`）、绑定来源优先级和 `Unbind`；无障碍树
-
-暂不做菜单、托盘、无障碍（AccessKit 平台适配）、Web 后端，以及编辑器的补全、折叠和多光标。
+暂不做：编辑器的补全、折叠和多光标。
 
 ## 风险
 
