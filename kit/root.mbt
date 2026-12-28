@@ -503,8 +503,8 @@ fn Root::dialog_layer(
       self.step_initial_focus(window, active, dialog.initial_focus)
     }
     let sample = @ui.Presence::new(
-        "dialog-presence-\{active.id}",
         !active.closing,
+        id="dialog-presence-\{active.id}",
       )
       .with_transition(entrance.transition(app))
       .sample(window)

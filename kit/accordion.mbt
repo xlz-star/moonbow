@@ -253,13 +253,13 @@ fn AccordionItem::render_item(
   }
   let open = self.open
   let progress = window.spring(
-    "\{id}#panel-\{index}",
     if open {
       Float::from_double(1.0)
     } else {
       0.0
     },
     theme.motion.spring_control,
+    id="\{id}#panel-\{index}",
   )
   let trigger = h_flex()
     .flex_row_dir(app)
@@ -375,9 +375,9 @@ fn AccordionItem::render_item(
       .w_full()
       .child(
         @ui.motion_reveal(
-          "\{id}#content-\{index}",
           progress,
           content.into_any(),
+          id="\{id}#content-\{index}",
         ),
       )
     if window.accessibility_recording() {

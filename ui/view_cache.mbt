@@ -39,6 +39,8 @@ priv struct PhaseMark {
   /// 阶段开始时无障碍条目和遮挡区域的数量
   a11y : (Int32, Int32)
   target : BackTarget?
+  /// 阶段开始时登记过的共享元素数
+  shared : Int32
   platform_views : Int32
   /// 阶段开始时场景里的图元数：原生视图录下的位置相对它
   scene : SceneCounts
@@ -59,6 +61,8 @@ priv struct PhaseRecord {
   hitboxes : Array[Hitbox]
   /// 登记过推迟绘制的元素：它们在整棵树之后才画，录不进来，所以不能沿用
   deferred : Bool
+  /// 登记过共享元素：画在原处还是在途中要看这一帧，所以不能沿用
+  shared : Bool
   /// 登记的检查记录，父记录在阶段之外的是 -1，见 `Window::record_inspect`
   inspect : Array[InspectRecord]
   /// 登记的无障碍条目；没人要语义时是 `None`，见 `accessibility_frame.mbt`
@@ -193,7 +197,9 @@ fn ViewCaches::reusable(
 
 ///|
 fn ViewCaches::still_valid(self : ViewCaches, record : PhaseRecord) -> Bool {
-  if record.deferred || (record.frame_at is Some(at) && at <= self.frame_time) {
+  if record.deferred ||
+    record.shared ||
+    (record.frame_at is Some(at) && at <= self.frame_time) {
     return false
   }
   for id in record.views {
@@ -228,6 +234,7 @@ fn Window::phase_mark(self : Window) -> PhaseMark {
     inspect: self.inspect_records.length(),
     a11y: self.a11y_mark(),
     target: self.gestures.target,
+    shared: self.shared.places.length(),
     platform_views: self.platform_views.entries.length(),
     scene: SceneCounts::of(self.scene),
   }
@@ -252,6 +259,7 @@ fn Window::record_phase(self : Window, mark : PhaseMark) -> PhaseRecord {
     text: self.app.text_system.usage_since(mark.text),
     hitboxes: self.hitboxes[mark.hitboxes:].to_owned(),
     deferred: self.deferred_draws.length() > mark.deferred,
+    shared: self.shared.places.length() > mark.shared,
     inspect: self.record_inspect(mark.inspect),
     a11y: if self.a11y_on {
       Some(self.a11y_slice(mark.a11y))

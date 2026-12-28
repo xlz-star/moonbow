@@ -19,6 +19,12 @@ pub fn action(String) -> Action
 
 pub fn anchor_position(Anchor, @scene.Bounds, Float) -> Point
 
+#callsite(autofill(loc))
+pub fn[E : IntoElement] animate_size(E, Transition, width? : Bool, height? : Bool, id? : String, loc~ : SourceLoc) -> AnyElement
+
+#callsite(autofill(loc))
+pub fn[T] animated_list(Array[T], (T) -> String, (T) -> AnyElement, container? : Div, transition? : Transition, effect? : (Div, Float) -> Div, resize? : Bool, id? : String, loc~ : SourceLoc) -> AnyElement
+
 pub fn bounce((Float) -> Float) -> (Float) -> Float
 
 pub fn bounds_from_anchor(Anchor, Float, Float, Float, Float) -> @scene.Bounds
@@ -30,6 +36,8 @@ pub fn[T] can_leave_documents(Array[T], (T) -> Bool, (Int32, T) -> SaveDecision,
 pub fn canvas((@scene.Bounds, Window) -> Unit) -> Canvas
 
 pub fn[C : RenderOnce] component(C) -> AnyElement
+
+pub fn cover_transform(@scene.Bounds, @scene.Bounds) -> @scene.Transform
 
 pub let default_text : ResolvedText
 
@@ -125,7 +133,8 @@ pub fn logical_anchor(Anchor, LayoutDirection) -> Anchor
 
 pub let max_covers : Int32
 
-pub fn motion_reveal(String, Float, AnyElement) -> AnyElement
+#callsite(autofill(loc))
+pub fn[E : IntoElement] motion_reveal(Float, E, id? : String, loc~ : SourceLoc) -> AnyElement
 
 pub fn no_action() -> Action
 
@@ -147,6 +156,9 @@ pub fn quadratic(Float) -> Float
 
 pub let rotate_slop : Float
 
+#callsite(autofill(loc))
+pub fn[E : IntoElement] shared_element(String, E, radius? : Float, transition? : Transition, loc~ : SourceLoc) -> AnyElement
+
 pub fn styled_text(String) -> StyledText
 
 pub fn svg(String) -> Svg
@@ -165,9 +177,11 @@ pub fn[E : IntoElement] uniform_list(Div, ScrollHandle, Int32, Float, (Int32, In
 
 pub fn[V : Render] view(Entity[V]) -> AnyElement
 
-pub fn[E : IntoElement] with_animation(E, String, Animation, (E, Float) -> E) -> AnyElement
+#callsite(autofill(loc))
+pub fn[E : IntoElement] with_animation(E, Animation, (E, Float) -> E, id? : String, on_finish? : (Window, App) -> Unit, loc~ : SourceLoc) -> AnyElement
 
-pub fn[E : IntoElement] with_animations(E, String, Array[Animation], (E, Int32, Float) -> E) -> AnyElement
+#callsite(autofill(loc))
+pub fn[E : IntoElement] with_animations(E, Array[Animation], (E, Int32, Float) -> E, id? : String, on_finish? : (Window, App) -> Unit, loc~ : SourceLoc) -> AnyElement
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -257,7 +271,9 @@ pub fn Anchor::other_side_along(Self, Axis) -> Self
 type Animation
 pub fn Animation::new(Double) -> Self
 pub fn Animation::repeat(Self) -> Self
+pub fn Animation::repeat_synced(Self) -> Self
 pub fn Animation::with_easing(Self, (Float) -> Float) -> Self
+pub fn Animation::with_max_fps(Self, Double) -> Self
 
 type AnyElement
 pub fn AnyElement::bounds(Self) -> @scene.Bounds
@@ -865,6 +881,8 @@ pub fn Div::top(Self, Float) -> Self
 pub fn Div::top_full(Self) -> Self
 pub fn Div::track_focus(Self, FocusHandle) -> Self
 pub fn Div::transform(Self, @scene.Transform) -> Self
+#callsite(autofill(loc))
+pub fn Div::transition(Self, Transition, loc~ : SourceLoc) -> Self
 pub fn Div::translate(Self, Float, Float) -> Self
 pub fn Div::truncate(Self) -> Self
 pub fn Div::underline(Self) -> Self
@@ -1653,6 +1671,7 @@ pub(all) enum Overflow {
 }
 
 type PaintRecording
+pub fn PaintRecording::shared_elements(Self) -> ArrayView[SharedMark]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PanEvent {
@@ -1850,8 +1869,11 @@ pub struct Presence {
   id : String
   present : Bool
   transition : Transition
+  // private fields
 }
-pub fn Presence::new(String, Bool) -> Self
+#callsite(autofill(loc))
+pub fn Presence::new(Bool, id? : String, loc~ : SourceLoc) -> Self
+pub fn Presence::on_finish(Self, (Bool, Window, App) -> Unit) -> Self
 pub fn Presence::sample(Self, Window) -> PresenceSample
 pub fn Presence::with_transition(Self, Transition) -> Self
 
@@ -1998,8 +2020,11 @@ pub struct Sequence[T] {
   id : String
   from : T
   steps : Array[SequenceStep[T]]
+  // private fields
 }
-pub fn[T] Sequence::new(String, T) -> Self[T]
+#callsite(autofill(loc))
+pub fn[T] Sequence::new(T, id? : String, loc~ : SourceLoc) -> Self[T]
+pub fn[T] Sequence::on_finish(Self[T], (Window, App) -> Unit) -> Self[T]
 pub fn[T : Animatable] Sequence::sample(Self[T], Window) -> SequenceSample[T]
 pub fn[T] Sequence::with_step(Self[T], T, Transition) -> Self[T]
 pub fn[T] Sequence::with_steps(Self[T], Array[SequenceStep[T]]) -> Self[T]
@@ -2017,6 +2042,12 @@ pub struct SequenceStep[T] {
   transition : Transition
 }
 pub fn[T] SequenceStep::new(T, Transition) -> Self[T]
+
+pub struct SharedMark {
+  tag : String
+  bounds : @scene.Bounds
+  radius : Float
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Sides {
@@ -2424,7 +2455,8 @@ pub fn Window::activate(Self) -> Unit
 pub fn Window::active_focus_trap(Self) -> FocusHandle?
 pub fn Window::active_input_handler(Self) -> InputHandler?
 pub fn Window::advance_time(Self) -> Bool
-pub fn[T : Animatable] Window::animate_keyframes(Self, String, Keyframes[T], Timing) -> MotionValue[T]
+#callsite(autofill(loc))
+pub fn[T : Animatable] Window::animate_keyframes(Self, Keyframes[T], Timing, id? : String, on_finish? : (Self, App) -> Unit, loc~ : SourceLoc) -> MotionValue[T]
 pub fn Window::announce(Self, String, politeness? : Politeness) -> Unit
 pub fn Window::app(Self) -> App
 pub fn Window::appearance(Self) -> WindowAppearance
@@ -2435,6 +2467,7 @@ pub fn Window::binding_for_action_in(Self, Action, FocusHandle) -> KeyBinding?
 pub fn Window::blur(Self) -> Unit
 pub fn Window::can_close(Self) -> Bool
 pub fn Window::cancel_pointers(Self) -> Unit
+pub fn Window::capture_paint(Self, () -> Unit) -> PaintRecording
 pub fn Window::children(Self) -> Array[Self]
 pub fn Window::clear_pending_keystrokes(Self) -> Unit
 pub fn Window::click_count(Self) -> Int32
@@ -2568,7 +2601,8 @@ pub fn Window::refresh(Self) -> Unit
 pub fn Window::release_image(Self, ImageSource) -> Unit
 pub fn Window::release_keys(Self) -> Unit
 pub fn Window::render_root(Self, Float, Float, Float) -> Bool
-pub fn Window::replay_recording(Self, PaintRecording) -> Unit
+pub fn Window::replay_recording(Self, PaintRecording, without? : Array[String]) -> Unit
+pub fn Window::replay_shared(Self, PaintRecording, String, Array[String]) -> Unit
 pub fn Window::request_animation_frame(Self) -> Unit
 pub fn Window::request_close(Self) -> Bool
 pub fn Window::request_frame_at(Self, Double) -> Unit
@@ -2604,7 +2638,8 @@ pub fn Window::set_system_bars(Self, status? : SystemBarIcons, navigation? : Sys
 pub fn Window::set_system_edit_menu(Self, Bool) -> Unit
 pub fn Window::set_text_baseline_rounding(Self, Bool) -> Unit
 pub fn Window::set_title(Self, String, edited? : Bool) -> Unit
-pub fn[T : Animatable] Window::spring(Self, String, T, Spring) -> T
+#callsite(autofill(loc))
+pub fn[T : Animatable] Window::spring(Self, T, Spring, id? : String, from? : T, velocity? : T, on_finish? : (Self, App) -> Unit, loc~ : SourceLoc) -> T
 pub fn Window::state(Self) -> WindowState
 pub fn Window::stop_propagation(Self) -> Unit
 pub fn Window::system_bars(Self) -> (SystemBarIcons?, SystemBarIcons?)
@@ -2624,8 +2659,10 @@ pub fn Window::to_local(Self, Point) -> Point
 pub fn Window::touch_input(Self) -> Bool
 pub fn Window::touch_selection_active(Self) -> Bool
 pub fn Window::transform(Self) -> @scene.Transform
-pub fn[T : Animatable] Window::transition(Self, String, T, Transition) -> T
-pub fn[T : Animatable] Window::transition_with_status(Self, String, T, Transition) -> MotionValue[T]
+#callsite(autofill(loc))
+pub fn[T : Animatable] Window::transition(Self, T, Transition, id? : String, from? : T, on_finish? : (Self, App) -> Unit, loc~ : SourceLoc) -> T
+#callsite(autofill(loc))
+pub fn[T : Animatable] Window::transition_with_status(Self, T, Transition, id? : String, from? : T, on_finish? : (Self, App) -> Unit, loc~ : SourceLoc) -> MotionValue[T]
 pub fn Window::use_focus_handle(Self, String) -> FocusHandle
 pub fn[T] Window::use_keyed_state(Self, KeyedState[T], String, () -> T) -> T
 pub fn Window::viewport_size(Self) -> (Float, Float)
@@ -2634,6 +2671,7 @@ pub fn[T] Window::with_element_id(Self, String?, () -> T) -> T
 pub fn Window::with_group_opacity(Self, Float, () -> Unit) -> Unit
 pub fn Window::with_locale(Self, @i18n.Locale, () -> Unit) -> Unit
 pub fn Window::with_opacity(Self, Float, () -> Unit) -> Unit
+pub fn Window::with_shared_scope(Self, String, () -> Unit) -> Unit
 pub fn Window::with_text_style(Self, TextRefinement, () -> Unit) -> Unit
 pub fn Window::with_transform(Self, @scene.Transform, () -> Unit) -> Unit
 

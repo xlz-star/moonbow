@@ -8,11 +8,16 @@ priv enum ElementState {
   AnimationSlot(AnimationState)
   TransitionSlot(ValueTransition)
   SpringSlot(SpringTransition)
-  /// 关键帧开始播放的时间
-  KeyframesSlot(Double)
+  KeyframesSlot(KeyframesState)
   PresenceSlot(PresenceState)
   SequenceSlot(SequenceState)
   RevealSlot(RevealState)
+  /// `Div::transition` 的背景、边框和文字颜色
+  StyleSlot(StyleMotion)
+  /// `animate_size` 的尺寸
+  SizeSlot(SizeMotion)
+  /// `animated_list` 的各项
+  ListSlot(ListMotion)
   /// `Window::use_focus_handle` 的焦点句柄
   FocusSlot(FocusHandle)
   /// 值存在调用方的 `KeyedState` 里，这里只记着它还活着，见 `Window::use_keyed_state`

@@ -660,9 +660,9 @@ fn Tab::build(
     let to = tab_style.fg
     @ui.with_animation(
       inner,
-      "tab-fg-\{ctx.indicator_epoch}",
       @ui.Animation::new(200.0).with_easing(@ui.ease_in_out_cubic),
       (el, delta) => el.text_color(@ui.interpolate(from, to, delta)),
+      id="tab-fg-\{ctx.indicator_epoch}",
     )
   } else {
     inner.into_any()
@@ -1317,11 +1317,15 @@ fn TabBar::indicator(
   }
   let theme = Theme::global()
   let policy = theme.motion.spring_move
-  let left = window.spring("\{self.id}-indicator-left", state.to_left, policy)
+  let left = window.spring(
+    state.to_left,
+    policy,
+    id="\{self.id}-indicator-left",
+  )
   let width = window.spring(
-    "\{self.id}-indicator-width",
     state.to_width,
     policy,
+    id="\{self.id}-indicator-width",
   )
   let variant = self.variant
   let size = self.size

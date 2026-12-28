@@ -22,16 +22,20 @@ priv struct MotionReveal {
 ///
 /// 自己不做动画，进度由调用方给出，通常来自 `Window::transition` 或
 /// `Presence`。第一次出现时还没量过高度，那一帧高度为 0，量出后请求下一帧。
-/// `id` 在同一父元素下必须唯一。
-pub fn motion_reveal(
-  id : String,
+/// 只想让高度跟着内容平滑变化时用 `animate_size`。
+///
+/// `id` 默认是调用处的源码位置，循环里要传不同的 `id`。
+#callsite(autofill(loc))
+pub fn[E : IntoElement] motion_reveal(
   progress : Float,
-  child : AnyElement,
+  child : E,
+  id? : String,
+  loc~ : SourceLoc,
 ) -> AnyElement {
   AnyElement::new(MotionReveal::{
-    id,
+    id: motion_id(id, loc),
     progress: clamp01(progress),
-    child,
+    child: child.into_any(),
     state: None,
   })
 }

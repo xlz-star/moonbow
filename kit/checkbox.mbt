@@ -209,13 +209,13 @@ fn check_mark(
     _ => shown
   }
   let opacity = window.spring(
-    id + "#mark",
     if mark is Some(_) {
       Float::from_double(1.0)
     } else {
       0.0
     },
     theme.motion.spring_control,
+    id=id + "#mark",
   )
   let mark_size = match size {
     XSmall => rem(0.5)

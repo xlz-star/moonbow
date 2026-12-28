@@ -1310,7 +1310,6 @@ fn[D : TableDelegate] TableState::render_scrollbar(
     1.0
   } else {
     window.transition(
-      name + "-opacity",
       target,
       @ui.Transition::new(
         if visible {
@@ -1319,6 +1318,7 @@ fn[D : TableDelegate] TableState::render_scrollbar(
           table_scrollbar_exit
         },
       ),
+      id=name + "-opacity",
     )
   }
   state.opacity = opacity
@@ -1329,9 +1329,9 @@ fn[D : TableDelegate] TableState::render_scrollbar(
     table_scrollbar_thumb
   }
   let thumb_width : Float = window.transition(
-    name + "-width",
     width_target,
     @ui.Transition::new(table_scrollbar_expand),
+    id=name + "-width",
   )
   let entity = cx.entity()
   let auto = @ui.Length::Auto

@@ -445,9 +445,9 @@ pub impl @ui.RenderOnce for Slider with fn render(self, window, app) {
     let active = focused || state.hover[i] || state.pressed[i]
     let target : Float = if active { 1.0 } else { 0.0 }
     let progress = window.spring(
-      "\{self.id}-ring-\{name}",
       target,
       theme.motion.spring_control,
+      id="\{self.id}-ring-\{name}",
     )
     let ring_width = thumb_ring_width * progress
     let ring_color = { ..c.ring, a: thumb_ring_opacity * progress, }

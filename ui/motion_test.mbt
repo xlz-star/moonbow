@@ -299,7 +299,7 @@ fn status(policy : @ui.Transition) -> Status {
 
 ///|
 fn Status::render(self : Status, target : Float) -> @ui.MotionValue[Float] {
-  self.rig.frame(w => w.transition_with_status("status", target, self.policy))
+  self.rig.frame(w => w.transition_with_status(target, self.policy, id="status"))
 }
 
 ///|
@@ -498,7 +498,7 @@ test "TransitionState 与按 id 的过渡结果相同" {
     let pair = () => {
       r.frame(w => {
         (
-          w.transition_with_status("keyed", target, policy),
+          w.transition_with_status(target, policy, id="keyed"),
           state.sample(target, policy, w),
         )
       })
@@ -570,7 +570,7 @@ test "按 id 的关键帧随时间轴播放，播完不再请求重绘" {
     @ui.Keyframe::new(1.0, (10.0 : Float)),
   ])
   let play = () => {
-    r.frame(w => w.animate_keyframes("pulse", track, @ui.Timing::new(100.0)))
+    r.frame(w => w.animate_keyframes(track, @ui.Timing::new(100.0), id="pulse"))
   }
   let first = play()
   assert_eq(first, { value: 0.0, status: Running, })
@@ -587,7 +587,7 @@ test "按 id 的关键帧随时间轴播放，播完不再请求重绘" {
 ///|
 fn presence(r : Rig, present : Bool) -> @ui.PresenceSample {
   r.frame(w => {
-    @ui.Presence::new("presence", present)
+    @ui.Presence::new(present, id="presence")
     .with_transition(linear(100.0))
     .sample(w)
   })
@@ -657,7 +657,7 @@ fn sequence(
   steps : Array[@ui.SequenceStep[Float]],
 ) -> @ui.SequenceSample[Float] {
   r.frame(w => {
-    @ui.Sequence::new("sequence", (0.0 : Float)).with_steps(steps).sample(w)
+    @ui.Sequence::new((0.0 : Float), id="sequence").with_steps(steps).sample(w)
   })
 }
 
@@ -790,15 +790,15 @@ test "只有一步的序列与普通过渡相同" {
   let policy = @ui.Transition::new(100.0)
     .with_delay(20.0)
     .with_easing(EaseInOut)
-  r.frame(w => w.transition_with_status("plain", (0.0 : Float), policy))
+  r.frame(w => w.transition_with_status((0.0 : Float), policy, id="plain"))
   |> ignore
   for ms in [0.0, 10.0, 30.0, 70.0, 120.0] {
     r.advance(ms)
     let (seq, plain) = r.frame(w => {
-      let seq = @ui.Sequence::new("single", (0.0 : Float))
+      let seq = @ui.Sequence::new((0.0 : Float), id="single")
         .with_step(10.0, policy)
         .sample(w)
-      (seq, w.transition_with_status("plain", (10.0 : Float), policy))
+      (seq, w.transition_with_status((10.0 : Float), policy, id="plain"))
     })
     assert_true(near(seq.value, plain.value))
     assert_eq(seq.status, plain.status)
@@ -831,7 +831,7 @@ fn spring_rig(policy : @ui.Spring) -> SpringRig {
 
 ///|
 fn SpringRig::render(self : SpringRig, target : Float) -> Float {
-  let value = self.rig.frame(w => w.spring("spring", target, self.policy))
+  let value = self.rig.frame(w => w.spring(target, self.policy, id="spring"))
   self.samples.push(value)
   value
 }
@@ -949,7 +949,7 @@ test "减少动态效果时弹簧直接取目标值" {
 test "多分量的弹簧每个分量各自收敛" {
   let r = rig()
   let policy = @ui.Spring::new(300.0)
-  let at = (p : @ui.Point) => r.frame(w => w.spring("point", p, policy))
+  let at = (p : @ui.Point) => r.frame(w => w.spring(p, policy, id="point"))
   at({ x: 0.0, y: 0.0, }) |> ignore
   at({ x: 100.0, y: -50.0, }) |> ignore
   r.advance(50.0)
@@ -980,13 +980,17 @@ test "with_animation 在减少动态效果时停在终点或循环段的起点" 
   let r = rig()
   r.app.set_reduce_motion(true)
   let once = @ui.div()
-    |> @ui.with_animation("once", @ui.Animation::new(200.0), (d, t) => {
-      d.w(t * 100.0)
-    })
+    |> @ui.with_animation(
+      @ui.Animation::new(200.0),
+      (d, t) => d.w(t * 100.0),
+      id="once",
+    )
   let looped = @ui.div()
-    |> @ui.with_animation("loop", @ui.Animation::new(200.0).repeat(), (d, t) => {
-      d.w(t * 100.0 + 1.0)
-    })
+    |> @ui.with_animation(
+      @ui.Animation::new(200.0).repeat(),
+      (d, t) => d.w(t * 100.0 + 1.0),
+      id="loop",
+    )
   r.window.draw(
     @ui.div().child(once).child(looped).into_any(),
     400.0,
@@ -1003,7 +1007,7 @@ test "motion_reveal 量出内容高度后按进度展开" {
   let r = rig()
   let content = () => @ui.div().h(80.0).w_full().into_any()
   let reveal = (progress : Float) => {
-    let element = @ui.motion_reveal("reveal", progress, content())
+    let element = @ui.motion_reveal(progress, content(), id="reveal")
     r.window.draw(
       @ui.div().w(200.0).child(element).into_any(),
       400.0,
@@ -1030,7 +1034,7 @@ struct Slide {
 
 ///|
 impl @ui.Render for Slide with fn render(self, window, _cx) {
-  self.value = window.transition("x", self.target, linear(100.0))
+  self.value = window.transition(self.target, linear(100.0), id="x")
   @ui.div().into_any()
 }
 

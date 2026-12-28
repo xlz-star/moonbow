@@ -88,6 +88,7 @@ pub fn Div::on_mouse_down_out(
 
 ///|
 /// 鼠标悬停时的外观。拖动期间（`App::has_active_drag`）不生效，改用 `Div::drag_over`。
+/// 默认立刻切换，加上 `Div::transition` 就平滑变化。
 pub fn Div::hover(self : Div, f : (StyleRefinement) -> StyleRefinement) -> Div {
   self.ia().hover = Some(f(StyleRefinement::new()))
   self

@@ -98,8 +98,8 @@ pub impl @ui.RenderOnce for Spinner with fn render(self, window, _app) {
   }
   root
   |> @ui.with_animation(
-    "spinner",
     @ui.Animation::new(self.speed).repeat().with_easing(self.easing),
     (d, t) => d.rotate(t * full_turn),
+    id="spinner",
   )
 }

@@ -10,7 +10,7 @@ fn clocked_window(now : Ref[Double]) -> @ui.Window {
 /// 宽度随进度从 10 变到 110 的色块。
 fn growing(c : @scene.Rgba, animation : @ui.Animation) -> @ui.AnyElement {
   @ui.div().h(10.0).bg(c)
-  |> @ui.with_animation("grow", animation, (d, t) => d.w(t * 100.0 + 10.0))
+  |> @ui.with_animation(animation, (d, t) => d.w(t * 100.0 + 10.0), id="grow")
 }
 
 ///|
@@ -61,9 +61,9 @@ test "with_animations：前一段播完，多出的时间算进下一段" {
     @ui.div().child(
       @ui.div().h(10.0).bg(color(1))
       |> @ui.with_animations(
-        "steps",
         [@ui.Animation::new(100.0), @ui.Animation::new(200.0)],
         (d, index, t) => d.w(Float::from_int(index) * 100.0 + t * 100.0 + 10.0),
+        id="steps",
       ),
     )
   }

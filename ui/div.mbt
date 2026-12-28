@@ -232,6 +232,8 @@ priv struct Interactivity {
   mut group : String?
   mut group_hover : (String, StyleRefinement)?
   mut group_active : (String, StyleRefinement)?
+  /// 背景、边框和文字颜色变化时的过渡，见 `Div::transition`
+  mut transition : StyleTransition?
   /// 焦点陷阱的设置，见 `Div::focus_trap`
   mut focus_trap : FocusTrap?
   /// 焦点变化的监听者，见 `Div::on_focus`
@@ -281,6 +283,7 @@ fn Interactivity::new() -> Interactivity {
     group: None,
     group_hover: None,
     group_active: None,
+    transition: None,
     focus_trap: None,
     focus_listeners: no_focus_listeners,
     focusable: false,
@@ -628,6 +631,14 @@ fn Div::prepaint_element(
     handle.tab_stop = ia.tab_stop
     handle.tab_index = ia.tab_index.unwrap_or(0)
     ia.focus = Some(handle)
+  }
+  // 绘制阶段没有编号路径，先把键算好
+  if ia.transition is Some(transition) {
+    transition.key = if ia.id is Some(_) {
+      window.global_element_id() + "#style"
+    } else {
+      window.state_key(transition.loc.to_string(), "style")
+    }
   }
   self.prepaint_transformed(bounds, window)
   if ia.id is Some(_) {
@@ -1096,6 +1107,9 @@ fn Div::paint_contents(
     refined.apply(Some(refinement), window.is_group_active(group))
   }
   refined.apply(ia.active, pressed)
+  if ia.transition is Some(transition) {
+    transition.apply(refined, style.text.color, window)
+  }
   style.paint_surface(window, bounds, refined.background, refined.border_color)
   if !window.inert && ia.hitbox is Some(hitbox) {
     self.register_mouse_listeners(hitbox, bounds, window)

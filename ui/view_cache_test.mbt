@@ -179,9 +179,11 @@ test "缓存视图：动画播放时每帧重画，播完后沿用缓存，状�
     .size_full()
     .child(
       @ui.div().h(10.0).bg(color(1))
-      |> @ui.with_animation("grow", @ui.Animation::new(200.0), (d, t) => {
-        d.w(t * 100.0 + 10.0)
-      }),
+      |> @ui.with_animation(
+        @ui.Animation::new(200.0),
+        (d, t) => d.w(t * 100.0 + 10.0),
+        id="grow",
+      ),
     )
   })
   let (root, _) = host(app, window, () => {

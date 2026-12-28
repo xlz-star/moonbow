@@ -315,7 +315,7 @@ pub impl @ui.RenderOnce for Popover with fn render(self, window, app) {
   }
   let open = state.is_open()
   // 每帧都要采样：状态按 id 记，一帧没用到就丢了
-  let sample = @ui.Presence::new(self.id + "#presence", open)
+  let sample = @ui.Presence::new(open, id=self.id + "#presence")
     .with_transition(
       @ui.Transition::new(popover_motion_duration).with_easing(
         Custom(@ui.ease_out_cubic),

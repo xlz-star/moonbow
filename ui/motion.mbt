@@ -2,13 +2,13 @@
 //
 // 与 `with_animation`（从头到尾播一段固定的动画）不同，这里的动画追着一个
 // 目标值走：每次渲染把当前的目标交进去，拿回这一帧该画的值。目标在中途变了，
-// 就从当前值接着走，不会跳回起点。状态按 id 记在窗口里（同一父元素下 id
-// 必须唯一），某一帧没用到就丢弃；动画没停时自动请求下一帧。
+// 就从当前值接着走，不会跳回起点。状态记在窗口里，默认按调用处的源码位置区分
+// （见 `motion_id.mbt`），某一帧没用到就丢弃；动画没停时自动请求下一帧。
 //
 // 在视图的 `render` 里调用：
 //
 // ```
-// let x = window.spring("indicator", if self.on { 120.0 } else { 0.0 },
+// let x = window.spring(if self.on { 120.0 } else { 0.0 },
 //   @ui.Spring::new(420.0).with_damping(0.68))
 // div().absolute().left(x)
 // ```
@@ -296,6 +296,10 @@ priv struct ValueTransition {
   mut started_at : Double
   mut reversing_factor : Float
   mut duration : Double
+  /// 换过目标，还没报告到达
+  mut moving : Bool
+  /// 最近一次采样在第几帧，用来发现两处共用一份状态
+  mut frame : Int32
 }
 
 ///|
@@ -313,6 +317,49 @@ fn ValueTransition::new(
     started_at: now,
     reversing_factor: 1.0,
     duration: policy.duration,
+    moving: false,
+    frame: -1,
+  }
+}
+
+///|
+/// 从 `from` 走向 `target` 的过渡，此刻开始。
+fn ValueTransition::starting(
+  from : Array[Double],
+  target : Array[Double],
+  policy : Transition,
+  now : Double,
+) -> ValueTransition {
+  {
+    ..ValueTransition::new(target, policy, now),
+    from,
+    reversing_adjusted_start: from,
+    moving: from != target,
+  }
+}
+
+///|
+/// 不过渡，直接停在 `value` 上。
+fn ValueTransition::jump_to(
+  self : ValueTransition,
+  value : Array[Double],
+) -> Unit {
+  self.from = value
+  self.target = value
+  self.reversing_adjusted_start = value
+}
+
+///|
+/// 采样得到 `status` 时是不是刚到达目标：每次换目标只报告一次。
+fn ValueTransition::take_finished(
+  self : ValueTransition,
+  status : MotionStatus,
+) -> Bool {
+  if self.moving && status is (Finished | Idle) {
+    self.moving = false
+    true
+  } else {
+    false
   }
 }
 
@@ -328,6 +375,9 @@ fn ValueTransition::sample(
 ) -> (Array[Double], MotionStatus) {
   if (reduced_motion && policy.reduced_motion == Finish) ||
     policy.duration <= 0.0 {
+    if self.target != target {
+      self.moving = true
+    }
     if self.from != target || self.target != target {
       self.from = target
       self.reversing_adjusted_start = target
@@ -368,6 +418,7 @@ fn ValueTransition::sample(
     policy
   }
   self.reversing_adjusted_start = if reversing { self.target } else { sampled }
+  self.moving = true
   self.policy = active_policy
   self.from = sampled
   self.target = target
@@ -382,40 +433,61 @@ fn ValueTransition::sample(
 }
 
 ///|
-/// 朝 `target` 过渡的当前值，见 `Window::transition_with_status`。
+/// 朝 `target` 做类似 CSS transition 的过渡，返回这一帧的值。例如
+/// `div().left(window.transition(if self.on { 22.0 } else { 2.0 }, Transition::new(220.0)))`。
+///
+/// 第一次直接取目标值，给了 `from` 就从 `from` 出发；之后目标变了，就从此刻的值按
+/// `policy` 走向新目标。延迟或进行中时请求下一帧。在 `render` 里调用，并且只要元素
+/// 还在就每帧都调用（即使暂时看不见），否则状态会被丢弃。
+///
+/// `id` 区分不同的过渡，默认是调用处的源码位置；循环里、或同一个组件函数调用几次
+/// 时要传不同的 `id`。每次到达目标后调用一次 `on_finish`（中途换目标的不算），视图里
+/// 用 `cx.handler(...)` 生成。
+#callsite(autofill(loc))
 pub fn[T : Animatable] Window::transition(
   self : Window,
-  id : String,
   target : T,
   policy : Transition,
+  id? : String,
+  from? : T,
+  on_finish? : (Window, App) -> Unit,
+  loc~ : SourceLoc,
 ) -> T {
-  self.transition_with_status(id, target, policy).value
+  self.transition_with_status(target, policy, id?, from?, on_finish?, loc~).value
 }
 
 ///|
-/// 朝 `target` 做类似 CSS transition 的过渡，返回这一帧的值和状态。
-///
-/// 状态按 `id` 记住。第一次直接取目标值；之后目标变了，就从此刻的值按
-/// `policy` 走向新目标。延迟或进行中时请求下一帧。在 `render` 里调用，
-/// 并且只要元素还在就每帧都调用（即使暂时看不见），否则状态会被丢弃。
+/// 同 `Window::transition`，返回这一帧的值和状态。
+#callsite(autofill(loc))
 pub fn[T : Animatable] Window::transition_with_status(
   self : Window,
-  id : String,
   target : T,
   policy : Transition,
+  id? : String,
+  from? : T,
+  on_finish? : (Window, App) -> Unit,
+  loc~ : SourceLoc,
 ) -> MotionValue[T] {
-  let key = self.state_key(id, "transition")
+  let key = self.state_key(motion_id(id, loc), "transition")
   let now = self.app.now()
   let goal = target.to_components()
   let state = match self.element_state(key) {
     Some(TransitionSlot(state)) if state.target.length() == goal.length() =>
       state
     _ => {
-      let state = ValueTransition::new(goal, policy, now)
+      let state = match from {
+        Some(from) =>
+          ValueTransition::starting(from.to_components(), goal, policy, now)
+        None => ValueTransition::new(goal, policy, now)
+      }
       self.set_element_state(key, TransitionSlot(state))
       state
     }
   }
+  if state.frame == self.frame_count && state.target != goal {
+    self.report_shared_motion(key, loc)
+  }
+  state.frame = self.frame_count
   let (value, status) = state.sample(
     goal,
     policy,
@@ -424,6 +496,9 @@ pub fn[T : Animatable] Window::transition_with_status(
   )
   if status is (Delayed | Running) {
     self.request_animation_frame()
+  }
+  if state.take_finished(status) {
+    self.motion_finished(on_finish)
   }
   {
     value: if physical_equal(value, goal) {
@@ -548,7 +623,8 @@ pub fn Spring::try_with_damping(
 
 ///|
 /// 是否走向目标；为 `false` 时直接取目标值。拖动中的值不能落后于指针，
-/// 拖动期间关掉，松开后再打开，就从松开时的值接着走。
+/// 拖动期间关掉，松开后再打开，就从松开时的值接着走；要接上手指的速度，把它
+/// 传给 `Window::spring` 的 `velocity`。
 pub fn Spring::with_travel(self : Spring, travel : Bool) -> Spring {
   { ..self, travel, }
 }
@@ -709,6 +785,10 @@ priv struct SpringTransition {
   mut states : Array[SpringState]
   mut target : Array[Double]
   mut updated_at : Double
+  /// 上一次采样时没有走动（`Spring::with_travel(false)`）
+  mut held : Bool
+  /// 同 `ValueTransition::frame`
+  mut frame : Int32
 }
 
 ///|
@@ -725,26 +805,64 @@ fn SpringTransition::settle(
 ///|
 /// 弹簧朝 `target` 运动的当前值。
 ///
-/// 状态按 `id` 记住。第一次直接取目标值；之后目标变了，保留此刻的位置和
-/// 速度转向新目标，所以被打断的弹簧是拐弯而不是重来。没停下时请求下一帧。
-/// 多分量的值每个分量各是一个弹簧，全部收敛才算停下。在 `render` 里调用，
-/// 元素还在时每帧都调用。
+/// 第一次直接取目标值，给了 `from` 就从 `from` 出发；之后目标变了，保留此刻的
+/// 位置和速度转向新目标，所以被打断的弹簧是拐弯而不是重来。没停下时请求下一帧。
+/// 多分量的值每个分量各是一个弹簧，全部收敛才算停下。在 `render` 里调用，元素还在
+/// 时每帧都调用。
+///
+/// `velocity` 是拖动松手时的初速度（每秒，单位与值相同，手势的 `End` 给的就是这个
+/// 单位）：只在从 `Spring::with_travel(false)` 换回走动的那一帧用一次，所以松手后
+/// 每帧都传也没关系。
+///
+/// `id` 和 `on_finish` 同 `Window::transition`；停在目标上才算到达。
+#callsite(autofill(loc))
 pub fn[T : Animatable] Window::spring(
   self : Window,
-  id : String,
   target : T,
   policy : Spring,
+  id? : String,
+  from? : T,
+  velocity? : T,
+  on_finish? : (Window, App) -> Unit,
+  loc~ : SourceLoc,
 ) -> T {
-  let key = self.state_key(id, "spring")
+  let key = self.state_key(motion_id(id, loc), "spring")
   let now = self.app.now()
   let goal = target.to_components()
   let state = match self.element_state(key) {
     Some(SpringSlot(state)) if state.target.length() == goal.length() => state
     _ => {
-      let state = { states: [], target: goal, updated_at: now, }
-      state.settle(goal, now)
+      let state = {
+        states: [],
+        target: goal,
+        updated_at: now,
+        held: false,
+        frame: -1,
+      }
+      state.settle(
+        match from {
+          Some(from) => from.to_components()
+          None => goal
+        },
+        now,
+      )
       self.set_element_state(key, SpringSlot(state))
       state
+    }
+  }
+  if state.frame == self.frame_count && !state.held && state.target != goal {
+    self.report_shared_motion(key, loc)
+  }
+  state.frame = self.frame_count
+  if !policy.travel {
+    state.held = true
+  } else if state.held {
+    state.held = false
+    // 手指停在那里的时间不算进弹簧
+    state.updated_at = now
+    if velocity is Some(velocity) {
+      let velocity = velocity.to_components()
+      state.states = state.states.mapi((i, s) => { ..s, velocity: velocity[i], })
     }
   }
   // 最常见的情况：停在目标上，不用推进也不用请求下一帧
@@ -760,6 +878,9 @@ pub fn[T : Animatable] Window::spring(
   }
   if self.app.reduce_motion() || !policy.travel || policy.response <= 0.0 {
     state.settle(goal, now)
+    if policy.travel {
+      self.motion_finished(on_finish)
+    }
     return target
   }
   // 先按上一个目标推进刚过去的这段时间，再换成新目标
@@ -777,6 +898,7 @@ pub fn[T : Animatable] Window::spring(
   }
   if settled {
     state.settle(goal, now)
+    self.motion_finished(on_finish)
     return target
   }
   state.states = stepped
@@ -937,30 +1059,47 @@ pub fn[T] Discrete::sample(self : Discrete[T], progress : Float) -> T {
 }
 
 ///|
+/// 关键帧播放到哪。
+priv struct KeyframesState {
+  started_at : Double
+  /// 播完，已经调用过 `on_finish`
+  mut done : Bool
+}
+
+///|
 /// 按 `timing` 播放关键帧，返回这一帧的值；延迟或播放中时请求下一帧。
 ///
-/// `id` 记住开始的时间，同一个 id 重新渲染时接着播，不会因为每次重建
-/// `keyframes` 和 `timing` 而重来。要重播就在 id 里带上应用自己维护的代数，
-/// 例如 `"notice-enter-\{generation}"`。减少动态效果时直接取终点。
+/// 开始的时间跨帧记住，重新渲染时接着播，不会因为每次重建 `keyframes` 和
+/// `timing` 而重来。`id` 默认是调用处的源码位置；要重播就在 `id` 里带上应用自己
+/// 维护的代数，例如 `"notice-enter-\{generation}"`。播完后调用一次 `on_finish`。
+/// 减少动态效果时直接取终点。
+#callsite(autofill(loc))
 pub fn[T : Animatable] Window::animate_keyframes(
   self : Window,
-  id : String,
   keyframes : Keyframes[T],
   timing : Timing,
+  id? : String,
+  on_finish? : (Window, App) -> Unit,
+  loc~ : SourceLoc,
 ) -> MotionValue[T] {
-  let key = self.state_key(id, "keyframes")
+  let key = self.state_key(motion_id(id, loc), "keyframes")
   let now = self.app.now()
-  let started_at = match self.element_state(key) {
-    Some(KeyframesSlot(start)) => start
+  let state = match self.element_state(key) {
+    Some(KeyframesSlot(state)) => state
     _ => {
-      self.set_element_state(key, KeyframesSlot(now))
-      now
+      let state = { started_at: now, done: false, }
+      self.set_element_state(key, KeyframesSlot(state))
+      state
     }
   }
   if self.app.reduce_motion() {
+    if !state.done {
+      state.done = true
+      self.motion_finished(on_finish)
+    }
     return { value: keyframes.sample(1.0), status: Finished, }
   }
-  let sample = timing.sample((now - started_at).max(0.0))
+  let sample = timing.sample((now - state.started_at).max(0.0))
   let status : MotionStatus = match sample.phase {
     Before => Delayed
     Active => Running
@@ -968,6 +1107,9 @@ pub fn[T : Animatable] Window::animate_keyframes(
   }
   if status is (Delayed | Running) {
     self.request_animation_frame()
+  } else if !state.done {
+    state.done = true
+    self.motion_finished(on_finish)
   }
   { value: keyframes.sample(sample.directed_progress), status, }
 }

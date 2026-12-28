@@ -739,7 +739,10 @@ pub impl @ui.Render for NotificationCenter with fn render(self, window, cx) {
     } else {
       notification_enter_ms
     }
-    let sample = @ui.Presence::new("notification#\{entry.id}", !entry.exiting)
+    let sample = @ui.Presence::new(
+        !entry.exiting,
+        id="notification#\{entry.id}",
+      )
       .with_transition(@ui.Transition::new(duration))
       .sample(window)
     if sample.should_render() {

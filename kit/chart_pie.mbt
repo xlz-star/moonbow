@@ -356,7 +356,7 @@ pub impl @ui.RenderOnce for PieChart with fn render(self, window, app) {
     None => chart_format_value
   }
   let progress = if self.animate {
-    @ui.Presence::new("\{self.id}#enter", true)
+    @ui.Presence::new(true, id="\{self.id}#enter")
     .with_transition(@ui.Transition::new(700.0))
     .sample(window).progress
   } else {

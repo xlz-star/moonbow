@@ -35,7 +35,7 @@ pub fn PresenceSample::should_render(self : PresenceSample) -> Bool {
 /// 卸载。退场途中又变回在场时，从当前进度反向。
 ///
 /// ```
-/// let sample = @ui.Presence::new("notice", self.present)
+/// let sample = @ui.Presence::new(self.present)
 ///   .with_transition(@ui.Transition::new(360.0).with_easing(EaseInOut))
 ///   .sample(window)
 /// if sample.should_render() { ... div().opacity(sample.progress) ... }
@@ -46,12 +46,36 @@ pub struct Presence {
   id : String
   present : Bool
   transition : Transition
+  priv finish : ((Bool, Window, App) -> Unit)?
+  priv loc : SourceLoc
 }
 
 ///|
-/// 默认过渡时长为 0，即直接出现和消失。
-pub fn Presence::new(id : String, present : Bool) -> Presence {
-  { id, present, transition: Transition::new(0.0), }
+/// 默认过渡时长为 0，即直接出现和消失。`id` 默认是调用处的源码位置，循环里要传
+/// 不同的 `id`。
+#callsite(autofill(loc))
+pub fn Presence::new(
+  present : Bool,
+  id? : String,
+  loc~ : SourceLoc,
+) -> Presence {
+  {
+    id: motion_id(id, loc),
+    present,
+    transition: Transition::new(0.0),
+    finish: None,
+    loc,
+  }
+}
+
+///|
+/// 进场或退场播完后调用一次，参数是此时在不在场；中途反向的不算。视图里用
+/// `cx.listener((this, present, window, cx) => ...)` 生成。
+pub fn Presence::on_finish(
+  self : Presence,
+  callback : (Bool, Window, App) -> Unit,
+) -> Presence {
+  { ..self, finish: Some(callback), }
 }
 
 ///|
@@ -69,6 +93,27 @@ priv struct PresenceState {
   mut started_at : Double
   mut reversing_factor : Float
   mut duration : Double
+  /// 进场或退场中，还没报告到达
+  mut moving : Bool
+  /// 同 `ValueTransition::frame`
+  mut frame : Int32
+}
+
+///|
+/// 到达在场或不在场的稳定状态。
+fn Presence::settle(
+  self : Presence,
+  state : PresenceState,
+  window : Window,
+) -> PresenceSample {
+  if state.moving {
+    state.moving = false
+    if self.finish is Some(f) {
+      let present = self.present
+      window.motion_finished(Some((window, app) => f(present, window, app)))
+    }
+  }
+  stable_presence(self.present)
 }
 
 ///|
@@ -86,11 +131,20 @@ pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
         started_at: now,
         reversing_factor: 1.0,
         duration: self.transition.duration,
+        moving: self.present,
+        frame: -1,
       }
       window.set_element_state(key, PresenceSlot(state))
       state
     }
   }
+  if state.target != target {
+    if state.frame == window.frame_count {
+      window.report_shared_motion(key, self.loc)
+    }
+    state.moving = true
+  }
+  state.frame = window.frame_count
   if window.app.reduce_motion() || self.transition.duration <= 0.0 {
     if state.from != target || state.target != target {
       state.from = target
@@ -99,7 +153,7 @@ pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
       state.reversing_factor = 1.0
       state.duration = self.transition.duration
     }
-    return stable_presence(self.present)
+    return self.settle(state, window)
   }
   let elapsed = (now - state.started_at).max(0.0)
   let (progress, status) = self.transition.progress(elapsed, state.duration)
@@ -124,7 +178,7 @@ pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
       status,
     )
   } else if state.from == state.target {
-    return stable_presence(self.present)
+    return self.settle(state, window)
   } else {
     (sampled, status)
   }
@@ -132,7 +186,7 @@ pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
     window.request_animation_frame()
   }
   if status == Finished {
-    stable_presence(self.present)
+    self.settle(state, window)
   } else {
     { phase: if self.present { Entering } else { Exiting }, progress, status, }
   }
@@ -195,19 +249,34 @@ pub fn[T] SequenceSample::is_finished(self : SequenceSample[T]) -> Bool {
 /// 时长），下一步就从这个时刻开始，所以跨过边界的一帧采到的是下一步应有的
 /// 位置，不会晚开始。时长为 0 的步骤在到达它的那一帧内完成。
 ///
-/// 状态按 `id` 记住，每个 id 只播一次；要重播就在 id 里带上代数。正在播放的
-/// 这一步换了目标时从第一步重新开始，起点是此刻采到的值；还没轮到的步骤
-/// 到时才读取。不会自动反向。减少动态效果时直接取最后一步的目标。
+/// 状态按 `id` 记住（默认是调用处的源码位置），每个 id 只播一次；要重播就在 id 里
+/// 带上代数。正在播放的这一步换了目标时从第一步重新开始，起点是此刻采到的值；
+/// 还没轮到的步骤到时才读取。不会自动反向。减少动态效果时直接取最后一步的目标。
 pub struct Sequence[T] {
   id : String
   from : T
   steps : Array[SequenceStep[T]]
+  priv finish : ((Window, App) -> Unit)?
 }
 
 ///|
 /// 从 `from` 开始、还没有步骤的序列。
-pub fn[T] Sequence::new(id : String, from : T) -> Sequence[T] {
-  { id, from, steps: [], }
+#callsite(autofill(loc))
+pub fn[T] Sequence::new(
+  from : T,
+  id? : String,
+  loc~ : SourceLoc,
+) -> Sequence[T] {
+  { id: motion_id(id, loc), from, steps: [], finish: None, }
+}
+
+///|
+/// 最后一步播完后调用一次。视图里用 `cx.handler(...)` 生成。
+pub fn[T] Sequence::on_finish(
+  self : Sequence[T],
+  callback : (Window, App) -> Unit,
+) -> Sequence[T] {
+  { ..self, finish: Some(callback), }
 }
 
 ///|
@@ -237,6 +306,25 @@ priv struct SequenceState {
   mut target : Array[Double]
   mut transition : Transition
   mut started_at : Double
+  /// 最后一步播完，已经调用过 `Sequence::on_finish`
+  mut done : Bool
+}
+
+///|
+/// 这一帧的状态是 `status`：最后一步刚播完时调用播完回调。
+fn SequenceState::report(
+  self : SequenceState,
+  status : MotionStatus,
+  finish : ((Window, App) -> Unit)?,
+  window : Window,
+) -> Unit {
+  if status is (Delayed | Running) {
+    self.done = false
+    window.request_animation_frame()
+  } else if !self.done {
+    self.done = true
+    window.motion_finished(finish)
+  }
 }
 
 ///|
@@ -252,6 +340,7 @@ fn[T : Animatable] SequenceState::start(
     target: steps[step].target.to_components(),
     transition: steps[step].transition,
     started_at,
+    done: false,
   }
 }
 
@@ -321,8 +410,13 @@ pub fn[T : Animatable] Sequence::sample(
     let goal = last.target.to_components()
     if state.step != last_step || state.from != goal {
       let settled = SequenceState::start(last_step, goal, self.steps, now)
+      // 已经播完、只是设置变了的，不再报告一次
+      settled.done = state.done &&
+        state.step == last_step &&
+        state.target == goal
       state.replace(settled)
     }
+    state.report(Finished, self.finish, window)
     return { value: last.target, step: last_step, status: Finished, }
   }
   let (progress, status) = state.progress(now)
@@ -330,9 +424,7 @@ pub fn[T : Animatable] Sequence::sample(
     self.steps[state.step].target.to_components() != state.target
   let handing_over = status == Finished && state.step < last_step
   if !retargeted && !handing_over {
-    if status is (Delayed | Running) {
-      window.request_animation_frame()
-    }
+    state.report(status, self.finish, window)
     return {
       value: T::from_components(state.value(progress)),
       step: state.step,
@@ -359,9 +451,7 @@ pub fn[T : Animatable] Sequence::sample(
     break
   }
   state.replace(next)
-  if current is (Delayed | Running) {
-    window.request_animation_frame()
-  }
+  state.report(current, self.finish, window)
   { value: T::from_components(value), step: next.step, status: current, }
 }
 
@@ -372,6 +462,7 @@ fn SequenceState::replace(self : SequenceState, other : SequenceState) -> Unit {
   self.target = other.target
   self.transition = other.transition
   self.started_at = other.started_at
+  self.done = other.done
 }
 
 // ---- 错开延迟 ----

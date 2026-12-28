@@ -582,3 +582,106 @@ test "被覆盖的页面里的图片淘汰之后，返回时快照照样画得�
     assert_true(live())
   })
 }
+
+///|
+/// 颜色为 `color` 的矩形：变换后的范围，和它的裁剪。
+fn placed_quads(
+  t : @testing.Tester,
+  color : @scene.Rgba,
+) -> Array[(@scene.Bounds, @scene.Bounds)] {
+  t
+  .window()
+  .scene()
+  .quads()
+  .iter()
+  .filter(quad => quad.background == Solid(color))
+  .map(quad => (quad.transform.map_bounds(quad.bounds), quad.clip.bounds))
+  .collect()
+}
+
+///|
+test "共享元素跟着转场和侧滑返回在两页之间移动，两页的内容叠在同一处，取消后回到原位" {
+  kit_run(motion=true, t => {
+    let window = t.window()
+    let nav = @kit.Navigation::new("shared")
+    let stack = [1]
+    let thumb = @scene.rgb(0x114466U)
+    let banner = @scene.rgb(0x885533U)
+    t.mount_element(() => {
+      nav
+      .render(
+        window,
+        stack,
+        route => {
+          let page = @ui.div().size_full()
+          if route == 1 {
+            page
+            .pt(100)
+            .child(
+              @ui.shared_element(
+                "cover",
+                @ui.div().size(40).bg(thumb),
+                radius=8,
+              ),
+            )
+            .into_any()
+          } else {
+            page
+            .child(
+              @ui.shared_element("cover", @ui.div().w_full().h(100).bg(banner)),
+            )
+            .into_any()
+          }
+        },
+        (_, _) => {
+          stack.pop() |> ignore
+          true
+        },
+      )
+      .into_any()
+    })
+    assert_eq(placed_quads(t, thumb).length(), 1)
+    stack.push(2)
+    t.redraw()
+    t.pump(ms=60)
+    // 原地的都藏起来了，只剩飞行中的，裁到当时的同一个范围
+    guard placed_quads(t, banner) is [(_, clip)] &&
+      placed_quads(t, thumb) is [(_, below_clip)] else {
+      fail("两页各应当只画一个")
+    }
+    assert_eq(clip, below_clip)
+    assert_true(clip.x == 0 && clip.width > 40 && clip.width < 300)
+    assert_true(clip.y > 0 && clip.y < 100)
+    t.pump_and_settle()
+    // 停下之后不再单独飞
+    assert_eq(placed_quads(t, thumb), [])
+    assert_eq(placed_quads(t, banner).map(p => p.0), [
+      @scene.Bounds::new(0, 0, 300, 100),
+    ])
+    // 侧滑到一半：正好在两个位置的正中间
+    assert_true(window.dispatch_back(Started(right=false, progress=0)))
+    assert_true(window.dispatch_back(Progress(0.5)))
+    t.pump()
+    guard placed_quads(t, banner) is [(shown, clip)] &&
+      placed_quads(t, thumb) is [(below, below_clip)] else {
+      fail("两页各应当只画一个")
+    }
+    assert_eq(clip, @scene.Bounds::new(0, 50, 170, 70))
+    assert_eq(below_clip, clip)
+    // 各自等比盖满，不变形
+    assert_eq(shown, @scene.Bounds::new(-20, 50, 210, 70))
+    assert_eq(below, @scene.Bounds::new(0, 0, 170, 170))
+    assert_true(window.dispatch_back(Cancelled))
+    t.pump_and_settle()
+    assert_eq(placed_quads(t, banner).map(p => p.0), [
+      @scene.Bounds::new(0, 0, 300, 100),
+    ])
+    // 返回：回到列表里的样子
+    assert_true(window.dispatch_back(Invoked))
+    t.pump_and_settle()
+    assert_eq(placed_quads(t, banner), [])
+    assert_eq(placed_quads(t, thumb).map(p => p.0), [
+      @scene.Bounds::new(0, 100, 40, 40),
+    ])
+  })
+}

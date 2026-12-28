@@ -24,6 +24,10 @@ pub struct MotionDemo {
   mut reveal : Bool
   mut card : Int32
   mut card_hits : Int32
+  mut tags : Array[Int32]
+  mut next_tag : Int32
+  mut details : Bool
+  mut open : Bool
 }
 pub fn MotionDemo::new(@ui.Context[Self]) -> Self
 pub fn MotionDemo::trigger_all(Self, @ui.Context[Self]) -> Unit

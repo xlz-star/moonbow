@@ -114,11 +114,11 @@ pub impl @ui.RenderOnce for Progress with fn render(self, window, app) {
     None => if theme.radius == 0.0 { 0.0 } else { pill }
   }
   let value = window.transition(
-    self.id + "#indicator",
     self.value,
     @ui.Transition::new(theme.motion.duration_normal).with_easing(
       theme.motion.easing_move,
     ),
+    id=self.id + "#indicator",
   )
   let rtl = @ui.LayoutDirection::global(app).is_rtl()
   // 进度从起点边填起：从右往左时是右边
@@ -132,7 +132,6 @@ pub impl @ui.RenderOnce for Progress with fn render(self, window, app) {
   let indicator = if self.loading && !app.reduce_motion() {
     indicator
     |> @ui.with_animation(
-      "progress-loading",
       @ui.Animation::new(1000.0).repeat(),
       (d, t) => {
         let start = @ui.ease_in_out(((t - 0.5) / 0.5).clamp(min=0.0, max=1.0))
@@ -150,6 +149,7 @@ pub impl @ui.RenderOnce for Progress with fn render(self, window, app) {
           d.right_relative(end)
         }
       },
+      id="progress-loading",
     )
   } else if self.loading {
     // 减少动态效果：不扫动，停在中间一段
@@ -228,8 +228,8 @@ pub impl @ui.RenderOnce for Skeleton with fn render(self, _window, _app) {
   }
   block
   |> @ui.with_animation(
-    "skeleton",
     @ui.Animation::new(2000.0).repeat().with_easing(@ui.bounce(@ui.ease_in_out)),
     (d, t) => d.opacity(1.0 - t * 0.5),
+    id="skeleton",
   )
 }

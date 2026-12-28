@@ -355,6 +355,7 @@ fn[T] Page::layer(
   child : @ui.AnyElement?,
   x : Float,
   y : Float,
+  flying : Array[String],
 ) -> @ui.Div {
   @ui.div()
   .id("page-\{self.serial}")
@@ -362,13 +363,14 @@ fn[T] Page::layer(
   .top(0)
   .left(0)
   .size_full()
-  .child(self.snapshot.layer(child, x, y))
+  .child(self.snapshot.layer(child, x, y, flying))
 }
 
 ///|
 /// 只构建业务栈顶。被覆盖的页面和离场页使用上次的绘制结果。
 /// `on_back` 同步执行应用的返回守卫及出栈，返回是否接受。取消不触发它。
 /// `on_released` 在移除页面的最后一次转场结束后调用一次。
+/// 两页里标签相同的 `@ui.shared_element` 在转场和侧滑返回时从一页的位置飞到另一页的。
 pub fn[T : Eq] Navigation::render(
   self : Navigation[T],
   window : @ui.Window,
@@ -434,19 +436,40 @@ pub fn[T : Eq] Navigation::render(
     } else {
       None
     }
-    return root
-      .child(m.below.layer(None, -x * (1 - t) / 3, 0))
-      .child(
+    // 进场的页面第一帧才录下来，那时它还在屏幕外，共享元素从第二帧开始飞
+    let flying = shared_tags(m.front.snapshot, m.below.snapshot)
+    root.child(m.below.layer(None, -x * (1 - t) / 3, 0, flying)) |> ignore
+    root
+    .child(
+      @ui.div()
+      .absolute()
+      .top(0)
+      .left(0)
+      .size_full()
+      .bg(@scene.rgba(0x00000033U))
+      .opacity(1 - t),
+    )
+    .child(m.front.layer(entering, x * t, y, flying))
+    |> ignore
+    if !flying.is_empty() {
+      root.child(
         @ui.div()
         .absolute()
         .top(0)
         .left(0)
         .size_full()
-        .bg(@scene.rgba(0x00000033U))
-        .opacity(1 - t),
+        .child(
+          @ui.AnyElement::new(FlightLayer::{
+            front: m.front.snapshot,
+            below: m.below.snapshot,
+            flying,
+            progress: 1 - t,
+          }),
+        ),
       )
-      .child(m.front.layer(entering, x * t, y))
-      .child(@ui.div().absolute().top(0).left(0).size_full().occlude())
+      |> ignore
+    }
+    return root.child(@ui.div().absolute().top(0).left(0).size_full().occlude())
   }
   root.child(
     @ui.div()

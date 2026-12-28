@@ -63,7 +63,6 @@ pub fn dropdown_popup(
 ) -> @ui.Positioner {
   let animated = surface
     |> @ui.with_animation(
-      id,
       @ui.Animation::new(dropdown_enter_duration).with_easing(
         @ui.ease_out_cubic,
       ),
@@ -73,6 +72,7 @@ pub fn dropdown_popup(
           .opacity(delta)
         popover_shadow(surface, strength=delta * delta * delta)
       },
+      id~,
     )
   let positioner = @ui.Positioner::side()
     .placement(Bottom)

@@ -486,7 +486,6 @@ fn tooltip_overlay(
         )
       @ui.with_animation(
         @ui.div().flex().flex_row().items_start().overflow_hidden().child(inner),
-        "tooltip-slide-\{epoch}",
         @ui.Animation::new(tooltip_slide_duration).with_easing(
           @ui.ease_in_out_cubic,
         ),
@@ -503,13 +502,13 @@ fn tooltip_overlay(
             None => outer.w(s.from_size.0).h(s.from_size.1)
           }
         },
+        id="tooltip-slide-\{epoch}",
       )
     }
     Some(_) => content
     None =>
       @ui.with_animation(
         @ui.div().child(content),
-        "tooltip-enter-\{epoch}",
         @ui.Animation::new(tooltip_enter_duration).with_easing(
           @ui.ease_out_cubic,
         ),
@@ -520,6 +519,7 @@ fn tooltip_overlay(
           )
           wrapper.opacity(t).translate(dx, dy)
         },
+        id="tooltip-enter-\{epoch}",
       )
   }
   @ui.AnyElement::new(

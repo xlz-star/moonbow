@@ -278,6 +278,10 @@ struct Window {
   /// 跨帧保存的元素状态（动画、过渡、弹簧等），见 `element_state.mbt`
   mut element_states : @hashmap.HashMap[String, ElementState]
   mut next_element_states : @hashmap.HashMap[String, ElementState]
+  /// 已经报告过共用的动画状态的键，见 `motion_id.mbt`
+  shared_motions : @hashset.HashSet[String]
+  /// 共享元素这一帧的位置和正在飞的，见 `shared_element.mbt`
+  shared : SharedElements
   /// 视图缓存，见 `view_cache.mbt`
   caches : ViewCaches
   /// 预绘制时登记检查记录，见 `inspect.mbt`
@@ -408,6 +412,8 @@ pub fn Window::new(app : App) -> Window {
     next_frame_at: None,
     element_states: @hashmap.HashMap([]),
     next_element_states: @hashmap.HashMap([]),
+    shared_motions: @hashset.HashSet([]),
+    shared: SharedElements::new(),
     caches: ViewCaches::new(),
     inspecting: false,
     inspect_records: [],
@@ -692,6 +698,7 @@ fn Window::draw_frame(
   self.text_styles.push(default_text.scaled_to(self.app.text_scale))
   self.begin_interaction_frame()
   self.platform_views.entries.clear()
+  self.shared.begin_frame()
   self.begin_selection_frame()
   let previous = self.gestures.target
   self.gestures.target = None
@@ -720,12 +727,15 @@ fn Window::draw_frame(
   self.prepaint_deferred()
   self.prepaint_selection_layer(selection)
   self.prepaint_drag_preview(preview)
+  // 共享元素这一帧都在哪里已经清楚，绘制阶段据此决定原地画还是在途中
+  self.resolve_shared_elements()
   // 命中区域已登记完，绘制阶段据此判断悬停
   let hovered = self.hit_test(self.mouse_position)
   self.redraw_stale_hover(hovered)
   self.hovered = hovered
   root.paint(self)
   self.paint_deferred()
+  self.paint_shared_flights()
   self.paint_selection_layer(selection)
   self.paint_drag_preview(preview)
   self.finish_platform_views()

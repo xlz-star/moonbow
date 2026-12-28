@@ -257,7 +257,6 @@ fn sync_badge() -> @ui.Div {
   .child(
     @ui.div().size(8.0).rounded(4.0).bg(success)
     |> @ui.with_animation(
-      "sync-pulse",
       @ui.Animation::new(1600.0)
       .repeat()
       .with_easing(@ui.pulsating_between(0.3, 1.0)),

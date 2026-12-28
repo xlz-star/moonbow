@@ -364,7 +364,7 @@ pub impl @ui.RenderOnce for HoverCard with fn render(self, window, app) {
       container.a11y_merge_descendants() |> ignore
     }
   }
-  let sample = @ui.Presence::new(self.id + "#presence", open)
+  let sample = @ui.Presence::new(open, id=self.id + "#presence")
     .with_transition(
       @ui.Transition::new(popover_motion_duration).with_easing(
         Custom(@ui.ease_out_cubic),

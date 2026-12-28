@@ -375,7 +375,6 @@ pub impl @ui.RenderOnce for Carousel with fn render(self, window, app) {
   let base = Float::from_int(state.virtual_index.to_int())
   let target = if state.dragging { base - drag_pages } else { base }
   let position = window.transition(
-    "\{self.id}#position",
     target,
     if state.dragging {
       @ui.Transition::new(0.0)
@@ -384,6 +383,7 @@ pub impl @ui.RenderOnce for Carousel with fn render(self, window, app) {
         theme.motion.easing_move,
       )
     },
+    id="\{self.id}#position",
   )
   // ---- 自动播放 ----
   let paused = state.dragging ||

@@ -193,13 +193,13 @@ pub impl @ui.RenderOnce for Switch with fn render(self, window, app) {
   let inset : Float = 2.0
   let radius = if theme.radius >= 4.0 { height } else { theme.radius }
   let thumb_x = window.spring(
-    self.id + "#thumb",
     if checked {
       width - thumb_size - inset * 2.0
     } else {
       0.0
     },
     theme.motion.spring_move,
+    id=self.id + "#thumb",
   )
   // 滑块停在起点边，往终点边滑
   let track = h_flex()

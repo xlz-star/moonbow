@@ -303,9 +303,9 @@ fn TabBarState::advance_reveal(
   let policy = Theme::global().motion.spring_move
   if target.last is None {
     // 从标签条现在的位置出发，而不是上一次滚动停下的地方
-    window.spring(spring_id, offset, policy.with_travel(false)) |> ignore
+    window.spring(offset, policy.with_travel(false), id=spring_id) |> ignore
   }
-  let x = window.spring(spring_id, target.to, policy)
+  let x = window.spring(target.to, policy, id=spring_id)
   scroll.handle.scroll_to_x(x)
   self.reveal = if x != target.to {
     Some({ to: target.to, last: Some(x), })
