@@ -635,6 +635,48 @@ test "animated_list：moving 只在滑动时调用，交叉时是 1，两头平�
 }
 
 ///|
+test "animated_list：几项同时滑动时，挪得最远的画在最上面，途中不换；一样远的按列表顺序" {
+  let s = stage()
+  let list = (items : Array[Int32]) => {
+    @ui.div()
+    .w(100.0)
+    .child(
+      @ui.animated_list(
+        items,
+        i => "\{i}",
+        i => @ui.div().h(20.0).bg(color(i.reinterpret_as_uint())).into_any(),
+        transition=even(100.0),
+        moving=(item, t) => item.bg(color(50).opacity((t * 4.0).min(1.0))),
+      ),
+    )
+  }
+  let order = () => {
+    let found = []
+    for quad in s.window.scene().quads() {
+      for i in 1..<5 {
+        if quad.background == Solid(color(i.reinterpret_as_uint())) {
+          found.push(i)
+        }
+      }
+    }
+    found
+  }
+  s.draw(list([1, 2, 3, 4]))
+  // 把第三项提到最前面：它挪 40，让位的两项各挪 20，第四项不动
+  s.draw(list([3, 1, 2, 4]))
+  for _ in 0..<9 {
+    s.draw(list([3, 1, 2, 4]), ms=10.0)
+    assert_eq(order(), [4, 1, 2, 3])
+  }
+  s.draw(list([3, 1, 2, 4]), ms=20.0)
+  assert_eq(order(), [3, 1, 2, 4])
+  // 从最前面放到第三位也一样
+  s.draw(list([1, 2, 3, 4]))
+  s.draw(list([1, 2, 3, 4]), ms=50.0)
+  assert_eq(order(), [4, 1, 2, 3])
+}
+
+///|
 test "hold_motion：期间动画的时间不走，之后接着走；定时器照常，可以嵌套" {
   let r = rig()
   let target : Ref[Float] = Ref(0.0)

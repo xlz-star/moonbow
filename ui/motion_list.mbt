@@ -114,7 +114,9 @@ priv struct AnimatedList {
 ///   `scale`、`translate`；进度到 1 之后不再调用。
 /// - `moving` 给正在滑动的项加效果，参数是幅度：离开原位时从 0 升到 1，快到时落回 0，
 ///   停着时不调用。换位的项会互相穿过，自己没有底色时文字会叠在一起，给它垫一层：
-///   `moving=(item, t) => item.bg(paper.opacity(t))`。滑动中的项画在其余的上面。
+///   `moving=(item, t) => item.bg(paper.opacity((t * 4.0).min(1.0)))`，乘 4 让底色一动
+///   就变实，否则起步和快停下时会透出下面的字。滑动中的项画在其余的上面，挪得最远的在
+///   最上层。
 /// - `resize=false` 时列表的高度直接变化。容器自己定了高度或能滚动时传 `false`。
 ///
 /// 第一次出现时已有的项不播放动画。每一项每帧都会构建，适合几十到几百项；更长的列表
@@ -311,23 +313,35 @@ impl Element for AnimatedList with fn prepaint(self, bounds, window) {
 }
 
 ///|
-/// 滑动中的项画在其余的上面。只换绘制的顺序：布局已经算完，读屏的顺序在预绘制时定。
+/// 滑动中的项画在其余的上面，这次挪得最远的在最上层：把一行提到最前面时，它盖住让位的
+/// 各行，而不是被它们盖住。按整段距离排，途中不会换上下层；一样远的保持列表里的顺序。
+/// 只换绘制的顺序：布局已经算完，读屏的顺序在预绘制时定。
 fn AnimatedList::raise_moving(self : AnimatedList) -> Unit {
   guard self.state is Some(state) else { return }
   let children = self.container.children
-  let raised = []
+  // （距离的平方，在列表里的下标，元素）
+  let raised : Array[(Float, Int32, AnyElement)] = []
   let mut kept = self.first
   for i, item in state.items {
     let child = children[self.first + i]
-    if item.offset.x != 0.0 || item.offset.y != 0.0 {
-      raised.push(child)
+    let { x, y, } = item.offset
+    if x != 0.0 || y != 0.0 {
+      raised.push((x * x + y * y, i, child))
     } else {
       children[kept] = child
       kept += 1
     }
   }
-  for child in raised {
-    children[kept] = child
+  raised.sort_by((a, b) => {
+    let by_distance = a.0.compare(b.0)
+    if by_distance != 0 {
+      by_distance
+    } else {
+      a.1.compare(b.1)
+    }
+  })
+  for entry in raised {
+    children[kept] = entry.2
     kept += 1
   }
 }
