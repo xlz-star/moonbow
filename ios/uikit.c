@@ -320,6 +320,9 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   UIContentSizeCategory _contentSize;
   // 画布铺满屏幕时量键盘用：从键盘上沿到屏幕底边
   UIView *_keyboard;
+  // 键盘开着时接键盘参考线的约束；铺满屏幕时另有一条在键盘收起后接安全区底边，见 setKeyboardHidden:
+  NSLayoutConstraint *_docked, *_resting;
+  BOOL _keyboardHidden;
 }
 
 - (UIView *)surface { return _surface; }
@@ -353,12 +356,14 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     _keyboard.userInteractionEnabled = NO;
     _keyboard.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view insertSubview:_keyboard belowSubview:_surface];
+    _docked = [_keyboard.topAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor];
+    _resting = [_keyboard.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];
     [NSLayoutConstraint activateConstraints:@[
       [_surface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
       [_surface.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
       [_surface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
       [_surface.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-      [_keyboard.topAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+      _docked,
       [_keyboard.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
       [_keyboard.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
       [_keyboard.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -367,11 +372,12 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *bottom = [_surface.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
     bottom.priority = UILayoutPriorityDefaultHigh;
+    _docked = [_surface.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor];
     [NSLayoutConstraint activateConstraints:@[
       [_surface.topAnchor constraintEqualToAnchor:safe.topAnchor],
       [_surface.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
       [_surface.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-      [_surface.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+      _docked,
       bottom,
     ]];
   }
@@ -691,8 +697,30 @@ void gpui_mobile_sync_editor(int32_t focus, moonbit_string_t text, int32_t chang
   event(ScrollEnd, _anchor.x, _anchor.y, 0, 0);
 }
 
+// 键盘完全收起时不看键盘参考线，直接接安全区底边。输入框带工具栏（inputAccessoryView）时，键盘收起后
+// UIKit 的参考线停在工具栏的高度，不回到安全区底边，会被当成键盘还开着。通知在键盘的动画里发出，
+// 这里改约束并立刻布局，画布跟着同一段动画走。
+- (void)setKeyboardHidden:(BOOL)hidden {
+  if (hidden == _keyboardHidden) return;
+  _keyboardHidden = hidden;
+  // 先停用再启用，两条不会同时生效
+  (hidden ? _docked : _resting).active = NO;
+  (hidden ? _resting : _docked).active = YES;
+  [self.view layoutIfNeeded];
+}
+
 - (void)keyboardWillChange:(NSNotification *)note {
-  _keyboardUntil = CACurrentMediaTime() + [note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue] + 0.1;
+  UIScreen *screen = self.view.window.screen;
+  if (screen) {
+    // 接着实体键盘时只剩工具栏露在屏幕里，仍然算开着
+    CGRect end = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    end = [self.view convertRect:end fromCoordinateSpace:screen.coordinateSpace];
+    [self setKeyboardHidden:!CGRectIntersectsRect(end, self.view.bounds)];
+  }
+  // 带工具栏的键盘收起时，通知里的时长是 0，动画照常在跑：时长取通知所在的动画
+  NSTimeInterval duration = MAX([note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue],
+                                UIView.inheritedAnimationDuration);
+  _keyboardUntil = CACurrentMediaTime() + duration + 0.1;
   [self wake];
 }
 

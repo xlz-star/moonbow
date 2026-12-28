@@ -133,6 +133,11 @@ GPUIPlatformViews.register("webview") { context in      // context.id / kind / c
 宽度同时在变（旋转）、拿不到呈现层时直接用最终尺寸。图层的 `contentsGravity` 设为靠左上（`internal/native_gpu/metal.c`），
 尺寸和画面差一帧时露出窗口底色而不是拉伸。
 
+键盘完全移出屏幕时（`UIKeyboardWillChangeFrameNotification` 的终点和视图没有交集），画布不再看 `keyboardLayoutGuide`，直接接
+安全区底边（`setKeyboardHidden:`）。输入框带工具栏（`inputAccessoryView`，数字和小数键盘的“完成”“下一项”）时，键盘收起后这条
+参考线会停在工具栏的高度，不回到安全区底边。这时通知里的动画时长也是 0，时长改取 `UIView.inheritedAnimationDuration`。
+改了这里之后运行 `sh tools/ios_keyboard_check/run.sh`，它在模拟器上轮流弹出、收起三种键盘，铺满屏幕与否各检查一遍。
+
 ## 窗口底色
 
 应用用 `Window::set_background(color)` 在运行中换底色（画廊在 `KitGallery::render` 里按主题设）。框架在 `frame` 里、提交画面之前
