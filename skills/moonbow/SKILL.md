@@ -5,7 +5,7 @@ description: "Build, change, test and ship cross-platform GUI apps in MoonBit wi
 
 # Moonbow
 
-Written for framework 0.13.x and CLI 0.14.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
+Written for framework 0.14.x and CLI 0.15.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
 
 ## Look things up, do not guess
 
@@ -31,7 +31,7 @@ The docs are in Chinese. Full signatures of a package are in `$D/<package>/pkg.g
 | Keyboard, focus, shortcuts | README chapter 6, `$D/docs/keymap-and-editing.md` |
 | Lists, scrolling, pull to refresh | README chapter 7, `$D/docs/scrolling.md` |
 | Images and bundled files | `$D/docs/images.md`, `$D/docs/assets.md` |
-| Animation, page transitions | README chapter 9 |
+| Animation in full, page transitions | README chapter 9 |
 | Several windows, tray, menus, file dialogs | `$D/docs/windows.md`, `$D/docs/clipboard-and-files.md`, README chapter 16 |
 | Saving data | `$D/docs/storage.md` |
 | Heavy computation | `$D/docs/worker.md` |
@@ -81,9 +81,33 @@ Pick the callback wrapper by what the event passes:
 - **An area does not scroll:** give `min_h(0.0)` to every flex ancestor between the window and the `overflow_y_scroll` element.
 - **Text runs out of a row instead of wrapping:** give its flex container `min_w(0.0)`, or use `truncate()`.
 - `border(1.0)` alone draws nothing. Add `border_color`.
-- `hover`, `active` and `focus` can change only background, border color and text color.
+- `hover`, `active` and `focus` can change only background, border color and text color. They switch at once. Add `.transition(@ui.Transition::new(150.0))` to fade.
 - Lists: `uniform_list` for equal row heights, `list` for varying heights. Both build only visible rows.
 - Popups drawn by hand need `deferred(...)`, or they are clipped and covered.
+
+## Animation
+
+State stays in plain fields. Animation only smooths how a change is drawn, so there is no controller to create or dispose.
+
+| Goal | Use |
+|---|---|
+| A value that follows state: switch knob, indicator, progress | `window.transition(target, policy)` or `window.spring(target, policy)` in `render`. Both return the value to draw this frame |
+| Fade in on appear, loop forever | `el \|> @ui.with_animation(@ui.Animation::new(200.0), (el, t) => el.opacity(t))` |
+| Something that also animates while leaving | `@ui.Presence::new(open).with_transition(policy).sample(window)`, then draw while `should_render()` |
+| Height follows changing content | `content \|> @ui.animate_size(policy)`, inside the card that has the background |
+| List items added, removed or reordered | `@ui.animated_list(items, item => item.id, item => row(item).into_any())` |
+| A cover that flies from a list to a detail page | `@ui.shared_element(tag, child)` with the same tag in both places. It also follows `@kit.Navigation` and swipe back |
+
+```moonbit nocheck
+let x : Float = window.transition(if self.on { 22.0 } else { 2.0 }, @ui.Transition::new(220.0))
+```
+
+- `policy` is `@ui.Transition::new(ms).with_easing(EaseInOut)`, or `@ui.Spring::new(ms).with_damping(0.8)` for `spring`.
+- **Several animations jump together:** they come from one line of code, in a loop or in a helper called twice, and share one state. Pass `id="row-\{i}"`, or give each parent `div` its own `id`. The log prints `Moonbow: 两个动画在同一帧里共用了一份状态` with the source location.
+- Call `transition` and `spring` on every frame the element exists, not inside an `if` that toggles. A skipped frame resets them.
+- Run code at the end with `on_finish=cx.handler((this, window, cx) => ...)`.
+- In `animated_list`, `render` must use only the item it receives. An item on its way out is no longer in your array.
+- In tests, step through with `t.pump(ms=100.0)` and finish with `t.pump_and_settle()`.
 
 ## Kit
 

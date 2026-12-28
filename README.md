@@ -17,7 +17,7 @@ moonbow run --watch
 
 要链接自己编译的 C、Go、Rust 静态库，在插件清单里写 `static_libs`，各平台、各 ABI 一份，见[接入 C 库](docs/native-libs.md)。
 
-安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.13.x 用它的 0.5.x，0.12.x 用 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.14.x 用它的 0.6.x，0.13.x 用 0.5.x，0.12.x 用 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
@@ -172,7 +172,8 @@ impl @ui.Render for Counter with fn render(self, _window, cx) {
 - **文字**：
   - 排版：塑形，按 UAX #14 折行，富文本，单行截短，双向文字，彩色 emoji。
   - 输入框：单行和多行，支持中文输入法的预编辑、撤销重做和剪贴板，按词移动和双击选词时中文按词典分词。
-- **大界面**：等高和不等高两种虚拟列表、滚动、缓存视图（没变化的子树沿用上一帧的绘制结果）、动画、定时器。
+- **大界面**：等高和不等高两种虚拟列表、滚动、缓存视图（没变化的子树沿用上一帧的绘制结果）、定时器。
+- **动画**：过渡、弹簧、关键帧、进出场、尺寸变化、列表增删换位、共享元素、页面转场和侧滑返回，跟随系统的“减少动态效果”。
 - **图像**：
   - 图片：PNG、JPEG、GIF、BMP、WebP，在后台线程解码。
   - 矢量：SVG、矢量路径，以及 Lucide 图标。
@@ -548,7 +549,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.13.2",
+  "xlz-star/moonbow@0.14.0",
 }
 ```
 
@@ -1501,6 +1502,120 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 
 ### 9. 动画与定时器
 
+按要做的事选：
+
+| 要做的事 | 用什么 |
+|---|---|
+| 开关、选中条、进度这类跟着状态走的值 | `window.transition`；拖动和会连续换目标的用 `window.spring` |
+| 悬停、按下、换主题时颜色渐变 | `Div::transition` |
+| 出现时淡入，一直循环的加载提示 | `with_animation` |
+| 弹层、提示条，消失时也要有动画 | `Presence` |
+| 内容变多变少，高度平滑变化 | `animate_size` |
+| 列表增删、换位 | `animated_list` |
+| 列表里的封面飞到详情页 | `shared_element` |
+| 多段、依次、错开 | `animate_keyframes`、`Sequence`、`Stagger` |
+
+#### 跟着状态走
+
+在 `render` 里把目标值交给窗口，拿回这一帧该画的值。状态照常用普通字段，改了 `notify` 就行，不用管定时器和重绘：
+
+```moonbit
+///|
+/// 开关：滑块位置和轨道颜色都跟着 `on` 过渡。
+struct Switch {
+  mut on : Bool
+}
+
+///|
+impl @ui.Render for Switch with fn render(self, window, cx) {
+  // 换目标时从当前值接着走；中途反向时，用时按已走的比例缩短
+  let knob : Float = window.transition(
+    if self.on { 22.0 } else { 2.0 },
+    @ui.Transition::new(220.0),
+  )
+  let track : @scene.Rgba = window.transition(
+    if self.on { @scene.rgb(0x2563EBU) } else { @scene.rgb(0xCBD5E1U) },
+    @ui.Transition::new(220.0).with_easing(EaseInOut),
+  )
+  @ui.div()
+  .id("switch")
+  .w(48.0)
+  .h(28.0)
+  .rounded(14.0)
+  .bg(track)
+  .on_click(
+    cx.listener((this, _, _, cx) => {
+      this.on = !this.on
+      cx.notify()
+    }),
+  )
+  .child(
+    @ui.div()
+    .absolute()
+    .top(2.0)
+    .left(knob)
+    .size(24.0)
+    .rounded(12.0)
+    .bg(@scene.rgb(0xFFFFFFU)),
+  )
+  .into_any()
+}
+```
+
+- `window.transition(目标, Transition)`：类似 CSS transition，可以设延迟（可以为负）和缓动。`Easing` 支持 CSS 关键字、`cubic_bezier`、`steps` 和 `linear_stops`。
+- `window.spring(目标, Spring)`：换目标时保留速度，被打断的弹簧会拐弯而不是重来。`with_damping` 小于 1 时会过冲。
+- 拖动时用 `with_travel(false)` 让值紧跟手指，松手后换回来，并把手势 `End` 给的速度传给 `velocity`，弹簧就接着手指的速度走：`window.spring(目标, 弹簧.with_travel(!self.dragging), velocity=self.velocity)`。
+- 第一次出现时直接取目标值。想从别的值出发，传 `from=0.0`。
+- 能做动画的值要实现 `Animatable`（拆成若干 `Double` 分量）。`Float`、`Double`、`Point`、`Bounds`、`Rgba`、`MotionTransform` 已经实现。
+
+#### 哪个动画是哪个
+
+元素树每帧重建，框架靠编号认出上一帧的动画。**编号默认是调用处的源码位置，一般不用写。** 只有同一处代码在一帧里用到几次时才要区分：在循环里，或者同一个组件函数在一个父元素下调用了几次。传 `id` 参数，或者给外层元素不同的 `.id(...)`：
+
+```moonbit
+///|
+/// 每一行各有一个进度条。
+fn bars(window : @ui.Window, values : Array[Float]) -> @ui.Div {
+  let column = @ui.div().flex_col().gap(4.0)
+  for i, value in values {
+    let width : Float = window.transition(
+      value * 200.0,
+      @ui.Transition::new(200.0),
+      id="bar-\{i}",
+    )
+    column.child(@ui.div().w(width).h(6.0).bg(@scene.rgb(0x2563EBU)))
+    |> ignore
+  }
+  column
+}
+```
+
+- 忘了区分时，几个动画会共用一份状态，画面来回跳。框架发现后会打印一行 `Moonbow: 两个动画在同一帧里共用了一份状态`，带着源码位置。
+- 编号的路径里带着父元素的 `id` 和视图的实体编号，同一种视图的几个实例互不干扰。
+- 元素还在时每帧都要调用（看不见时也要），某一帧没调用，状态就丢了，下次从头开始。要在元素卸载后保留状态（例如虚拟列表里滚出去的行），用调用方自己持有的 `TransitionState`。
+- 换一个 `id` 就是新的动画，重播就靠它：`id="toast-\{self.generation}"`。
+
+#### 悬停渐变
+
+`.hover(...)`、`.active(...)`、`.focus(...)` 默认立刻切换。加上 `.transition(...)`，背景、边框和文字颜色就平滑变化，`render` 里换了颜色时也一样：
+
+```moonbit
+///|
+fn row(name : String) -> @ui.Div {
+  @ui.div()
+  .id(name)
+  .p(8.0)
+  .rounded(6.0)
+  .hover(s => s.bg(@scene.rgb(0xF1F5F9U)))
+  .transition(@ui.Transition::new(150.0).with_reduced_motion(Continue))
+  .child(name)
+}
+```
+
+只管纯色，渐变背景直接切换。在循环里时元素要有不同的 `id`。
+
+#### 从头播到尾
+
 `with_animation` 每帧按进度 `t`（0 到 1，已经过缓动）调用一次动画函数，画出它返回的元素：
 
 ```moonbit
@@ -1545,7 +1660,6 @@ impl @ui.Render for Toast with fn render(self, _window, _cx) {
       .text_color(@scene.rgb(0xFFFFFFU))
       .child(text)
       |> @ui.with_animation(
-        "toast-in",
         @ui.Animation::new(250.0).with_easing(@ui.ease_out_quint),
         (toast, t) => toast.opacity(t),
       ),
@@ -1556,84 +1670,114 @@ impl @ui.Render for Toast with fn render(self, _window, _cx) {
 }
 
 ///|
-/// 一直在呼吸的状态点。
+/// 一直在呼吸的状态点。变化很慢，每秒画 30 次就够。
 fn live_dot() -> @ui.AnyElement {
   @ui.div().size(8.0).rounded(4.0).bg(@scene.rgb(0x22C55EU))
   |> @ui.with_animation(
-    "live-dot",
     @ui.Animation::new(1600.0)
     .repeat()
+    .with_max_fps(30.0)
     .with_easing(@ui.pulsating_between(0.3, 1.0)),
     (dot, t) => dot.opacity(t),
   )
 }
 ```
 
-**动画**：
-
-- 第二个参数是动画的 `id`，接在父元素的编号路径后面，用来跨帧记住动画开始的时间。某一帧没画到它，下次出现时会从头播放。
-- `Animation::new(毫秒)` 默认只播一次，`repeat()` 改成循环播放。
+- `Animation::new(毫秒)` 默认只播一次，`repeat()` 改成循环播放。`repeat_synced()` 循环时取整个应用共用的时钟，先后出现的几个加载图标转得一样。
+- `with_max_fps(30.0)` 限制它每秒让窗口重画几次。一直循环的动画会让窗口一直重画，变化慢的限到 30 左右能省不少电。
 - 缓动函数有 `linear`、`quadratic`、`ease_in_out`、`ease_out_quint`、`bounce(...)`、`pulsating_between(min, max)`。
 - `with_animations` 按顺序播放几段动画。
+- 中途不能换终点，某一帧没画到它，下次出现时会从头播放。
 
-**跟着目标走的动画**（移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的 Base Motion）：`with_animation` 从头播到尾，中途不能换终点。状态在动画途中可能再变时（开关、选中指示条、展开收起），在 `render` 里把目标值交给窗口，拿回这一帧该画的值：
+#### 进场、退场和播完回调
+
+- `Presence::new(在不在).with_transition(...).sample(window)`：退场动画播完才卸载。要先采样，再按 `should_render()` 决定画不画，用 `progress` 设不透明度、位移。
+- `window.animate_keyframes(Keyframes, Timing)`：多段关键帧，`Timing` 设延迟、播放次数和方向。
+- `Sequence::new(起点).with_step(目标, Transition)...sample(window)` 依次播放几步；`Stagger` 按下标算错开的延迟。
+- 播完要做点什么时：`transition`、`spring`、`animate_keyframes` 和 `with_animation` 传 `on_finish=cx.handler((this, window, cx) => ...)`，`Sequence` 用 `.on_finish(...)`；`Presence::on_finish` 多给一个在不在场，用 `cx.listener((this, present, window, cx) => ...)`。每次到达目标调用一次，中途换目标的不算，循环播放的不调用。
+
+#### 尺寸和列表
+
+内容变多变少时，用 `animate_size` 包住它，占的高度平滑变化，后面的元素跟着移动。增删、换位的列表用 `animated_list`，照常改数组就行：
 
 ```moonbit
 ///|
-/// 开关：滑块位置和轨道颜色都跟着 `on` 过渡。
-struct Switch {
-  mut on : Bool
+struct Todo {
+  id : Int32
+  title : String
 }
 
 ///|
-impl @ui.Render for Switch with fn render(self, window, cx) {
-  // 换目标时从当前值接着走；中途反向时，用时按已走的比例缩短
-  let knob : Float = window.transition(
-    "knob",
-    if self.on { 22.0 } else { 2.0 },
-    @ui.Transition::new(220.0),
+struct Todos {
+  mut items : Array[Todo]
+}
+
+///|
+impl @ui.Render for Todos with fn render(self, _window, cx) {
+  @ui.animated_list(
+    self.items,
+    todo => "\{todo.id}", // 稳定的编号，不要用下标
+    todo => {
+      @ui.div()
+      .id("row")
+      .p(8.0)
+      .on_click(
+        cx.listener((this, _, _, cx) => {
+          this.items = this.items.filter(other => other.id != todo.id)
+          cx.notify()
+        }),
+      )
+      .child(todo.title)
+      .into_any()
+    },
+    container=@ui.div().flex_col().gap(4.0),
+    effect=(item, t) => item.opacity(t).scale(0.95 + 0.05 * t),
   )
-  let track : @scene.Rgba = window.transition(
-    "track",
-    if self.on { @scene.rgb(0x2563EBU) } else { @scene.rgb(0xCBD5E1U) },
-    @ui.Transition::new(220.0).with_easing(EaseInOut),
-  )
-  @ui.div()
-  .id("switch")
-  .w(48.0)
-  .h(28.0)
-  .rounded(14.0)
-  .bg(track)
-  .on_click(
-    cx.listener((this, _, _, cx) => {
-      this.on = !this.on
-      cx.notify()
-    }),
-  )
-  .child(
-    @ui.div()
-    .absolute()
-    .top(2.0)
-    .left(knob)
-    .size(24.0)
-    .rounded(12.0)
-    .bg(@scene.rgb(0xFFFFFFU)),
-  )
-  .into_any()
 }
 ```
 
-- `window.transition(id, 目标, Transition)`：类似 CSS transition，可以设延迟（可以为负）和缓动。`Easing` 支持 CSS 关键字、`cubic_bezier`、`steps` 和 `linear_stops`。
-- `window.spring(id, 目标, Spring)`：换目标时保留速度，被打断的弹簧会拐弯而不是重来。`with_damping` 小于 1 时会过冲。
-- `window.animate_keyframes(id, Keyframes, Timing)`：多段关键帧，`Timing` 设延迟、播放次数和方向。
-- `Presence::new(id, 在不在).sample(window)`：退场动画播完才卸载。要先采样，再按 `should_render()` 决定画不画。
-- `Sequence` 依次播放几步；`Stagger` 按下标算错开的延迟；`motion_reveal(id, 进度, 内容)` 量出内容高度后按进度展开。
-- 能做动画的值要实现 `Animatable`（拆成若干 `Double` 分量）。`Float`、`Double`、`Point`、`Bounds`、`Rgba`、`MotionTransform` 已经实现。
-- 状态按 id 跨帧记住，路径里带着父元素的 `id` 和视图的实体编号，同一种视图的几个实例互不干扰。元素还在时每帧都要调用（看不见时也要），某一帧没调用，状态就丢了。要在元素卸载后保留状态（例如虚拟列表里滚出去的行），用调用方自己持有的 `TransitionState`。
+- 新来的项按 `effect` 出现，删掉的在原处消失（这期间点不到），其余的滑到新位置。`container` 换成横排、折行也可以。
+- 画一项的函数只用传进来的那一项，不要再按下标取数据：退场中的项已经不在数组里了。
+- 每一项每帧都会构建，适合几十到几百项。更长的列表用[虚拟列表](#7-列表与滚动)，它们没有增删动画。
+- `animate_size` 包在有背景的卡片里面，卡片的底边才会跟着动。传 `width=true` 时宽度也过渡。
+- `motion_reveal(进度, 内容)` 按自己给的进度展开，适合还要带动别的东西（箭头旋转）的折叠面板。
+
+#### 共享元素
+
+两处放标签相同的 `shared_element`，从一处换到另一处时它就从旧位置飞到新位置，大小和圆角跟着变，途中画在最上层：
+
+```moonbit
+///|
+/// 列表里的缩略图。
+fn thumbnail(id : String, source : @ui.ImageSource) -> @ui.AnyElement {
+  @ui.shared_element(
+    "cover-\{id}",
+    @ui.img(source).size(48.0).rounded(8.0),
+    radius=8.0,
+  )
+}
+
+///|
+/// 详情页顶部的大图。
+fn banner(id : String, source : @ui.ImageSource) -> @ui.AnyElement {
+  @ui.shared_element("cover-\{id}", @ui.img(source).w_full().h(220.0))
+}
+```
+
+- 放在 `kit` 的 `Navigation` 的两个页面里时，跟着页面转场和侧滑返回一起走，手指拖到哪就飞到哪，不用另外设置。
+- 没有换页，只是 `if` 切换两种界面，或者详情盖在列表上面时也会飞，时长用 `transition` 设。
+- 途中的内容等比放大到盖满当时的范围，两边长宽比不同也不变形。页面转场时两页的内容叠化，其余时候画终点那边的。
+- 滚动引起的移动不会飞。两处由同一个辅助函数画出来、大小又差不多时，给外层元素不同的 `.id(...)`，否则认不出换了地方。
+- 标签在一个页面里要唯一。飞不到另一个系统窗口（超出窗口的弹层）里去。
+
+#### 减少动态效果
+
 - `app.reduce_motion()` 跟随系统的“减少动态效果”设置，启动时和窗口回到前台时读取。打开时位移类动画直接到终点；`with_animation` 只播一次的停在终点，循环的停在起点；用 `Transition::with_reduced_motion(Continue)` 的淡入淡出照常播放。应用自己调用过 `set_reduce_motion` 后，就不再跟随系统。
 - `app.reduce_transparency()` 跟随系统的“降低透明度”设置，改变时重绘，用 `set_reduce_transparency` 自己接管。为真时把 `backdrop_blur`、`liquid_glass` 换成不透明的底色，框架不会自动换。对应的系统设置：macOS 和 iOS“降低透明度”（iOS 打开“增强对比度”也算）、Android“高对比度文字”、Windows 关掉“透明效果”、浏览器 `prefers-reduced-transparency`；Linux 和鸿蒙没有应用能读到的设置，总是 `false`。
 
-**变换**：`translate`、`scale`、`rotate`、`transform` 以元素中心为原点做平移、缩放、旋转，只影响绘制和鼠标命中，不影响布局。旋转后的命中区域按实际形状判断，鼠标事件的位置会换回元素自己的坐标。`motion_transform(MotionTransform)` 一次套上平移、旋转、缩放和不透明度，配合 `transition` 或 `spring` 做组合动画。完整的演示见 `examples/motion`。
+#### 变换
+
+`translate`、`scale`、`rotate`、`transform` 以元素中心为原点做平移、缩放、旋转，只影响绘制和鼠标命中，不影响布局。旋转后的命中区域按实际形状判断，鼠标事件的位置会换回元素自己的坐标。`motion_transform(MotionTransform)` 一次套上平移、旋转、缩放和不透明度，配合 `transition` 或 `spring` 做组合动画。完整的演示见 `examples/motion`。
 
 #### 页面转场与交互式返回
 
@@ -3134,7 +3278,7 @@ fn machine_prefix() -> Bytes? {
 
 | 包 | 内容 |
 |---|---|
-| `ui` | `App`、实体、上下文和效果队列；元素（`div`、`text`、`styled_text`、`svg`、`canvas`、`img`、`view`、`component`、`deferred`、`cached_view`、`motion_reveal`、`platform_view`）；样式（含渐变背景、横向滚动、文字对齐和不折行）和变换、组悬停、动画（过渡、弹簧、关键帧、进出场、减少动态效果）、虚拟列表、定时器；输入事件、多指手势、带类型的拖放、焦点（含 `:focus-visible`、焦点事件、焦点陷阱）、按 id 跨帧保存的状态、动作和按键绑定（上下文谓词、多键序列、来源优先级、`NoAction`、`unbind`、向外传递）；弹层定位 `Positioner`；读屏语义和公告；界面语言、全局布局方向和逻辑样式；系统外观；菜单栏、托盘和通知的数据模型；`TextInput`；`Window` |
+| `ui` | `App`、实体、上下文和效果队列；元素（`div`、`text`、`styled_text`、`svg`、`canvas`、`img`、`view`、`component`、`deferred`、`cached_view`、`motion_reveal`、`platform_view`）；样式（含渐变背景、横向滚动、文字对齐和不折行）和变换、组悬停、动画（过渡、弹簧、关键帧、进出场、尺寸、列表增删、共享元素、减少动态效果）、虚拟列表、定时器；输入事件、多指手势、带类型的拖放、焦点（含 `:focus-visible`、焦点事件、焦点陷阱）、按 id 跨帧保存的状态、动作和按键绑定（上下文谓词、多键序列、来源优先级、`NoAction`、`unbind`、向外传递）；弹层定位 `Positioner`；读屏语义和公告；界面语言、全局布局方向和逻辑样式；系统外观；菜单栏、托盘和通知的数据模型；`TextInput`；`Window` |
 | `kit` | 组件库：gpui-kit 的主题（配色令牌、浅色和深色、跟随系统）和组件，见[教程第 15 节](#15-组件库kit) |
 | `kit/editor` | 纯文本和代码编辑器，共用文本、选区、输入法、撤销和查找替换逻辑 |
 | `i18n` | 语言区域和匹配、复数规则，数字、日期、相对时间和列表的格式化，不依赖界面，见[国际化](docs/i18n.md) |
@@ -3188,7 +3332,7 @@ fn machine_prefix() -> Bytes? {
 | `ios_todo` | iPhone、iPad 上的待办，轻点输入框唤起键盘，轻点空白处收起 | `scripts/ios.sh run` |
 | `ios_bench` | iOS 模拟器 Release 下的[待办场景构建与原生调用测评](#移动端性能测评) | `sh tools/ios_bench/run.sh` |
 | `platform_input` | 拖放文件、剪贴板图片、通知、Dock 角标、窗口前台状态 | `moon run examples/platform_input --target native` |
-| `motion_window` | 动画演示：弹簧、过渡、进出场、关键帧、依次播放、错开延迟、展开、变换 | `moon run examples/motion_window --target native` |
+| `motion_window` | 动画演示：弹簧、过渡、进出场、关键帧、依次播放、错开延迟、展开、变换、悬停渐变、尺寸、增删换位、共享元素 | `moon run examples/motion_window --target native` |
 | `kit_window` | 组件库展示页：二十二页演示，标题栏中间的标签栏切换，右上角切换浅色、深色主题 | `moon run examples/kit_window --target native` |
 | `web_kit_gallery`、`android_kit_gallery` | 同一份组件库展示页，在浏览器和 Android 上运行 | `scripts/web.sh serve examples/web_kit_gallery 8000`、`scripts/android.sh run examples/android_kit_gallery` |
 | `web_counter`、`web_lab` | 浏览器里的计数器；文本框、密码框、多指手势和拖放文件的验收页 | `scripts/web.sh serve examples/web_counter 8000` |
@@ -3332,6 +3476,6 @@ Apache-2.0，见 [LICENSE](https://github.com/xlz-star/moonbow/blob/main/LICENSE
 - `vendor/chicle`、`vendor/window`、`vendor/moon_cosmic`、`vendor/moon_swash`：Apache-2.0，各自目录里有上游的 `LICENSE`。
 - `vendor/wuffs`：Apache-2.0 或 MIT 双许可。
 - `icons/` 里内嵌的 Lucide 图标：ISC 许可（`icons/LICENSE`）。
-- `ui` 里的动画（`easing.mbt`、`timing.mbt`、`motion*.mbt`）移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的 `gpui-base`（Apache-2.0，Longbridge），弹簧的解析解移植自 [gpui-ce](https://github.com/gpui-ce/gpui-ce) 的 `spring.rs`（Apache-2.0）。
+- `ui` 里的动画（`easing.mbt`、`timing.mbt`、`motion.mbt`、`motion_lifecycle.mbt`、`motion_reveal.mbt`）移植自 [gpui-kit](https://github.com/longbridge/gpui-kit) 的 `gpui-base`（Apache-2.0，Longbridge），弹簧的解析解移植自 [gpui-ce](https://github.com/gpui-ce/gpui-ce) 的 `spring.rs`（Apache-2.0）。
 - `kit` 移植自 gpui-kit 的 `gpui-component`（Apache-2.0，Longbridge）；默认主题和 Tailwind 调色板由它的 `default-theme.json`、`default-colors.json` 生成。
 - `kit/editor` 的部分实现来自 mdp（MIT，Eric Hamiter）和 GPUI Notepad（MIT，Ashutosh Swamy）的移植版，许可见 `kit/editor/LICENSE-mdp` 和 `kit/editor/LICENSE-notepad`。

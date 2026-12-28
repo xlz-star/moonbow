@@ -84,4 +84,4 @@
 - 最近一帧还在显示的从不淘汰，即使超限，包括沿用上一帧结果的缓存视图。
 - 移动端收到系统的内存警告时，清掉所有没在显示的图片。应用也可以自己调用 `App::clear_unused_images()`。
 
-自己录制和重放场景时，用 `Window::record_paint` 和 `Window::replay_recording`，不要直接用 `Scene::record_since`、`Scene::replay`：前者持有用到的图片，隔多久重放都不会空白。`kit` 的 `PageSnapshot` 就是这样做的。录制持有的像素在图片被淘汰后不计入上限，录制释放时一起释放。
+自己录制和重放场景时，用 `Window::record_paint`（或 `Window::capture_paint`）和 `Window::replay_recording`，不要直接用 `Scene::record_since`、`Scene::replay`：前者持有用到的图片，隔多久重放都不会空白。`kit` 的 `PageSnapshot` 就是这样做的。录制持有的像素在图片被淘汰后不计入上限，录制释放时一起释放。

@@ -2,6 +2,26 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
+## 框架 0.14.0、CLI 0.15.0（2026-12-28）
+
+**升级前先看**
+
+- 动画的 `id` 从第一个参数挪到了末尾，并且可以不写，默认用调用处的源码位置。涉及 `Window::transition`、`transition_with_status`、`spring`、`animate_keyframes`，以及 `with_animation`、`with_animations`、`motion_reveal`、`Presence::new`、`Sequence::new`。原来的 `window.transition("knob", x, policy)` 改成 `window.transition(x, policy)`；在循环里或者 `id` 带着代数的，改成 `window.transition(x, policy, id="row-\{i}")`。漏改的编译时会报错。
+- 清单里写着 `<0.14.0` 的第三方插件要换成适配的版本，否则构建时报版本范围不符。`moonbow_secure_storage` 用 0.6.0，`moonbow_webview` 用 0.2.0，接口不变。
+
+**新增**
+
+- `Div::transition`：悬停、按下、焦点等状态样式切换，以及 `render` 里换颜色时，背景、边框和文字颜色平滑变化。
+- `animated_list`：增删、换位带动画的列表，照常改数组就行。
+- `animate_size`：内容变多变少时，占的高度（和宽度）平滑变化。
+- `shared_element`：同一样东西从一处飞到另一处。放在 `kit` 的 `Navigation` 的两个页面里时，跟着转场和侧滑返回一起走。
+- 播完回调：`transition`、`spring`、`animate_keyframes`、`with_animation` 的 `on_finish`，以及 `Presence::on_finish`、`Sequence::on_finish`。
+- `Window::spring` 的 `velocity`：拖动松手时接上手指的速度。`transition` 和 `spring` 的 `from`：第一次出现时从别的值出发。
+- `Animation::repeat_synced` 让先后出现的循环动画节奏一致，`Animation::with_max_fps` 限制循环动画每秒重画的次数，与 GPUI 相同。
+- 两个动画在同一帧里共用了一份状态时，打印一行提示和源码位置。
+- `Window::capture_paint`、`replay_shared` 和 `with_shared_scope`：自己做页面转场时支持共享元素。
+- CLI：`mb create` 新建的应用使用框架 0.14.x。
+
 ## 框架 0.13.2（2026-12-28）
 
 **升级前先看**
