@@ -23,7 +23,7 @@ pub fn anchor_position(Anchor, @scene.Bounds, Float) -> Point
 pub fn[E : IntoElement] animate_size(E, Transition, width? : Bool, height? : Bool, id? : String, loc~ : SourceLoc) -> AnyElement
 
 #callsite(autofill(loc))
-pub fn[T] animated_list(Array[T], (T) -> String, (T) -> AnyElement, container? : Div, transition? : Transition, effect? : (Div, Float) -> Div, resize? : Bool, id? : String, loc~ : SourceLoc) -> AnyElement
+pub fn[T] animated_list(Array[T], (T) -> String, (T) -> AnyElement, container? : Div, transition? : Transition, effect? : (Div, Float) -> Div, moving? : (Div, Float) -> Div, resize? : Bool, id? : String, loc~ : SourceLoc) -> AnyElement
 
 pub fn bounce((Float) -> Float) -> (Float) -> Float
 
@@ -307,6 +307,7 @@ pub fn App::displays(Self) -> Array[DisplayInfo]
 pub fn[E] App::emit(Self, EventEmitter[E], E) -> Unit
 pub fn App::focus_handle(Self) -> FocusHandle
 pub fn App::has_active_drag(Self) -> Bool
+pub fn[T] App::hold_motion(Self, () -> T) -> T
 pub fn App::image_cache_bytes(Self) -> Int64
 pub fn App::is_quit_request(Self) -> Bool
 pub fn App::keyboard_layout(Self) -> KeyboardLayout?
@@ -316,6 +317,7 @@ pub fn App::locale(Self) -> @i18n.Locale
 pub fn App::location(Self) -> String?
 pub fn App::menu_bar(Self) -> Array[MenuItem]?
 pub fn App::menu_token(Self) -> MenuToken
+pub fn App::motion_time(Self) -> Double
 pub fn App::new() -> Self
 pub fn[T] App::new_entity(Self, (Context[T]) -> T) -> Entity[T]
 pub fn App::next_timer_at(Self) -> Double?

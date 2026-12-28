@@ -129,7 +129,7 @@ fn Window::resolve_shared_elements(self : Window) -> Unit {
   if shared.places.is_empty() && shared.active.is_empty() {
     return
   }
-  let now = self.app.now()
+  let now = self.app.motion_time()
   let next : Map[String, SharedActive] = Map([])
   for at in shared.places {
     if next.get(at.key) is Some(other) && other.at.place == at.place {
@@ -260,7 +260,7 @@ impl Element for SharedElement with fn prepaint(self, bounds, window) {
 
 ///|
 impl Element for SharedElement with fn paint(self, bounds, window) {
-  let now = window.app.now()
+  let now = window.app.motion_time()
   if window.shared.active.get(self.key) is Some(active) &&
     active.flight is Some(_) {
     let (visible, radius, flying) = active.visible(now)

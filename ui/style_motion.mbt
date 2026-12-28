@@ -62,7 +62,7 @@ fn ValueTransition::sample_color(
   let (value, status) = self.sample(
     goal,
     policy,
-    window.app.now(),
+    window.app.motion_time(),
     window.app.reduce_motion(),
   )
   if status is (Delayed | Running) {

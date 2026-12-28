@@ -107,6 +107,7 @@ let x : Float = window.transition(if self.on { 22.0 } else { 2.0 }, @ui.Transiti
 - Call `transition` and `spring` on every frame the element exists, not inside an `if` that toggles. A skipped frame resets them.
 - Run code at the end with `on_finish=cx.handler((this, window, cx) => ...)`.
 - In `animated_list`, `render` must use only the item it receives. An item on its way out is no longer in your array.
+- **Text of two rows overlaps while they swap:** rows without a background pass through each other. Add `moving=(row, t) => row.bg(paper.opacity(t))`. `t` rises to 1 while the row is under way and falls back to 0.
 - In tests, step through with `t.pump(ms=100.0)` and finish with `t.pump_and_settle()`.
 
 ## Kit

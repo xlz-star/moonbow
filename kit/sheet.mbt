@@ -173,7 +173,7 @@ fn SheetDrag::advance(
   spring : @ui.SpringConfig?,
 ) -> Unit {
   self.requested = false
-  let now = window.app().now()
+  let now = window.app().motion_time()
   if self.open != open {
     self.open = open
     self.tracking = false
@@ -226,7 +226,7 @@ fn SheetDrag::handle(
     self.origin = translation
   }
   guard self.tracking else { return false }
-  self.updated = app.now()
+  self.updated = app.motion_time()
   match event {
     Cancel => self.tracking = false
     Begin(_, dy) | Move(dy) | End(dy, _) => {

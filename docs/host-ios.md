@@ -136,6 +136,8 @@ GPUIPlatformViews.register("webview") { context in      // context.id / kind / c
 键盘完全移出屏幕时（`UIKeyboardWillChangeFrameNotification` 的终点和视图没有交集），画布不再看 `keyboardLayoutGuide`，直接接
 安全区底边（`setKeyboardHidden:`）。输入框带工具栏（`inputAccessoryView`，数字和小数键盘的“完成”“下一项”）时，键盘收起后这条
 参考线会停在工具栏的高度，不回到安全区底边。这时通知里的动画时长也是 0，时长改取 `UIView.inheritedAnimationDuration`。
+`becomeFirstResponder`、`resignFirstResponder` 会同步等键盘服务，量到 16–305 ms，第一次弹出最久，期间主线程不占 CPU，采样看不出来。
+它们在画完一帧之后才调用，所以 `internal/mobile` 用 `App::hold_motion` 包住，这段时间不算进动画。
 改了这里之后运行 `sh tools/ios_keyboard_check/run.sh`，它在模拟器上轮流弹出、收起三种键盘，铺满屏幕与否各检查一遍。
 
 ## 窗口底色

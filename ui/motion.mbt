@@ -469,7 +469,7 @@ pub fn[T : Animatable] Window::transition_with_status(
   loc~ : SourceLoc,
 ) -> MotionValue[T] {
   let key = self.state_key(motion_id(id, loc), "transition")
-  let now = self.app.now()
+  let now = self.app.motion_time()
   let goal = target.to_components()
   let state = match self.element_state(key) {
     Some(TransitionSlot(state)) if state.target.length() == goal.length() =>
@@ -533,7 +533,7 @@ pub fn[T : Animatable] TransitionState::sample(
   policy : Transition,
   window : Window,
 ) -> MotionValue[T] {
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let goal = target.to_components()
   let state = match self.inner {
     Some(state) if state.target.length() == goal.length() => state
@@ -827,7 +827,7 @@ pub fn[T : Animatable] Window::spring(
   loc~ : SourceLoc,
 ) -> T {
   let key = self.state_key(motion_id(id, loc), "spring")
-  let now = self.app.now()
+  let now = self.app.motion_time()
   let goal = target.to_components()
   let state = match self.element_state(key) {
     Some(SpringSlot(state)) if state.target.length() == goal.length() => state
@@ -1083,7 +1083,7 @@ pub fn[T : Animatable] Window::animate_keyframes(
   loc~ : SourceLoc,
 ) -> MotionValue[T] {
   let key = self.state_key(motion_id(id, loc), "keyframes")
-  let now = self.app.now()
+  let now = self.app.motion_time()
   let state = match self.element_state(key) {
     Some(KeyframesSlot(state)) => state
     _ => {

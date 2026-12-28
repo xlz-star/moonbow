@@ -42,13 +42,9 @@ pub fn Animation::with_max_fps(self : Animation, fps : Double) -> Animation {
 
 ///|
 /// 播放中，请求下一帧。
-fn Animation::request_frame(
-  self : Animation,
-  window : Window,
-  now : Double,
-) -> Unit {
+fn Animation::request_frame(self : Animation, window : Window) -> Unit {
   match self.max_fps {
-    Some(fps) => window.request_frame_at(now + 1000.0 / fps)
+    Some(fps) => window.request_frame_at(window.app.now() + 1000.0 / fps)
     None => window.request_animation_frame()
   }
 }
@@ -225,7 +221,7 @@ priv struct AnimationElement {
 ///|
 impl Element for AnimationElement with fn request_layout(self, window) {
   window.with_element_id(Some(self.id), () => {
-    let now = window.app.now()
+    let now = window.app.motion_time()
     let state = window.animation_state(window.global_element_id(), now)
     let (index, t, done) = if window.app.reduce_motion() {
       let (index, t) = reduced(self.animations)
@@ -233,7 +229,7 @@ impl Element for AnimationElement with fn request_layout(self, window) {
     } else {
       let (index, t, done) = advance(self.animations, state, now)
       if !done {
-        self.animations[index].request_frame(window, now)
+        self.animations[index].request_frame(window)
       }
       (index, t, done)
     }

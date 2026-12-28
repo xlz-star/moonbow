@@ -72,7 +72,7 @@ fn AnimateSize::current(
   let (value, _) = motion.sample(
     motion.target,
     self.policy,
-    window.app.now(),
+    window.app.motion_time(),
     window.app.reduce_motion(),
   )
   Px(Float::from_double(value[0]))
@@ -136,7 +136,7 @@ fn AnimateSize::follow(
   let (_, status) = motion.sample(
     goal,
     self.policy,
-    window.app.now(),
+    window.app.motion_time(),
     window.app.reduce_motion(),
   )
   if status is Finished {
@@ -149,7 +149,7 @@ fn AnimateSize::follow(
 ///|
 impl Element for AnimateSize with fn prepaint(self, bounds, window) {
   let content = window.layout(self.content)
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let state = match self.state {
     Some(state) => state
     None => {

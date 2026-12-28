@@ -157,7 +157,7 @@ fn[T] PageMotion::finished(
   if duration <= 0 || window.app().reduce_motion() {
     return true
   }
-  let now = window.app().now()
+  let now = window.app().motion_time()
   let target = if self.exiting { 1.0 } else { 0.0 }
   self.state = advance_page(
     self.state,
@@ -211,7 +211,7 @@ fn[T : Eq] Navigation::sync(
   if common == previous && previous == depth {
     // 守卫接受但没有同步改变栈（例如异步确认）也不能让预览停在半途。
     if requested && self.motion is Some(m) && m.tracking {
-      m.settle(false, app.now())
+      m.settle(false, app.motion_time())
     }
     return
   }
@@ -257,12 +257,12 @@ fn[T : Eq] Navigation::sync(
       Some(active) => active
       None =>
         if pop {
-          PageMotion::new(before, current, 0, right, app.now())
+          PageMotion::new(before, current, 0, right, app.motion_time())
         } else {
-          PageMotion::new(current, before, 1, right, app.now())
+          PageMotion::new(current, before, 1, right, app.motion_time())
         }
     }
-    motion.settle(pop, app.now())
+    motion.settle(pop, app.motion_time())
     self.motion = Some(motion)
   }
 }
@@ -301,7 +301,7 @@ fn[T] Navigation::handle(
         self.pages[n - 2],
         progress.clamp(min=0, max=1),
         right,
-        app.now(),
+        app.motion_time(),
       ),
     )
     window.refresh()
@@ -316,7 +316,7 @@ fn[T] Navigation::handle(
     }
     let commit = match event {
       Progress(value) => {
-        m.track(value, app.now())
+        m.track(value, app.motion_time())
         window.refresh()
         return true
       }
@@ -326,14 +326,14 @@ fn[T] Navigation::handle(
           position: progress.to_double(),
           velocity: velocity.to_double(),
         }
-        m.updated = app.now()
+        m.updated = app.motion_time()
         should_dismiss(progress, velocity)
       }
       Invoked => true
       Cancelled | Started(..) => false
     }
     if !commit || (m.tracking && !interactive) {
-      m.settle(false, app.now())
+      m.settle(false, app.motion_time())
       window.refresh()
       return true
     }
@@ -343,7 +343,7 @@ fn[T] Navigation::handle(
   // 一个事件只允许一次业务决策。拒绝关闭也要消费，不能继续交给系统退出。
   self.pending = true
   if !on_back(window, app) && self.motion is Some(m) {
-    m.settle(false, app.now())
+    m.settle(false, app.motion_time())
   }
   window.refresh()
   true
@@ -392,7 +392,7 @@ pub fn[T : Eq] Navigation::render(
   let preview = enabled && interactive
   if self.motion is Some(m) {
     if m.tracking && !preview {
-      m.settle(false, window.app().now())
+      m.settle(false, window.app().motion_time())
     }
     if m.finished(window, duration, spring) {
       self.finish(window.app(), on_released)

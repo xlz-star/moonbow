@@ -75,6 +75,8 @@ struct App {
   /// 当前时间（毫秒，单调递增）；默认从创建 `App` 起算，平台层换成系统时钟，
   /// 测试里可以换成假时钟
   mut clock : () -> Double
+  /// 动画的时间比 `clock` 慢多少（毫秒），见 `App::hold_motion`
+  mut motion_lag : Double
   /// 后台任务的结果通道，第一次提交后台任务时创建，见 `background.mbt`
   mut background : @background.Executor?
   /// 还没交付的后台任务 -> 完成后在主线程调用的回调
@@ -161,6 +163,7 @@ pub fn App::new() -> App {
     dock_badge: _ => (),
     dock_attention: _ => (),
     clock: () => @bench.monotonic_clock_end(start) / 1000.0,
+    motion_lag: 0.0,
     background: None,
     background_callbacks: @hashmap.HashMap([]),
     images: ImageCache::new(),
@@ -265,6 +268,24 @@ pub fn App::set_desktop(
 /// 当前时间（毫秒）。光标闪烁、连击判断和定时重绘都用它。
 pub fn App::now(self : App) -> Double {
   (self.clock)()
+}
+
+///|
+/// 动画用的时间（毫秒）：`App::now` 减去 `App::hold_motion` 期间的时间。框架的动画都按
+/// 它走，自己按时间算动画时也用它；定时器和 `Window::request_frame_at` 仍然用 `App::now`。
+pub fn App::motion_time(self : App) -> Double {
+  self.now() - self.motion_lag
+}
+
+///|
+/// 执行 `f`，期间动画的时间不走。平台层在画完一帧之后调用会占住主线程的系统接口时用
+/// （iOS 弹出、收起键盘要等几十到几百毫秒）：画面停着的这段时间不算进动画，下一帧接着
+/// 走，不会跳过去一截。
+pub fn[T] App::hold_motion(self : App, f : () -> T) -> T {
+  let before = self.motion_time()
+  let result = f()
+  self.motion_lag += self.motion_time() - before
+  result
 }
 
 ///|

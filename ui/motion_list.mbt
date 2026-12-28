@@ -20,6 +20,8 @@ priv struct ListItemMotion {
   /// 从哪个偏移开始、什么时候开始收到 0
   mut offset : Point
   mut moved_at : Double
+  /// 开始这次移动时的幅度，见 `ListItemMotion::lift`
+  mut lift_from : Float
 }
 
 ///|
@@ -55,6 +57,29 @@ fn ListItemMotion::offset(
 }
 
 ///|
+/// 离开原位、到达新位置时，幅度在自身大小的这个比例以内升降。
+let lift_range : Float = 0.25
+
+///|
+/// 挪动的幅度：离开原位时从 0 升到 1，快到新位置时落回 0。按挪了自身大小的几分之几算，
+/// 所以和别的项交叉时总是 1。中途又换位时从此刻的值接着变。
+fn ListItemMotion::lift(
+  self : ListItemMotion,
+  policy : Transition,
+  now : Double,
+) -> Float {
+  let start = self.offset
+  let (at, moving) = self.offset(policy, now)
+  guard moving && self.place is Some(place) else { return 0.0 }
+  let sizes = (x : Float, y : Float) => {
+    (x.abs() / place.width.max(1.0)).max(y.abs() / place.height.max(1.0))
+  }
+  let left = clamp01(sizes(at.x, at.y) / lift_range)
+  let gone = clamp01(sizes(start.x - at.x, start.y - at.y) / lift_range)
+  (self.lift_from + (1.0 - self.lift_from) * gone).min(left)
+}
+
+///|
 priv struct AnimatedList {
   id : String
   loc : SourceLoc
@@ -62,7 +87,11 @@ priv struct AnimatedList {
   container : Div
   policy : Transition
   effect : (Div, Float) -> Div
+  moving : ((Div, Float) -> Div)?
   resize : Bool
+  /// 各项在 `container` 的子元素里从第几个开始
+  mut first : Int32
+  mut state : ListMotion?
   mut child : AnyElement?
 }
 
@@ -83,6 +112,9 @@ priv struct AnimatedList {
 /// - `transition` 是出现、消失和移动共用的时长和缓动。
 /// - `effect` 按进度（0 到 1）给出现、消失中的项加效果，默认只改不透明度，还可以加
 ///   `scale`、`translate`；进度到 1 之后不再调用。
+/// - `moving` 给正在滑动的项加效果，参数是幅度：离开原位时从 0 升到 1，快到时落回 0，
+///   停着时不调用。换位的项会互相穿过，自己没有底色时文字会叠在一起，给它垫一层：
+///   `moving=(item, t) => item.bg(paper.opacity(t))`。滑动中的项画在其余的上面。
 /// - `resize=false` 时列表的高度直接变化。容器自己定了高度或能滚动时传 `false`。
 ///
 /// 第一次出现时已有的项不播放动画。每一项每帧都会构建，适合几十到几百项；更长的列表
@@ -95,6 +127,7 @@ pub fn[T] animated_list(
   container~ : Div = div().flex_col(),
   transition~ : Transition = Transition::new(250.0),
   effect~ : (Div, Float) -> Div = (item, t) => item.opacity(t),
+  moving? : (Div, Float) -> Div,
   resize~ : Bool = true,
   id? : String,
   loc~ : SourceLoc,
@@ -106,7 +139,10 @@ pub fn[T] animated_list(
     container,
     policy: transition,
     effect,
+    moving,
     resize,
+    first: 0,
+    state: None,
     child: None,
   })
 }
@@ -119,7 +155,7 @@ fn AnimatedList::sync(
   first : Bool,
   window : Window,
 ) -> Unit {
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let known : Map[String, ListItemMotion] = Map([])
   for item in state.items {
     known[item.key] = item
@@ -159,6 +195,7 @@ fn AnimatedList::sync(
           place: None,
           offset: { x: 0.0, y: 0.0, },
           moved_at: now,
+          lift_from: 0.0,
         }
     }
     present.push(item)
@@ -197,9 +234,11 @@ impl Element for AnimatedList with fn request_layout(self, window) {
         (state, true)
       }
     }
+    self.state = Some(state)
     self.sync(state, first, window)
-    let now = window.app.now()
+    let now = window.app.motion_time()
     let borders = self.container.style.border_widths
+    self.first = self.container.children.length()
     for item in state.items {
       let goal = if item.leaving { 0.0 } else { 1.0 }
       let (value, status) = item.presence.sample(
@@ -228,6 +267,16 @@ impl Element for AnimatedList with fn request_layout(self, window) {
       }
       let wrapper = if progress < 1.0 {
         (self.effect)(wrapper, progress)
+      } else {
+        wrapper
+      }
+      let wrapper = if self.moving is Some(moving) {
+        let lift = item.lift(self.policy, now)
+        if lift > 0.0 {
+          moving(wrapper, lift)
+        } else {
+          wrapper
+        }
       } else {
         wrapper
       }
@@ -262,7 +311,30 @@ impl Element for AnimatedList with fn prepaint(self, bounds, window) {
 }
 
 ///|
+/// 滑动中的项画在其余的上面。只换绘制的顺序：布局已经算完，读屏的顺序在预绘制时定。
+fn AnimatedList::raise_moving(self : AnimatedList) -> Unit {
+  guard self.state is Some(state) else { return }
+  let children = self.container.children
+  let raised = []
+  let mut kept = self.first
+  for i, item in state.items {
+    let child = children[self.first + i]
+    if item.offset.x != 0.0 || item.offset.y != 0.0 {
+      raised.push(child)
+    } else {
+      children[kept] = child
+      kept += 1
+    }
+  }
+  for child in raised {
+    children[kept] = child
+    kept += 1
+  }
+}
+
+///|
 impl Element for AnimatedList with fn paint(self, _bounds, window) {
+  self.raise_moving()
   if self.child is Some(child) {
     child.paint(window)
   }
@@ -285,7 +357,7 @@ impl Element for ListEntry with fn request_layout(self, window) {
 ///|
 impl Element for ListEntry with fn prepaint(self, bounds, window) {
   let item = self.item
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let layout = window.layout(self.child.layout_id)
   if window.app.reduce_motion() || self.policy.duration <= 0.0 {
     item.offset = { x: 0.0, y: 0.0, }
@@ -296,6 +368,7 @@ impl Element for ListEntry with fn prepaint(self, bounds, window) {
       y: old.y + offset.y - layout.y,
     }
     if next.x != offset.x || next.y != offset.y {
+      item.lift_from = item.lift(self.policy, now)
       item.offset = next
       item.moved_at = now
     }

@@ -120,7 +120,7 @@ fn Presence::settle(
 /// 采样这一帧，进行中时请求下一帧。减少动态效果时直接到达。
 pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
   let key = window.state_key(self.id, "presence")
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let target : Float = if self.present { 1.0 } else { 0.0 }
   let state = match window.element_state(key) {
     Some(PresenceSlot(state)) => state
@@ -392,7 +392,7 @@ pub fn[T : Animatable] Sequence::sample(
   }
   let last_step = self.steps.length() - 1
   let key = window.state_key(self.id, "sequence")
-  let now = window.app.now()
+  let now = window.app.motion_time()
   let state = match window.element_state(key) {
     Some(SequenceSlot(state)) => state
     _ => {

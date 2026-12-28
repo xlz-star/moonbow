@@ -569,6 +569,103 @@ test "animated_list：换位时两项各自滑到新位置；中途再换从现�
   assert_eq(s.shown(color(99)).unwrap().y, 40.0)
 }
 
+///|
+test "animated_list：moving 只在滑动时调用，交叉时是 1，两头平滑；滑动中的画在停着的上面" {
+  let s = stage()
+  let lifts : Map[Int32, Float] = Map([])
+  let list = (items : Array[Int32]) => {
+    lifts.clear()
+    @ui.div()
+    .w(100.0)
+    .child(
+      @ui.animated_list(
+        items,
+        i => "\{i}",
+        i => @ui.div().h(20.0).bg(color(i.reinterpret_as_uint())).into_any(),
+        transition=even(100.0),
+        moving=(item, t) => {
+          // 从里面的背景色认不出是哪一项，按调用顺序记
+          lifts[lifts.length()] = t
+          item.bg(color(50).opacity(t))
+        },
+      ),
+    )
+  }
+  let order = () => {
+    s.window
+    .scene()
+    .quads()
+    .iter()
+    .filter_map(quad => {
+      match quad.background {
+        Solid(c) if c == color(1) => Some(1)
+        Solid(c) if c == color(2) => Some(2)
+        Solid(c) if c == color(3) => Some(3)
+        _ => None
+      }
+    })
+    .collect()
+  }
+  s.draw(list([1, 2, 3]))
+  assert_eq(lifts.length(), 0)
+  // 1 和 3 对调，2 不动
+  s.draw(list([3, 2, 1]))
+  assert_eq(lifts.length(), 0)
+  // 走了 40 里的 2，是自身高度的十分之一
+  s.draw(list([3, 2, 1]), ms=5.0)
+  assert_eq(lifts.length(), 2)
+  assert_true((lifts[0] - 0.4).abs() < 0.001)
+  s.draw(list([3, 2, 1]), ms=45.0)
+  assert_eq(lifts[0], 1.0)
+  assert_eq(order(), [2, 3, 1])
+  s.draw(list([3, 2, 1]), ms=45.0)
+  assert_true((lifts[1] - 0.4).abs() < 0.001)
+  s.draw(list([3, 2, 1]), ms=10.0)
+  assert_eq(lifts.length(), 0)
+  assert_eq(order(), [3, 2, 1])
+  assert_false(s.pending())
+  // 刚走一点又换回来：幅度从此刻的值往下落，不跳
+  s.draw(list([1, 2, 3]))
+  s.draw(list([1, 2, 3]), ms=5.0)
+  let before = lifts[0]
+  s.draw(list([3, 2, 1]))
+  assert_true((lifts[0] - before).abs() < 0.001)
+  s.draw(list([3, 2, 1]), ms=1.0)
+  assert_true((lifts[0] - before).abs() < 0.05)
+}
+
+///|
+test "hold_motion：期间动画的时间不走，之后接着走；定时器照常，可以嵌套" {
+  let r = rig()
+  let target : Ref[Float] = Ref(0.0)
+  let body = (w : @ui.Window) => {
+    (
+      w.transition(target.val, even(100.0)),
+      w.spring(target.val, @ui.Spring::new(300.0)),
+    )
+  }
+  r.frame(body) |> ignore
+  target.val = 100.0
+  let (_, first) = r.frame(body)
+  assert_eq(first, 0.0)
+  r.app.hold_motion(() => {
+    r.advance(60.0)
+    r.app.hold_motion(() => r.advance(30.0))
+  })
+  assert_eq(r.app.now() - r.app.motion_time(), 90.0)
+  r.advance(20.0)
+  let (x, held) = r.frame(body)
+  assert_eq(x, 20.0)
+  // 和没有停顿时走 20 毫秒一样
+  let q = rig()
+  target.val = 0.0
+  q.frame(body) |> ignore
+  target.val = 100.0
+  q.frame(body) |> ignore
+  q.advance(20.0)
+  assert_eq(q.frame(body).1, held)
+}
+
 // ---- 共享元素 ----
 
 ///|

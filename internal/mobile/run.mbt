@@ -151,7 +151,8 @@ pub fn frame(
   if !host.draw(view, width, height, scale, synchronous) {
     return 0.0
   }
-  host.sync_input()
+  // 弹出、收起键盘时系统接口会占住主线程，刚开始的动画不能把这段时间算进去
+  app.hold_motion(() => host.sync_input())
   flush_selection(window)
   host.next_delay()
 }

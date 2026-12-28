@@ -1694,6 +1694,7 @@ fn live_dot() -> @ui.AnyElement {
 - `Presence::new(在不在).with_transition(...).sample(window)`：退场动画播完才卸载。要先采样，再按 `should_render()` 决定画不画，用 `progress` 设不透明度、位移。
 - `window.animate_keyframes(Keyframes, Timing)`：多段关键帧，`Timing` 设延迟、播放次数和方向。
 - `Sequence::new(起点).with_step(目标, Transition)...sample(window)` 依次播放几步；`Stagger` 按下标算错开的延迟。
+- 自己按时间算动画时（`canvas` 里的自绘），用 `app.motion_time()` 而不是 `app.now()`：手机上弹出、收起键盘会让画面停几十到几百毫秒，前者不算这段时间，动画不会跳过去一截。
 - 播完要做点什么时：`transition`、`spring`、`animate_keyframes` 和 `with_animation` 传 `on_finish=cx.handler((this, window, cx) => ...)`，`Sequence` 用 `.on_finish(...)`；`Presence::on_finish` 多给一个在不在场，用 `cx.listener((this, present, window, cx) => ...)`。每次到达目标调用一次，中途换目标的不算，循环播放的不调用。
 
 #### 尺寸和列表
@@ -1737,6 +1738,7 @@ impl @ui.Render for Todos with fn render(self, _window, cx) {
 ```
 
 - 新来的项按 `effect` 出现，删掉的在原处消失（这期间点不到），其余的滑到新位置。`container` 换成横排、折行也可以。
+- 换位时两项会互相穿过。每一项没有自己的底色时，文字会叠在一起，用 `moving` 给滑动中的项垫一层：`moving=(item, t) => item.bg(paper.opacity(t))`。`t` 是幅度，离开原位时升到 1，快到时落回 0，停着时不调用；也可以用它加阴影、放大一点。
 - 画一项的函数只用传进来的那一项，不要再按下标取数据：退场中的项已经不在数组里了。
 - 每一项每帧都会构建，适合几十到几百项。更长的列表用[虚拟列表](#7-列表与滚动)，它们没有增删动画。
 - `animate_size` 包在有背景的卡片里面，卡片的底边才会跟着动。传 `width=true` 时宽度也过渡。
