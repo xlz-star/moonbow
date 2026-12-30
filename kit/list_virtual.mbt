@@ -75,6 +75,8 @@ pub struct VirtualListHandle {
   priv roots : @ui.LayoutRoots[Int32]
   /// 量样本项用的布局树
   priv measure_root : @ui.LayoutRoot
+  /// 增删换位动画的状态：只在视口附近保留
+  priv mut motion : VirtualListMotion?
 }
 
 ///|
@@ -96,6 +98,26 @@ pub fn VirtualListHandle::new() -> VirtualListHandle {
     text_scale: 1.0,
     roots: @ui.LayoutRoots::new(),
     measure_root: @ui.LayoutRoot::new(),
+    motion: None,
+  }
+}
+
+///|
+// `List` 首次为空时没有虚拟列表，也要记住它已经显示过空状态。刚删光时旧行
+// 还没进入预绘制阶段，继续画虚拟列表，直到最后一条绘制记录过期。
+fn VirtualListHandle::show_empty(self : VirtualListHandle) -> Bool {
+  match self.motion {
+    None => {
+      self.motion = Some(VirtualListMotion::new(count=0))
+      true
+    }
+    Some(motion) => {
+      if !motion.rows.is_empty() {
+        return false
+      }
+      motion.count = 0
+      true
+    }
   }
 }
 
@@ -167,6 +189,19 @@ priv struct VirtualList {
   render : (Int32, Int32) -> Array[@ui.AnyElement]
   sizing : ListSizingBehavior
   item_to_measure_index : Int32
+  animation : VirtualListAnimation?
+}
+
+///|
+// 预绘制闭包由容器持有，只捕获动画参数，避免通过 VirtualList 持有容器自身。
+priv struct VirtualListAnimation {
+  key : (Int32) -> String
+  /// 出现、消失和移动共用的过渡
+  transition : @ui.Transition
+  /// 出现、消失中的项按进度加的效果
+  effect : (@ui.Div, Float) -> @ui.Div
+  /// 移动中的项按幅度加的效果
+  moving : ((@ui.Div, Float) -> @ui.Div)?
 }
 
 ///|
@@ -316,51 +351,89 @@ impl @ui.Element for VirtualList with fn request_layout(self, window) {
   let padding = style.padding
   let inset_x = padding.left + padding.right + border.left + border.right
   let inset_y = padding.top + padding.bottom + border.top + border.bottom
-  let content_height = layout.content_height
   let handle = self.handle
   let render = self.render
-  self.container.lazy_children(border.top + padding.top + content_height, (
-    bounds,
-    offset_x,
-    offset_y,
-    window,
-  ) => {
-    let items = []
-    if layout.origins.is_empty() {
-      handle.built = (0, 0)
-      return items
-    }
-    let left = bounds.x + border.left + padding.left - offset_x
-    let top = bounds.y + border.top + padding.top - offset_y
-    let width = (bounds.width - inset_x).max(0.0)
-    let height = (bounds.height - inset_y).max(0.0)
-    // 内容坐标里的可视范围：上内边距下面的项也要画
-    let (start, end) = visible_range(
-      layout.origins,
-      layout.sizes,
-      offset_y - padding.top,
-      offset_y + height,
-    )
-    handle.built = (start, end)
-    if start >= end {
-      return items
-    }
-    window.with_content_mask(bounds, () => {
-      for k, item in render(start, end) {
-        let index = start + k
-        item.layout_as_root(
-          handle.roots.root(index, window),
-          Definite(width),
-          Definite(layout.sizes[index]),
-          window,
+  let animation = self.animation
+  if !(animation is Some(config) &&
+    list_motion_enabled(config.transition, window)) {
+    handle.motion = None
+  } else if handle.motion is None {
+    handle.motion = Some(VirtualListMotion::new())
+  }
+  let content_height = if self.sizing is Infer &&
+    handle.motion is Some(motion) &&
+    (motion.count > self.sizes.length() || motion.exiting) &&
+    !motion.rows.is_empty() {
+    layout.content_height.max(handle.viewport - inset_y)
+  } else {
+    layout.content_height
+  }
+  self.container.lazy_children(
+    border.top + padding.top + layout.content_height,
+    (bounds, offset_x, offset_y, window) => {
+      let left = bounds.x + border.left + padding.left - offset_x
+      let top = bounds.y + border.top + padding.top - offset_y
+      let width = (bounds.width - inset_x).max(0.0)
+      let height = (bounds.height - inset_y).max(0.0)
+      // 内容坐标里的可视范围：上内边距下面的项也要画
+      let (start, end) = if layout.origins.is_empty() {
+        (0, 0)
+      } else {
+        visible_range(
+          layout.origins,
+          layout.sizes,
+          offset_y - padding.top,
+          offset_y + height,
         )
-        |> ignore
-        item.prepaint_at(left, top + layout.origins[index], window)
-        items.push(item)
       }
-    })
-    items
-  })
+      handle.built = (start, end)
+      if start >= end && handle.motion is None {
+        return []
+      }
+      let mut items = []
+      window.with_content_mask(bounds, () => {
+        if start < end {
+          items = render(start, end)
+        }
+        if handle.motion is Some(motion) && animation is Some(config) {
+          // 删掉底部的行可能使滚动位置被容器收回。这部分位移随删除动画过渡，
+          // 用户自己滚过的部分仍然即时生效。
+          let clamped = if motion.count > layout.sizes.length() {
+            (motion.scroll - handle.max_offset()).max(0)
+          } else {
+            0.0F
+          }
+          items = config.motion_items(
+            motion,
+            layout,
+            start,
+            items,
+            left,
+            top,
+            width,
+            offset_y,
+            height,
+            clamped,
+            content_height > layout.content_height,
+            window,
+          )
+          return
+        }
+        for k, item in items {
+          let index = start + k
+          item.layout_as_root(
+            handle.roots.root(index, window),
+            Definite(width),
+            Definite(layout.sizes[index]),
+            window,
+          )
+          |> ignore
+          item.prepaint_at(left, top + layout.origins[index], window)
+        }
+      })
+      items
+    },
+  )
   |> ignore
   match self.sizing {
     Auto => window.request_layout(style, [])
@@ -436,6 +509,11 @@ impl @ui.Element for VirtualList with fn paint(self, bounds, window) {
 /// `sizing` 为 `Infer` 时列表按内容定高（容器的 `max_h` 照常生效：不够高时按
 /// 内容，超过后滚动），宽度没有确定值时按样本项（第 `item_to_measure_index` 项）
 /// 的宽度；`Auto` 时只按容器的样式定。
+///
+/// 传 `key` 开启动画，按下标返回互不相同的稳定业务编号。只在视口附近取编号，
+/// 首帧和滚动新露出的项不播动画。`transition` 默认 250 毫秒；`effect` 按在场
+/// 进度（0 到 1）设置增删效果，默认淡入淡出；`moving` 的幅度在换位时从 0 升到
+/// 1，接近目标时落回 0。退场只回放最后一次绘制，旧项不再接收输入。
 pub fn v_virtual_list(
   container : @ui.Div,
   handle : VirtualListHandle,
@@ -443,6 +521,10 @@ pub fn v_virtual_list(
   render : (Int32, Int32) -> Array[@ui.AnyElement],
   sizing~ : ListSizingBehavior = Auto,
   item_to_measure_index~ : Int32 = 0,
+  key? : (Int32) -> String,
+  transition~ : @ui.Transition = list_item_transition,
+  effect~ : (@ui.Div, Float) -> @ui.Div = list_item_fade,
+  moving? : (@ui.Div, Float) -> @ui.Div,
 ) -> @ui.AnyElement {
   @ui.AnyElement::new(VirtualList::{
     container: container.overflow_y_scroll(handle.scroll),
@@ -451,5 +533,11 @@ pub fn v_virtual_list(
     render,
     sizing,
     item_to_measure_index,
+    animation: key.map(key => VirtualListAnimation::{
+      key,
+      transition,
+      effect,
+      moving,
+    }),
   })
 }

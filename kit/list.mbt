@@ -210,6 +210,10 @@ priv struct ListOptions {
   mut padding : Float
   /// 纵向到头时是否回弹；没设置时按平台默认，见 `ScrollBounce::enabled_by_default`
   mut scroll_bounce : Bool?
+  mut key : ((IndexPath) -> String)?
+  mut transition : @ui.Transition
+  mut effect : (@ui.Div, Float) -> @ui.Div
+  mut moving : ((@ui.Div, Float) -> @ui.Div)?
   /// 读屏读出的列表名字
   mut a11y_label : String?
 }
@@ -224,6 +228,10 @@ fn ListOptions::new() -> ListOptions {
     hold_items_height: false,
     padding: 0.0,
     scroll_bounce: None,
+    key: None,
+    transition: list_item_transition,
+    effect: list_item_fade,
+    moving: None,
     a11y_label: None,
   }
 }
@@ -235,7 +243,7 @@ pub struct ListState[D] {
   priv focus : @ui.FocusHandle
   priv window : @ui.Window
   priv query_input : @ui.Entity[@ui.TextInput]
-  priv options : ListOptions
+  priv mut options : ListOptions
   priv mut delegate : D
   priv mut last_query : String?
   priv scroll : VirtualListHandle
@@ -992,8 +1000,15 @@ fn[D : ListDelegate] ListState::render_items(
     |> ignore
   }
   if items_count == 0 {
-    area.child(self.delegate.render_empty(window, cx)) |> ignore
-    return area.into_any()
+    let animated = self.options.key is Some(_) &&
+      list_motion_enabled(self.options.transition, window)
+    if !animated {
+      self.scroll.motion = None
+    }
+    if !animated || self.scroll.show_empty() {
+      area.child(self.delegate.render_empty(window, cx)) |> ignore
+      return area.into_any()
+    }
   }
   // 限了最大高度时按内容定高（`Infer`），否则占满行区域（`Auto`）
   let container = @ui.div().w_full()
@@ -1022,6 +1037,16 @@ fn[D : ListDelegate] ListState::render_items(
     Some(position) => position
     None => rows_cache.first_entry_position().unwrap_or(0)
   }
+  // 分区头尾也会移动，但不能把它们当成业务行传给 key。
+  let key = self.options.key.map(row_key => {
+    (i : Int32) => {
+      match rows_cache.entities[i] {
+        Entry(path) => "row-\{row_key(path)}"
+        SectionHeader(section) => "header-\{section}"
+        SectionFooter(section) => "footer-\{section}"
+      }
+    }
+  })
   let bounce = ScrollBounce::new(
     "list-scroll-bounce",
     self.scroll.base_handle(),
@@ -1051,6 +1076,10 @@ fn[D : ListDelegate] ListState::render_items(
       },
       sizing~,
       item_to_measure_index~,
+      key?,
+      transition=self.options.transition,
+      effect=self.options.effect,
+      moving?=self.options.moving,
     ),
   )
   let bounce = match self.options.scroll_bounce {
@@ -1152,6 +1181,9 @@ impl[D : ListDelegate] @ui.Render for ListState[D] with fn render(
     self.delegate.render_initial(window, cx)
   } else {
     None
+  }
+  if loading || initial_view is Some(_) {
+    self.scroll.motion = None
   }
   let items_count = self.rows_cache.items_count
   let entities_count = self.rows_cache.len()
@@ -1282,6 +1314,23 @@ pub fn[D] List::scroll_bounce(self : List[D], enabled : Bool) -> List[D] {
 }
 
 ///|
+/// 按稳定业务编号给可见行播放增删和换位动画。`key` 只接收实际行，返回值在
+/// 各分区之间也要唯一。过渡和效果与 `v_virtual_list` 相同。
+pub fn[D] List::animate_items(
+  self : List[D],
+  key : (IndexPath) -> String,
+  transition~ : @ui.Transition = list_item_transition,
+  effect~ : (@ui.Div, Float) -> @ui.Div = list_item_fade,
+  moving? : (@ui.Div, Float) -> @ui.Div,
+) -> List[D] {
+  self.options.key = Some(key)
+  self.options.transition = transition
+  self.options.effect = effect
+  self.options.moving = moving
+  self
+}
+
+///|
 /// 读屏读出的列表名字。没设时读屏只能念“列表”。
 pub fn[D] List::a11y_label(self : List[D], label : String) -> List[D] {
   self.options.a11y_label = Some(label)
@@ -1317,16 +1366,7 @@ pub impl[D : ListDelegate] @ui.RenderOnce for List[D] with fn render(
   app,
 ) {
   let options = self.options
-  self.state.update(app, (state, _) => {
-    state.options.size = options.size
-    state.options.max_height = options.max_height
-    state.options.record_items_height = options.record_items_height
-    state.options.hold_items_height = options.hold_items_height
-    state.options.padding = options.padding
-    state.options.search_placeholder = options.search_placeholder
-    state.options.scroll_bounce = options.scroll_bounce
-    state.options.a11y_label = options.a11y_label
-  })
+  self.state.update(app, (state, _) => state.options = options)
   let root = @ui.div().id("list")
   if options.max_height is Some(_) {
     root.w_full() |> ignore

@@ -194,7 +194,7 @@ pub fn tree_bindings() -> Array[@ui.KeyBinding]
 
 pub fn v_flex() -> @ui.Div
 
-pub fn v_virtual_list(@ui.Div, VirtualListHandle, Array[Float], (Int32, Int32) -> Array[@ui.AnyElement], sizing? : ListSizingBehavior, item_to_measure_index? : Int32) -> @ui.AnyElement
+pub fn v_virtual_list(@ui.Div, VirtualListHandle, Array[Float], (Int32, Int32) -> Array[@ui.AnyElement], sizing? : ListSizingBehavior, item_to_measure_index? : Int32, key? : (Int32) -> String, transition? : @ui.Transition, effect? : (@ui.Div, Float) -> @ui.Div, moving? : (@ui.Div, Float) -> @ui.Div) -> @ui.AnyElement
 
 pub fn with_managed_tooltip(@ui.Div, String, @ui.Window, (@ui.Window, @ui.App) -> @ui.AnyElement, placement? : @ui.Placement, show_delay? : Double) -> @ui.Div
 
@@ -1878,6 +1878,7 @@ pub struct List[D] {
   // private fields
 }
 pub fn[D] List::a11y_label(Self[D], String) -> Self[D]
+pub fn[D] List::animate_items(Self[D], (IndexPath) -> String, transition? : @ui.Transition, effect? : (@ui.Div, Float) -> @ui.Div, moving? : (@ui.Div, Float) -> @ui.Div) -> Self[D]
 pub fn[D] List::hold_items_height(Self[D], Bool) -> Self[D]
 pub fn[D] List::large(Self[D]) -> Self[D]
 pub fn[D] List::max_h(Self[D], Float) -> Self[D]

@@ -1408,6 +1408,7 @@ impl @ui.Render for Messages with fn render(self, _window, _cx) {
 - 在末尾增删条目时调用 `set_count`，已有的条目沿用测好的高度；内容整个换掉时调用 `reset`。
 - `Bottom` 对齐的列表在滚到底以后会跟着新内容走，适合聊天和日志。
 - `scroll_to_item` 和 `scroll_to_end` 用来跳转。
+- `uniform_list` 和 `list` 只按可视范围构建行，没有增删、换位动画。条目上千还要增删动画时，用 `kit` 的[虚拟列表](#15-组件库kit)。
 
 ### 8. 图片、图标与自定义绘制
 
@@ -1512,6 +1513,7 @@ fn sparkline(values : Array[Float], color : @scene.Rgba) -> @ui.Canvas {
 | 弹层、提示条，消失时也要有动画 | `Presence` |
 | 内容变多变少，高度平滑变化 | `animate_size` |
 | 列表增删、换位 | `animated_list` |
+| 上千项的列表增删、换位 | `kit` 的虚拟列表：`v_virtual_list` 传 `key` |
 | 列表里的封面飞到详情页 | `shared_element` |
 | 多段、依次、错开 | `animate_keyframes`、`Sequence`、`Stagger` |
 
@@ -1740,9 +1742,11 @@ impl @ui.Render for Todos with fn render(self, _window, cx) {
 - 新来的项按 `effect` 出现，删掉的在原处消失（这期间点不到），其余的滑到新位置。`container` 换成横排、折行也可以。
 - 换位时两项会互相穿过。每一项没有自己的底色时，文字会叠在一起，用 `moving` 给滑动中的项垫一层：`moving=(item, t) => item.bg(paper.opacity((t * 4.0).min(1.0)))`，乘 4 让底色一动就变实，否则起步和快停下时会透出下面的字。几项同时滑动时，挪得最远的画在最上面。`t` 是幅度，离开原位时升到 1，快到时落回 0，停着时不调用；也可以用它加阴影、放大一点。
 - 画一项的函数只用传进来的那一项，不要再按下标取数据：退场中的项已经不在数组里了。
-- 每一项每帧都会构建，适合几十到几百项。更长的列表用[虚拟列表](#7-列表与滚动)，它们没有增删动画。
+- 每一项每帧都会构建，适合几十到几百项。更长的列表用[虚拟列表](#7-列表与滚动)；`kit` 的虚拟列表传 `key` 也能增删、换位带动画，虚拟化不变，见[组件库](#15-组件库kit)。`ui` 的 `list` 和 `uniform_list` 没有增删动画。
 - `animate_size` 包在有背景的卡片里面，卡片的底边才会跟着动。传 `width=true` 时宽度也过渡。
 - `motion_reveal(进度, 内容)` 按自己给的进度展开，适合还要带动别的东西（箭头旋转）的折叠面板。
+
+上千项的列表要增删动画，用 `kit` 的虚拟列表：给 `v_virtual_list` 传 `key`（每一项一个稳定编号）就开了，插入的项淡入，删掉的项在原处淡出，其余的项滑到新位置。普通滚动不播动画，滚出视口的项立刻释放。写法见[组件库](#15-组件库kit)。
 
 #### 共享元素
 
@@ -2718,6 +2722,72 @@ fn invoices() -> @ui.AnyElement {
 - 高度数组交出去以后不要原地修改，高度变了就换一个新数组。容器里只放项，`gap_y` 是项之间的间距。
 - `VirtualListHandle::new()` 存在视图上：`offset()`、`max_offset()` 读位置；`scroll_to(偏移)`、`scroll_to_item(下标, Top 或 Center)`、`scroll_to_bottom()` 滚动，下一帧生效。
 - `sizing=Infer` 时按内容定高，容器的 `max_h` 照常生效。
+
+**虚拟列表的增删、换位动画**。给 `v_virtual_list` 传 `key`（每一项一个稳定、互不相同的编号）就开了：插入的项淡入，删掉的项在原处淡出，其余的项滑到新位置。虚拟化不变，每帧仍只构建看得见的项。
+
+```moonbit
+///|
+/// 一条待办。
+struct Todo {
+  id : Int32
+  title : String
+}
+
+///|
+/// 待办列表：上千条也能增删、换位带动画。
+struct Todos {
+  todos : Array[Todo]
+  mut sizes : Array[Float]
+  scroll : @kit.VirtualListHandle
+}
+
+///|
+impl @ui.Render for Todos with fn render(self, _window, _cx) {
+  @kit.v_virtual_list(
+    @ui.div().flex_1().min_h(0.0),
+    self.scroll,
+    self.sizes,
+    (start, end) => {
+      Array::makei(end - start, i => {
+        @ui.div()
+        .px(12.0)
+        .py(8.0)
+        .child(self.todos[start + i].title)
+        .into_any()
+      })
+    },
+    key=i => "todo-\{self.todos[i].id}",
+  )
+}
+```
+
+组件库的 `List` 用同一个效果，入口是 `animate_items`：
+
+```moonbit
+///|
+/// 组件库的列表：每一行给一个稳定编号，增删、换位带动画。
+/// 委托 `TaskDelegate` 按 `ListDelegate` 实现，给出每一行的内容。
+struct TaskList {
+  list : @ui.Entity[@kit.ListState[TaskDelegate]]
+  /// 与列表里的行同顺序，每一行的稳定编号
+  row_ids : Array[String]
+}
+
+///|
+impl @ui.Render for TaskList with fn render(self, _window, _cx) {
+  @ui.component(@kit.List::new(self.list).animate_items(path => self.row_ids[path.row]))
+}
+```
+
+- 两个入口：底层 `v_virtual_list` 自己画行，行高和样式都自己定；高层 `List::animate_items` 给组件库的 `List` 用，分区、搜索、加载中都有。
+- `v_virtual_list` 的 `key` 接收下标，`List` 的 `key` 接收 `IndexPath`。用它从数据里取稳定的业务 ID，别直接用下标。多个分区的行也要有互不重复的 ID，分区头尾由组件处理。
+- 只在视口附近取 ID。跨帧都在构建范围内的项可以从旧位置滑到新位置，远处的项没有保留旧位置。
+- 不传 `key` 就没有动画，行为和以前一样。
+- `transition` 是出现、消失和移动共用的时长和缓动，默认 250 毫秒；`effect` 按进度给出现、消失中的项加效果，默认只改不透明度；`moving` 给正在滑动的项加效果，幅度离开原位时升到 1，快到时落回 0。
+- 纯滚动不播放增删动画。行离开视口和预取范围时释放动画状态。
+- 删掉的项在退场期间点不到、读屏也读不到：旧元素即刻卸载，只留下淡出的画面。行高变化、窗口大小变化不算增删。
+- 高层入口在列表从空变非空时让新项淡入，删光到空时让旧行退场完再显示空状态。
+- 换位时两项会互相穿过，自己没有底色时文字会叠在一起，用 `moving` 给滑动中的项垫一层，和 `animated_list` 一样。
 
 **弹层与提示**。
 
