@@ -250,7 +250,7 @@ impl Element for AnimatedList with fn request_layout(self, window) {
         window.app.reduce_motion(),
       )
       if status is (Delayed | Running) {
-        window.request_animation_frame()
+        window.request_motion_frame(status, item.presence.delay_end())
       }
       let progress = Float::from_double(value[0])
       let wrapper = div().id("item-\{item.key}")

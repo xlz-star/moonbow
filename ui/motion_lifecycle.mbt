@@ -182,9 +182,7 @@ pub fn Presence::sample(self : Presence, window : Window) -> PresenceSample {
   } else {
     (sampled, status)
   }
-  if status is (Delayed | Running) {
-    window.request_animation_frame()
-  }
+  window.request_motion_frame(status, state.started_at + self.transition.delay)
   if status == Finished {
     self.settle(state, window)
   } else {
@@ -320,7 +318,7 @@ fn SequenceState::report(
 ) -> Unit {
   if status is (Delayed | Running) {
     self.done = false
-    window.request_animation_frame()
+    window.request_motion_frame(status, self.started_at + self.transition.delay)
   } else if !self.done {
     self.done = true
     window.motion_finished(finish)

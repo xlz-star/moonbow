@@ -66,7 +66,7 @@ fn ValueTransition::sample_color(
     window.app.reduce_motion(),
   )
   if status is (Delayed | Running) {
-    window.request_animation_frame()
+    window.request_motion_frame(status, self.delay_end())
   } else {
     // 到了就停在目标上，下一次变化从这里算
     self.from = self.target

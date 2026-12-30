@@ -200,6 +200,27 @@ pub(all) struct MotionValue[T] {
 }
 
 ///|
+/// 按这一帧的状态请求下一帧：还在延迟里就预约在延迟结束时唤醒一次，正在播
+/// 就马上要下一帧。
+///
+/// `delay_end` 是延迟结束的时刻，动画时钟（`App::motion_time` 的时间基），只在
+/// 状态是 `Delayed` 时有意义。
+fn Window::request_motion_frame(
+  self : Window,
+  status : MotionStatus,
+  delay_end : Double,
+) -> Unit {
+  if status is Delayed {
+    // 剩下的延迟按动画时钟算，唤醒的时刻按 `App::now` 算：`hold_motion` 期间
+    // 两者会拉开，混用会让动画提前开始或者迟迟不开始
+    let remaining = (delay_end - self.app.motion_time()).max(0.0)
+    self.request_frame_at(self.app.now() + remaining)
+  } else if status is Running {
+    self.request_animation_frame()
+  }
+}
+
+///|
 /// 系统要求减少动态效果时，过渡怎么处理。
 #derive(Eq, Debug)
 pub(all) enum ReducedMotion {
@@ -350,6 +371,13 @@ fn ValueTransition::jump_to(
 }
 
 ///|
+/// 这一帧还在延迟里时，延迟结束的时刻（动画时钟，`App::motion_time` 的时间基）。
+/// 不在延迟里时这个时刻没有意义。
+fn ValueTransition::delay_end(self : ValueTransition) -> Double {
+  self.started_at + self.policy.delay
+}
+
+///|
 /// 采样得到 `status` 时是不是刚到达目标：每次换目标只报告一次。
 fn ValueTransition::take_finished(
   self : ValueTransition,
@@ -494,9 +522,7 @@ pub fn[T : Animatable] Window::transition_with_status(
     now,
     self.app.reduce_motion(),
   )
-  if status is (Delayed | Running) {
-    self.request_animation_frame()
-  }
+  self.request_motion_frame(status, state.delay_end())
   if state.take_finished(status) {
     self.motion_finished(on_finish)
   }
@@ -549,9 +575,7 @@ pub fn[T : Animatable] TransitionState::sample(
     now,
     window.app.reduce_motion(),
   )
-  if status is (Delayed | Running) {
-    window.request_animation_frame()
-  }
+  window.request_motion_frame(status, state.delay_end())
   {
     value: if physical_equal(value, goal) {
       target
@@ -1105,9 +1129,8 @@ pub fn[T : Animatable] Window::animate_keyframes(
     Active => Running
     After => Finished
   }
-  if status is (Delayed | Running) {
-    self.request_animation_frame()
-  } else if !state.done {
+  self.request_motion_frame(status, state.started_at + timing.delay)
+  if status is Finished && !state.done {
     state.done = true
     self.motion_finished(on_finish)
   }

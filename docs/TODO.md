@@ -682,7 +682,7 @@ P1：已完成。（@ 引用文件、/ 命令菜单、用量显示、Commit / Pu
 
 ## 其余待做
 
-- [ ] 动画在延迟期间也每帧重画：`Transition::with_delay`、`Timing` 的延迟，`Sequence` 里靠延迟停留的步骤。应当睡到延迟结束再画
+- [x] 动画在延迟期间也每帧重画：`Transition::with_delay`、`Timing` 的延迟，`Sequence` 里靠延迟停留的步骤。应当睡到延迟结束再画
 - [ ] `uniform_list` 和 `list` 没有增删、换位动画；`animated_list` 每帧构建全部项，只适合几百项以内
 - [ ] 发布包带着两个用不到的依赖：`piediff` 只有 `examples/agent_chat` 在用，`yaml` 只有 `vendor/chicle` 里没人调用的代码在用
 - [ ] Agent 聊天在真实窗口里没测到的：拼音输入法组字（要切换系统输入法、把窗口拿到前台）；审批卡只用离屏驱动在真实 Claude Code 上验过，没有在真实窗口里点；Codex 的审批请求没碰到（模型网关不通），OpenCode 这次也没发权限请求

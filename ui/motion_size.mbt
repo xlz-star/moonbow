@@ -117,21 +117,22 @@ impl Element for AnimateSize with fn request_layout(self, window) {
 }
 
 ///|
-/// 内容的尺寸是 `size`：和目标不同时开始过渡，返回要不要再画一帧。差一个像素以内是
+/// 内容的尺寸是 `size`：和目标不同时开始过渡，按状态请求下一帧。差一个像素以内是
 /// 布局取整的误差，直接换过去。
 fn AnimateSize::follow(
   self : AnimateSize,
   motion : ValueTransition,
   size : Float,
   window : Window,
-) -> Bool {
+) -> Unit {
   let goal = [size.to_double()]
   let changed = motion.target != goal
   if changed &&
     motion.from == motion.target &&
     (goal[0] - motion.target[0]).abs() <= 1.0 {
     motion.jump_to(goal)
-    return true
+    window.request_animation_frame()
+    return
   }
   let (_, status) = motion.sample(
     goal,
@@ -143,7 +144,12 @@ fn AnimateSize::follow(
     // 停在目标上，下一次变化从这里算
     motion.from = motion.target
   }
-  changed || status is (Delayed | Running)
+  if status is (Delayed | Running) {
+    window.request_motion_frame(status, motion.delay_end())
+  } else if changed {
+    // 目标变了但这一帧就到了：布局用的是旧的尺寸，补画一帧
+    window.request_animation_frame()
+  }
 }
 
 ///|
@@ -181,23 +187,21 @@ impl Element for AnimateSize with fn prepaint(self, bounds, window) {
     window.report_shared_motion(window.state_key(self.id, "size"), self.loc)
   }
   state.frame = window.frame_count
-  let mut again = false
   if self.animate_width {
-    again = self.follow(state.width, content.width, window)
+    self.follow(state.width, content.width, window)
   }
   if self.animate_height {
     if !self.animate_width && state.outer_width != bounds.width {
       // 容器变宽变窄：高度直接换成新的，这一帧的布局已经用了旧高度，补画一帧
-      again = state.height.target != [content.height.to_double()]
+      if state.height.target != [content.height.to_double()] {
+        window.request_animation_frame()
+      }
       state.height.jump_to([content.height.to_double()])
     } else {
-      again = self.follow(state.height, content.height, window) || again
+      self.follow(state.height, content.height, window)
     }
   }
   state.outer_width = bounds.width
-  if again {
-    window.request_animation_frame()
-  }
   window.with_element_id(Some(self.id), () => {
     self.clipped(bounds, window, () => {
       self.child.prepaint_at(bounds.x + content.x, bounds.y + content.y, window)
