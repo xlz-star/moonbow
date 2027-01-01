@@ -299,7 +299,8 @@ moonx moonbit-community/skills download xlz-star/moonbow --extract .claude/skill
 
 - **版本号**写一次：`moonbow.json` 的 `"version": "1.2.3+42"`，`--build-name`、`--build-number` 覆盖。mb 在构建前写进 iOS（主程序和扩展一致）、Android、鸿蒙的工程。
 - **构建模式**：所有 `build`、`run` 都支持 `--debug`、`--profile`、`--release`，`build` 默认 release，`run` 默认 debug。
-- **编译期常量**：`--define 名字=值`、`--define-from-file config.json`（或 `.env`），对应 `--dart-define`。
+- **项目默认配置**：`moonbow.json` 的 `build`、`run` 和 `variants` 可以保存默认目标、模式、平台选项和编译期常量；`--variant 名字` 选择变体，命令行参数仍然优先。`mb config show` 查看生效值和来源，`mb config check` 校验配置，见 [CLI 手册的项目配置](cli/README.md#项目配置)。
+- **编译期常量**：`--define 名字=值`、`--define-from-file config.json`（或 `.env`），对应 `--dart-define`；也可以在 `moonbow.json` 的 `build`/`run` 段用 `defines`、`defines_from` 保存。
 - **资源和字体**：`moonbow.json` 的 `"assets": ["assets/"]` 和 `"fonts"` 声明随应用打包的文件，代码用 `assets` 包读取，见[应用资源和字体](docs/assets.md)。
 - **用链接打开应用**：`moonbow.json` 的 `"links"` 声明自定义协议和域名，构建时写进各平台工程，代码用 `App::on_open_link` 接收，见[链接](docs/links.md)。
 - **iOS**：`build ipa` 做 archive 和 `-exportArchive`，按 `--export-method` 为主程序和每个扩展各找一个描述文件手动签名，或用 `--export-options-plist`；`MOONBOW_XCODE_*` 透传 Xcode 构建设置。

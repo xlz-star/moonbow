@@ -22,7 +22,12 @@ fn commands(name : String) -> @argparse.Command {
     ),
     FlagArg("release", about="发布构建（build 的默认值）"),
   ]
+  let variant = @argparse.OptionArg(
+    "variant",
+    about="moonbow.json 的 variants 名字，覆盖 build/run 的默认值",
+  )
   let build_options : Array[@argparse.OptionArg] = [
+    variant,
     OptionArg(
       "build-name",
       about="版本号 x.y.z，覆盖 moonbow.json 的 version",
@@ -128,6 +133,18 @@ fn commands(name : String) -> @argparse.Command {
             about="iOS 不签名；build ipa 只生成 xcarchive",
           ),
           FlagArg(
+            "codesign",
+            about="iOS 签名；覆盖 moonbow.json 的 codesign=false",
+          ),
+          FlagArg(
+            "no-split-per-abi",
+            about="不按 ABI 拆分 APK；覆盖 moonbow.json 的 split_per_abi=true",
+          ),
+          FlagArg(
+            "no-simulator",
+            about="构建真机应用；覆盖 moonbow.json 的 simulator=true",
+          ),
+          FlagArg(
             "analyze-size",
             about="构建后按文件和 MoonBit 包列出产物的大小，只用于 release，一次一个 ABI",
           ),
@@ -143,6 +160,19 @@ fn commands(name : String) -> @argparse.Command {
       ]),
       Command("test", about="运行当前应用的原生测试", flags=[locked]),
       Command("clean", about="清除当前应用的构建产物"),
+      Command(
+        "config",
+        about="查看或检查 moonbow.json 的构建、运行默认配置",
+        subcommand_required=true,
+        subcommands=[
+          Command("show", about="显示最终生效的默认值和来源", options=[
+            variant,
+          ]),
+          Command("check", about="检查配置、变体和常量文件", options=[
+            variant,
+          ]),
+        ],
+      ),
       Command(
         "gen-l10n",
         about="由 ARB 文件生成本地化代码（读取 l10n.yaml 或 moonbow.json 的 l10n）",
@@ -259,6 +289,20 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
         "--target-dir",
         @fs.realpath(".") + "/_build",
       ])
+    "config" => {
+      let (sub, sub_args) = match args.subcommand {
+        Some(pair) => pair
+        None =>
+          raise Failure("用法：mb config show|check [--variant 名字]")
+      }
+      let variant = value(sub_args, "variant")
+      match sub {
+        "show" => config_show(variant)
+        "check" => config_check(variant)
+        _ => raise Failure("未知的 config 子命令 \{sub}")
+      }
+      0
+    }
     "upgrade" => @process.run("moon", ["add", "--upgrade", "xlz-star/moonbow"])
     "gen-l10n" => {
       gen_l10n_command(args)
@@ -266,13 +310,17 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
     }
     "build" | "run" => {
       let run = command == "run"
-      let target = if run { device } else { value(args, "target") }
-      let watch = run && args.flags.get("watch") == Some(true)
       let config = project_config()
-      let selected = target.unwrap_or(
-        config.default_target.unwrap_or("desktop"),
+      let cli_target = if run { device } else { value(args, "target") }
+      let variant = value(args, "variant")
+      let watch = run && args.flags.get("watch") == Some(true)
+      let defaults = resolve_defaults(
+        config,
+        run~,
+        variant~,
+        target_override=cli_target,
       )
-      match resolve_target(selected, run~, host=host_os()) {
+      match resolve_target(defaults.target, run~, host=host_os()) {
         Desktop => {
           for key in ["device-id", "target-platform"] {
             guard args.values.get(key) is None else {
@@ -280,12 +328,23 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
             }
           }
           if watch {
-            guard build_mode(args.flags, run=true) == "debug" else {
+            guard build_mode(
+                args.flags,
+                run=true,
+                configured=Some(defaults.mode),
+              ) ==
+              "debug" else {
               raise Failure(
                 "--watch 只用于开发，不能与 --profile、--release 同用",
               )
             }
-            let prepared = prepare_build(args, config, "desktop", run=true)
+            let prepared = prepare_build(
+              args,
+              config,
+              defaults,
+              "desktop",
+              run=true,
+            )
             let env = desktop_env(prepared.spec, prepared.defines_file)
             for key, val in plugin_env(args) {
               env[key] = val
@@ -294,17 +353,17 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
             env["MOONBOW_ROOT"] = @fs.realpath(framework)
             return watch_project("desktop", "main", "", None, env)
           }
-          desktop(command, args, config)
+          desktop(command, args, config, defaults)
         }
         Mobile(platform, action) =>
-          mobile(platform, action, args, config, watch~)
+          mobile(platform, action, args, config, defaults, watch~)
         Web(action) => {
           guard !watch else {
             raise Failure(
               "--watch 暂不支持 Web：改完代码重新运行 mb run -d web",
             )
           }
-          web(action, args, config)
+          web(action, args, config, defaults)
         }
       }
     }

@@ -9,40 +9,6 @@ priv enum Target {
 }
 
 ///|
-#derive(FromJson)
-priv struct ProjectConfig {
-  default_target : String?
-  mobile_script : String?
-  /// 应用版本 `x.y.z+N`，相当于 pubspec.yaml 的 version
-  version : String?
-  /// 随应用打包的资源和字体。内容由框架的 scripts/lib/assets.cjs 解析，这里只看有没有
-  assets : Json?
-  fonts : Json?
-  /// 应用能打开的协议和域名，由框架的 scripts/lib/links.cjs 解析
-  links : Json?
-  /// 桌面应用的名字、标识和图标，由框架的 scripts/lib/desktop.cjs 解析
-  desktop : Json?
-}
-
-///|
-async fn project_config() -> ProjectConfig {
-  let path = "moonbow.json"
-  if !@fs.exists(path) {
-    return {
-      default_target: None,
-      mobile_script: None,
-      version: None,
-      assets: None,
-      fonts: None,
-      links: None,
-      desktop: None,
-    }
-  }
-  let data = @fs.read_file(path)
-  @json.from_json(@json.parse(data.text()))
-}
-
-///|
 fn resolve_target(target : String, run~ : Bool, host~ : String) -> Target raise {
   if target == "desktop" || target == host {
     return Desktop
@@ -178,10 +144,16 @@ priv struct Prepared {
 async fn prepare_build(
   args : @argparse.Matches,
   config : ProjectConfig,
+  defaults : ResolvedDefaults,
   platform : String,
   run~ : Bool,
 ) -> Prepared {
-  let mode = build_mode(args.flags, run~, web=platform == "web")
+  let mode = build_mode(
+    args.flags,
+    run~,
+    web=platform == "web",
+    configured=Some(defaults.mode),
+  )
   let manifest = @fs.read_file("moon.mod").text()
   let (name, number) = resolve_version(
     config.version,
@@ -190,6 +162,9 @@ async fn prepare_build(
     value(args, "build-number"),
   )
   let defines = Map([])
+  for key, value in defaults.defines {
+    defines[key] = value
+  }
   for path in args.values.get("define-from-file").unwrap_or([]) {
     guard @fs.exists(path) else {
       raise Failure("找不到常量文件 \{path}")
@@ -503,9 +478,10 @@ async fn desktop(
   command : String,
   args : @argparse.Matches,
   config : ProjectConfig,
+  defaults : ResolvedDefaults,
 ) -> Int32 {
   let run = command == "run"
-  let prepared = prepare_build(args, config, "desktop", run~)
+  let prepared = prepare_build(args, config, defaults, "desktop", run~)
   let profile = if prepared.spec.mode == "debug" {
     "--debug"
   } else {
@@ -522,7 +498,7 @@ async fn desktop(
     host_os(),
     command,
     prepared.spec.mode,
-    pack_options_from(args, "desktop"),
+    pack_options_from(args, "desktop", command, defaults),
   )
   if analysis is Some(analysis) {
     analysis.add_env(env)
@@ -638,24 +614,86 @@ fn moon_artifacts(output : String) -> Array[String] {
 async fn pack_options_from(
   args : @argparse.Matches,
   platform : String,
+  action : String,
+  defaults : ResolvedDefaults,
 ) -> PackOptions {
-  let target_platforms = args.values.get("target-platform").unwrap_or([])
-  {
-    abis: target_abis(target_platforms, platform),
-    split_per_abi: args.flags.get("split-per-abi") == Some(true),
-    simulator: args.flags.get("simulator") == Some(true),
-    codesign: args.flags.get("no-codesign") != Some(true),
-    export_method: value(args, "export-method"),
-    export_options_plist: match value(args, "export-options-plist") {
-      Some(path) => {
-        guard @fs.exists(path) else {
-          raise Failure("找不到导出选项 \{path}")
-        }
-        Some(@fs.realpath(path))
+  let cli_platforms = args.values.get("target-platform").unwrap_or([])
+  let abi_platform = platform is ("android" | "ohos")
+  let target_platforms = if !cli_platforms.is_empty() {
+    cli_platforms
+  } else if abi_platform {
+    defaults.target_platforms
+  } else {
+    []
+  }
+  let abis = if abi_platform {
+    target_abis(target_platforms, platform)
+  } else {
+    []
+  }
+  let ios_ipa = platform == "ios" && action == "ipa"
+  let export_method = match value(args, "export-method") {
+    Some(choice) => Some(choice)
+    None => if ios_ipa { defaults.export_method } else { None }
+  }
+  let export_options_plist = match value(args, "export-options-plist") {
+    Some(path) => Some(path)
+    None => if ios_ipa { defaults.export_options_plist } else { None }
+  }
+  let export_options_plist = match export_options_plist {
+    Some(path) => {
+      guard @fs.exists(path) else {
+        raise Failure("找不到导出选项 \{path}")
       }
-      None => None
-    },
-    device_id: value(args, "device-id"),
+      Some(@fs.realpath(path))
+    }
+    None => None
+  }
+  let device_id = match value(args, "device-id") {
+    Some(id) => Some(id)
+    None =>
+      if platform is ("android" | "ios" | "ohos") {
+        defaults.device_id
+      } else {
+        None
+      }
+  }
+  {
+    abis,
+    split_per_abi: flag_bool(
+      args.flags,
+      "split-per-abi",
+      "no-split-per-abi",
+      default=if platform == "android" && action == "apk" {
+        defaults.split_per_abi
+      } else {
+        false
+      },
+    ),
+    simulator: flag_bool(
+      args.flags,
+      "simulator",
+      "no-simulator",
+      default=if platform == "ios" && action == "build" {
+        defaults.simulator
+      } else {
+        false
+      },
+    ),
+    codesign: flag_bool(
+      args.flags,
+      "codesign",
+      "no-codesign",
+      default=if platform == "ios" && action is ("build" | "ipa") {
+        defaults.codesign
+      } else {
+        true
+      },
+    ),
+    export_method,
+    export_options_plist,
+    device_id,
+    has_target_platforms: !target_platforms.is_empty(),
   }
 }
 
@@ -666,6 +704,7 @@ async fn web(
   action : String,
   args : @argparse.Matches,
   config : ProjectConfig,
+  defaults : ResolvedDefaults,
 ) -> Int32 {
   let entry = "cmd/web"
   guard @fs.exists(entry + "/moon.pkg") else {
@@ -676,9 +715,8 @@ async fn web(
   guard args.values.get("device-id") is None else {
     raise Failure("Web 不接受 --device-id")
   }
-  let options = pack_options_from(args, "web")
-  let target_platforms = args.values.get("target-platform").unwrap_or([])
-  check_options("web", action, options, !target_platforms.is_empty())
+  let options = pack_options_from(args, "web", action, defaults)
+  check_options("web", action, options, options.has_target_platforms)
   let tree = package_tree()
   let (app, root) = project_paths(tree)
   size_analysis(
@@ -686,7 +724,12 @@ async fn web(
     tree,
     "web",
     action,
-    build_mode(args.flags, run=action == "run", web=true),
+    build_mode(
+      args.flags,
+      run=action == "run",
+      web=true,
+      configured=Some(defaults.mode),
+    ),
     options,
   )
   |> ignore
@@ -698,7 +741,7 @@ async fn web(
   }
   asset_script(config, root) |> ignore
   let run = action == "run"
-  let prepared = prepare_build(args, config, "web", run~)
+  let prepared = prepare_build(args, config, defaults, "web", run~)
   let env = script_env(
     platform="web",
     action~,
@@ -727,6 +770,7 @@ async fn mobile(
   action : String,
   args : @argparse.Matches,
   config : ProjectConfig,
+  defaults : ResolvedDefaults,
   watch~ : Bool,
 ) -> Int32 {
   let entry = "cmd/" + platform
@@ -753,15 +797,14 @@ async fn mobile(
     link_script(config, root) |> ignore
   }
   let run = action == "run"
-  let prepared = prepare_build(args, config, platform, run~)
+  let prepared = prepare_build(args, config, defaults, platform, run~)
   guard !watch || prepared.spec.mode == "debug" else {
     raise Failure(
       "--watch 只用于开发，不能与 --profile、--release 同用",
     )
   }
-  let target_platforms = args.values.get("target-platform").unwrap_or([])
-  let options = pack_options_from(args, platform)
-  check_options(platform, action, options, !target_platforms.is_empty())
+  let options = pack_options_from(args, platform, action, defaults)
+  check_options(platform, action, options, options.has_target_platforms)
   let options = if !options.abis.is_empty() || platform == "ios" {
     options
   } else if platform == "android" && run {

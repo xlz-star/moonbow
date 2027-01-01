@@ -4,7 +4,7 @@
 
 [框架与教程](https://github.com/xlz-star/moonbow) · [Mooncakes 框架包](https://mooncakes.io/docs/xlz-star/moonbow)
 
-[安装和运行](#安装和运行) · [命令速查](#命令速查) · [开发期热重载](#开发期热重载) · [错误与恢复](#错误与恢复) · [打包](#打包) · [接入已有移动工程](#接入已有移动工程)
+[安装和运行](#安装和运行) · [命令速查](#命令速查) · [开发期热重载](#开发期热重载) · [错误与恢复](#错误与恢复) · [打包](#打包) · [项目配置](#项目配置) · [接入已有移动工程](#接入已有移动工程)
 
 ## 安装和运行
 
@@ -53,6 +53,8 @@ mb run -w
 | `moonbow check` | 在本机检查 MoonBit 代码 |
 | `moonbow test` | 运行应用的 native 测试 |
 | `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥 |
+| `moonbow config show` | 显示生效的构建、运行默认值和每个值的来源；加 `--variant 名字` 查看变体 |
+| `moonbow config check` | 校验 `moonbow.json`、变体和常量文件，以及已声明的资源、链接和桌面配置 |
 | `moonbow upgrade` | 通过 `moon add --upgrade` 更新当前应用的 `xlz-star/moonbow` 依赖，CLI 版本保持不变 |
 
 `run -d`（`--device`）选择平台，`--device-id` 选择具体的移动设备。`build` 在命令后直接写目标。构建模式、版本号和编译期常量的选项 `run` 和 `build` 通用，见[打包](#打包)。
@@ -191,7 +193,7 @@ let title = "计数器"
 
 ### 构建模式
 
-`--debug`、`--profile`、`--release` 在所有 `build` 和 `run` 上通用。和 Flutter 一样，`build` 默认 release，`run` 默认 debug（Web 默认 profile，原因见 [Web 宿主](../docs/host-web.md#moonc-的-wasm-gc-调试构建缺陷)）。profile 和 release 一样优化编译，原生工程按 Release 配置构建，区别是 `@appinfo.build_mode()` 返回 `Profile`。`--watch` 只能用 debug。
+`--debug`、`--profile`、`--release` 在所有 `build` 和 `run` 上通用。和 Flutter 一样，`build` 默认 release，`run` 默认 debug（Web 默认 profile，原因见 [Web 宿主](../docs/host-web.md#moonc-的-wasm-gc-调试构建缺陷)）。profile 和 release 一样优化编译，原生工程按 Release 配置构建，区别是 `@appinfo.build_mode()` 返回 `Profile`。`--watch` 只能用 debug。默认模式可以写在 `moonbow.json` 的 `build.mode` 或 `run.mode`，见[项目配置](#项目配置)。
 
 ### 编译期常量
 
@@ -201,7 +203,7 @@ let title = "计数器"
 mb build ipa --define API_URL=https://api.example.com --define-from-file config/prod.json
 ```
 
-`--define 名字=值` 可重复，只按第一个等号切分。`--define-from-file` 读 `.json`（对象，值是字符串、数字或布尔）或 `.env`（每行 `名字=值`，`#` 开头的是注释），也可重复；同名时后给的覆盖先给的，`--define` 覆盖文件。代码里用 `@appinfo.constant("API_URL")` 读取，`@appinfo.constants()` 取全部。常量编进 MoonBit 的二进制，所有平台一致；不要放密钥。
+`--define 名字=值` 可重复，只按第一个等号切分。`--define-from-file` 读 `.json`（对象，值是字符串、数字或布尔）或 `.env`（每行 `名字=值`，`#` 开头的是注释），也可重复；同名时后给的覆盖先给的，`--define` 覆盖文件。默认常量也可以写在 `moonbow.json` 的 `build`/`run` 段，见[项目配置](#项目配置)。代码里用 `@appinfo.constant("API_URL")` 读取，`@appinfo.constants()` 取全部。常量编进 MoonBit 的二进制，所有平台一致；不要放密钥。
 
 ### 资源和字体
 
@@ -242,7 +244,7 @@ mb build ipa --define API_URL=https://api.example.com --define-from-file config/
 
 ### ABI
 
-`--target-platform` 和 Flutter 一样接受 `android-arm64`、`android-x64`（鸿蒙是 `ohos-arm64`、`ohos-x64`），也接受 `arm64-v8a`、`x86_64`，可以逗号分隔或重复。Android 的 `build` 默认两种都打，鸿蒙默认 arm64，`run` 只编译设备的 ABI。
+`--target-platform` 和 Flutter 一样接受 `android-arm64`、`android-x64`（鸿蒙是 `ohos-arm64`、`ohos-x64`），也接受 `arm64-v8a`、`x86_64`，可以逗号分隔或重复。Android 的 `build` 默认两种都打，鸿蒙默认 arm64，`run` 只编译设备的 ABI。默认 ABI 也可以写在 `moonbow.json` 的 `target_platform`，只对 Android 和鸿蒙生效。
 
 ### 分析体积
 
@@ -299,9 +301,87 @@ keyPassword=...
 
 签名配置写在 `ohos/build-profile.json5` 的 `signingConfigs`（DevEco Studio 的“自动签名”就写在这里）。不想把材料放进工程时，把 `OHOS_SIGNING_CONFIG` 指向一份签名配置的 JSON 文件，mb 只把它写进临时副本。没有签名配置时产物未签名，只能安装到模拟器。
 
+## 项目配置
+
+应用根目录的 `moonbow.json` 可以保存默认的构建和运行参数，以及命名的变体。字段都可以省略。显式传入的命令行参数优先于选中的变体，变体优先于 `build`/`run` 段，最后是内置默认值；`default_target` 仍然可以作为目标的后备默认值。
+
+```json
+{
+  "version": "1.2.3+42",
+  "default_target": "desktop",
+  "mobile_script": "scripts/moonbow.sh",
+  "build": {
+    "target": "android",
+    "mode": "release",
+    "target_platform": ["android-arm64", "android-x64"],
+    "defines_from": ["config/common.json"],
+    "defines": { "FEATURE_X": true }
+  },
+  "run": {
+    "target": "ios",
+    "mode": "debug",
+    "device_id": "booted"
+  },
+  "variants": {
+    "staging": {
+      "build": {
+        "target": "ipa",
+        "mode": "profile",
+        "export_method": "ad-hoc",
+        "defines_from": ["config/common.json", "config/staging.json"]
+      }
+    },
+    "android-arm64": {
+      "build": {
+        "target": "android",
+        "target_platform": ["android-arm64"],
+        "split_per_abi": true
+      }
+    }
+  }
+}
+```
+
+`build` 和 `run` 可用的字段：
+
+| 字段 | 命令段 | 默认 | 含义 |
+|---|---|---|---|
+| `target` | `build`、`run` | `default_target` 或 `desktop` | `build` 可用 `desktop`、`web`、`apk`、`appbundle`、`aab`、`ios`、`ipa`、`android`、`ohos`、`hap`、`app`；`run` 可用 `desktop`、`web`、`ios`、`android`、`ohos` 等 |
+| `mode` | `build`、`run` | `build` 为 `release`，`run` 为 `debug`（Web 的 `run` 为 `profile`） | `debug`、`profile` 或 `release` |
+| `target_platform` | `build`、`run` | 无 | Android 或鸿蒙的 ABI，可与命令行一样写字符串或数组，例如 `"android-arm64"` 或 `["android-arm64", "android-x64"]` |
+| `split_per_abi` | `build` | `false` | 每个 ABI 一个 APK |
+| `simulator` | `build` | `false` | `build ios` 构建模拟器应用 |
+| `codesign` | `build` | `true` | iOS 是否签名 |
+| `export_method` | `build` | 未设置（iOS 默认 `app-store`） | `build ipa` 的导出方式 |
+| `export_options_plist` | `build` | 未设置 | `build ipa` 的 `ExportOptions.plist`，和 `export_method` 互斥 |
+| `device_id` | `run` | 未设置 | 模拟器或设备标识 |
+| `defines` | `build`、`run` | 空对象 | 编译期常量，值可以是字符串、数字或布尔 |
+| `defines_from` | `build`、`run` | 空数组 | 编译期常量文件，支持 `.json` 和 `.env`，路径相对应用根目录，按顺序读取 |
+
+`defines_from` 中的文件先按顺序读入，再由 `defines` 覆盖同名项；命令行 `--define-from-file` 和 `--define` 最后覆盖。同名常量以后写入的值为准。
+
+平台专用字段只在对应的目标动作上生效：例如 `simulator`、`codesign`、`export_method` 只用于 iOS，`target_platform`、`split_per_abi` 只用于 Android 和鸿蒙。通过命令行切换目标时，不适用的配置默认值会被忽略；但显式传入不适用的命令行参数仍会报错。`--codesign`、`--no-simulator`、`--no-split-per-abi` 用来覆盖配置里为真的同名默认值。
+
+`variants` 中的每个变体可以有 `build` 和 `run` 段，字段规则和上面的命令段相同。用 `--variant 名字` 选择变体，例如：
+
+```sh
+mb build --variant staging
+mb run --variant ios
+```
+
+查看最终生效的默认值和来源：
+
+```sh
+mb config show --variant staging
+```
+
+输出的每一项都标明来自内置默认、`moonbow.json` 的哪个字段或某个变体；不适用于当前目标的平台字段标为“不适用”。`mb config check` 校验配置结构、变体、常量文件，以及已声明的 `assets`、`fonts`、`links` 和 `desktop`；构建前运行它可以在不编译代码的情况下发现配置错误。
+
+机器相关的路径、SDK 位置和签名凭据不要写进提交的 `moonbow.json`，继续使用环境变量或机器级设置。
+
 ## 接入已有移动工程
 
-应用根目录可放置 `moonbow.json`，各字段均可省略。没有桌面入口的项目可指定默认平台。显式传入的 `run -d` 或 `build` 目标优先，其次使用 `default_target`，未配置时使用 `desktop`。
+应用根目录可放置 `moonbow.json`，各字段均可省略。默认目标和构建参数可以写在[项目配置](#项目配置)里；没有桌面入口的项目也可以只设置 `default_target`。
 
 ```json
 {

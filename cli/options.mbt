@@ -20,6 +20,8 @@ priv struct PackOptions {
   export_method : String?
   export_options_plist : String?
   device_id : String?
+  /// 是否通过命令行或 moonbow.json 指定过 target_platform
+  has_target_platforms : Bool
 }
 
 ///|
@@ -30,15 +32,70 @@ fn build_mode(
   flags : Map[String, Bool],
   run~ : Bool,
   web~ : Bool = false,
+  configured~ : String? = None,
 ) -> String raise {
   let chosen = ["debug", "profile", "release"].filter(m => {
     flags.get(m) == Some(true)
   })
   match chosen {
-    [] => if !run { "release" } else if web { "profile" } else { "debug" }
+    [] =>
+      match configured {
+        Some(mode) => mode
+        None => if !run { "release" } else if web { "profile" } else { "debug" }
+      }
     [mode] => mode
     _ => raise Failure("--debug、--profile、--release 只能选一个")
   }
+}
+
+///|
+/// 正反两个命令行开关覆盖配置默认值。两个同时给出时报错。
+fn flag_bool(
+  flags : Map[String, Bool],
+  yes : String,
+  no : String,
+  default~ : Bool,
+) -> Bool raise {
+  let positive = flags.get(yes) == Some(true)
+  let negative = flags.get(no) == Some(true)
+  if positive && negative {
+    raise Failure("--\{yes} 和 --\{no} 不能同时使用")
+  }
+  if positive {
+    return true
+  }
+  if negative {
+    return false
+  }
+  default
+}
+
+///|
+/// JSON 里的编译期常量值，转换成 appinfo 用的字符串。
+fn json_define_value(at : String, key : String, value : Json) -> String raise {
+  match value {
+    String(s) => s
+    Number(_, repr=Some(repr)) => repr
+    Number(n, ..) => n.to_string()
+    True => "true"
+    False => "false"
+    _ =>
+      raise Failure(
+        "\{at} 中 \{key} 的值只能是字符串、数字或布尔",
+      )
+  }
+}
+
+///|
+fn export_method_allowed(choice : String) -> Bool {
+  choice
+  is ("app-store"
+  | "app-store-connect"
+  | "ad-hoc"
+  | "release-testing"
+  | "development"
+  | "debugging"
+  | "enterprise")
 }
 
 ///|
@@ -144,24 +201,12 @@ fn parse_define_file(
       raise Failure("\{path} 应当是 JSON 对象")
     }
     for key, value in object {
-      result[key] = match value {
-        String(s) => s
-        Number(_, repr=Some(repr)) => repr
-        Number(n, ..) => n.to_string()
-        True => "true"
-        False => "false"
-        _ =>
-          raise Failure(
-            "\{path} 中 \{key} 的值只能是字符串、数字或布尔",
-          )
-      }
+      result[key] = json_define_value(path, key, value)
     }
     return result
   }
   guard path.has_suffix(".env") else {
-    raise Failure(
-      "--define-from-file 只支持 .json 和 .env 文件：\{path}",
-    )
+    raise Failure("常量文件只支持 .json 和 .env：\{path}")
   }
   for raw in content.split("\n") {
     let line = raw.trim()
@@ -262,15 +307,7 @@ fn check_options(
       "--export-method 和 --export-options-plist 只能用一个：导出方式写在 plist 的 method 里",
     )
   }
-  if options.export_method is Some(m) &&
-    !(m
-    is ("app-store"
-    | "app-store-connect"
-    | "ad-hoc"
-    | "release-testing"
-    | "development"
-    | "debugging"
-    | "enterprise")) {
+  if options.export_method is Some(m) && !export_method_allowed(m) {
     raise Failure(
       "--export-method 可选 app-store、ad-hoc、development 或 enterprise：\{m}",
     )

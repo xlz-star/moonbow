@@ -8,11 +8,51 @@ test "构建模式：build 默认 release、run 默认 debug，三个选项只�
   assert_eq(build_mode({}, run=false, web=true), "release")
   assert_eq(build_mode({ "debug": true }, run=true, web=true), "debug")
   assert_eq(build_mode({ "debug": true, "release": false }, run=false), "debug")
+  // 配置里的默认模式在没有命令行标志时生效，显式标志仍然优先。
+  assert_eq(build_mode({}, run=false, configured=Some("profile")), "profile")
+  assert_eq(
+    build_mode({ "release": true }, run=true, configured=Some("debug")),
+    "release",
+  )
+  assert_eq(
+    build_mode({}, run=true, web=true, configured=Some("debug")),
+    "debug",
+  )
   try build_mode({ "debug": true, "release": true }, run=false) catch {
     Failure(_) => ()
     err => raise err
   } noraise {
     _ => fail("--debug 和 --release 不能同时生效")
+  }
+}
+
+///|
+test "布尔开关：没有命令行标志时用配置默认值，正反标志互相冲突" {
+  assert_true(flag_bool({}, "split-per-abi", "no-split-per-abi", default=true))
+  assert_false(flag_bool({}, "simulator", "no-simulator", default=false))
+  assert_false(
+    flag_bool(
+      { "no-split-per-abi": true },
+      "split-per-abi",
+      "no-split-per-abi",
+      default=true,
+    ),
+  )
+  assert_true(
+    flag_bool({ "codesign": true }, "codesign", "no-codesign", default=false),
+  )
+  try {
+    flag_bool(
+      { "simulator": true, "no-simulator": true },
+      "simulator",
+      "no-simulator",
+      default=false,
+    )
+    |> ignore
+    fail("--simulator 和 --no-simulator 不能同时使用")
+  } catch {
+    Failure(message) => assert_true(message.contains("不能同时使用"))
+    err => raise err
   }
 }
 
@@ -142,6 +182,7 @@ fn pack_options(
     export_method,
     export_options_plist,
     device_id,
+    has_target_platforms: false,
   }
 }
 

@@ -7,6 +7,7 @@
 **新增**
 
 - 虚拟列表的增删、换位动画：`kit` 的虚拟列表 `v_virtual_list` 传 `key`（每一项一个稳定、互不相同的编号）就开了，插入的项淡入，删掉的项在原处淡出，其余的项滑到新位置。组件库的 `List` 用 `animate_items` 打开同样的效果。虚拟化不变：每帧仍只构建看得见的项，普通滚动不播动画，滚出视口的项立刻释放。
+- CLI：`moonbow.json` 支持 `build`、`run` 默认值和 `variants` 命名变体，用 `--variant 名字` 选择；`mb config show` 显示最终生效的值和来源，`mb config check` 校验配置和常量文件。新增 `--codesign`、`--no-simulator`、`--no-split-per-abi` 覆盖配置默认值。
 
 ## 框架 0.14.3（2026-12-30）
 
