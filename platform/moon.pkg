@@ -28,7 +28,6 @@ options(
   "native-stub": [
     "native.c",
     "channel_codec.c",
-    "windows_plugins.c",
     "macos_native.c",
     "macos_menu.c",
     "macos_notify.c",

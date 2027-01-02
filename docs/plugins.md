@@ -263,7 +263,7 @@ int32_t moonbow_windows_example_plugin_register(const MoonbowPluginApi *api) {
 - 回复、事件、结束可以从任意线程提交，只进入交付队列；宿主只在 UI 主线程下一轮事件循环（`run_sdl` 的 `windows_plugins_poll`）调用 `@channel.deliver`，不重入、不阻塞动画和输入。
 - 取消后（`moonbow_plugin_is_cancelled` 返回 1；或请求已结束）句柄立即失效，迟到的回复/事件被宿主丢弃；宿主退出时取消挂起请求、清空队列并等工作线程结束。
 - `include/moonbow/channel_codec.h` 提供与 `channel/codec.mbt` 完全一致的 C 侧 Value 编解码（null/bool/int/double/string/bytes/list/map，严格 LEB128、UTF-8、深度 128、重复键/尾部字节检查），`platform/channel_codec.c` 实现，带共享向量测试。
-- Windows 宿主文件：`platform/windows_plugins.c`（MoonBit ABI 胶水）、`platform/windows_plugins.h.inc`（队列/线程/取消/交付）、`platform/windows_plugins.mbt`（绑定 `@channel.deliver`）；`channel/channel_native.mbt` 在 `@host.WINDOWS` 走 `gpui_windows_channel_send`，否则保持原来的移动端分支或 `unavailable`。
+- Windows 宿主文件：`channel/windows_plugins.c`（MoonBit ABI 胶水）、`platform/windows_plugins.h.inc`（队列/线程/取消/交付）、`platform/windows_plugins.mbt`（绑定 `@channel.deliver`）；`channel/channel_native.mbt` 在 `@host.WINDOWS` 走 `gpui_windows_channel_send`，否则保持原来的移动端分支或 `unavailable`。
 
 ### 5.5 权限、entitlements 和锁文件
 

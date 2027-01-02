@@ -12,7 +12,7 @@
 
 **新增**
 
-- 框架：Windows 桌面插件宿主（`platform/windows_plugins.c`、`platform/windows_plugins.h.inc`、`platform/windows_plugins.mbt`）。`channel/channel_native.mbt` 在 `@host.WINDOWS` 经 `gpui_windows_channel_send` 发送，`run_sdl` 在首帧前初始化宿主并在每轮事件循环把回复/事件交给 `@channel.deliver`。支持 method/binary/stream、取消、错误码、宿主→MoonBit 消息；工作线程池默认 4 并发，阻塞的处理器不占用 UI 线程；回复/事件从任意线程提交，只在 UI 主线程下一轮事件循环交付；取消后丢弃迟到结果；退出时取消挂起请求、清空队列并回收线程。
+- 框架：Windows 桌面插件宿主（`channel/windows_plugins.c`、`platform/windows_plugins.h.inc`、`platform/windows_plugins.mbt`）。`channel/channel_native.mbt` 在 `@host.WINDOWS` 经 `gpui_windows_channel_send` 发送，`run_sdl` 在首帧前初始化宿主并在每轮事件循环把回复/事件交给 `@channel.deliver`。支持 method/binary/stream、取消、错误码、宿主→MoonBit 消息；工作线程池默认 4 并发，阻塞的处理器不占用 UI 线程；回复/事件从任意线程提交，只在 UI 主线程下一轮事件循环交付；取消后丢弃迟到结果；退出时取消挂起请求、清空队列并回收线程。
 - 框架：公开头 `include/moonbow/plugin.h`（`MoonbowPluginApi`、`MoonbowPluginRequest`、`moonbow_plugin_reply_ok/error/event/end`、`moonbow_plugin_is_cancelled`、`moonbow_plugin_send_message`、`MoonbowPluginEntry`）与 `include/moonbow/channel_codec.h`（与 `channel/codec.mbt` 一致的 C Value 编解码）；实现 `platform/channel_codec.c`，带与 MoonBit 共享的向量测试和错误/嵌套向量。
 - 框架：`moonbow-plugin.json` 的 `windows.plugin/sources` 校验（C 标识符、入口定义存在、只收 `.c/.h`、包内路径、缺失入口报错）；`moonbow.plugins.lock` 记录 `sources.windows` 摘要与 `requires.windows`；`mb plugins`/`--check`/`--locked` 语义与移动端一致，并报告 Windows 宿主代码和源码目录。
 - 框架：`scripts/lib/plugins-windows.cjs` 生成 `_build/moonbow/windows/GeneratedWindowsPlugins.c/.h`（按插件 id 排序、每个入口独立失败隔离、重复注册报错、每个插件独立静态 api 覆写 `plugin_id`、不执行插件脚本）；`scripts/lib/plugins.cjs`、`scripts/lib/desktop.cjs` 构建链与 CLI 把生成代码和插件 C 源用当前 MSVC/SDK 环境编译为目标文件并经 `_LINK_` 链接进 exe，include 路径含框架 `include/`、生成目录和插件源码目录；对象按内容摘要缓存；`mb build` debug/profile/release 均可用。

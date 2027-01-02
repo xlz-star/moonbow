@@ -1,17 +1,20 @@
-// platform 包在 Windows 上的插件/通道宿主胶水。真正的队列、线程、取消和交付逻辑在
-// windows_plugins.h.inc；这里只做 MoonBit ABI 转换并把宿主交给原生层。
-//
-// 其他平台编译成空桩：@channel 在非 Windows 桌面仍然返回 unavailable。
+// @channel 在 Windows 上的原生入口与插件宿主胶水。真正的队列、线程、取消和交付逻辑在
+// platform/windows_plugins.h.inc（由本文件在 Windows 下包含）；放在 channel 包保证只用
+// @channel 而不导入 platform 的程序/测试也能链接，platform 应用则自动共用同一份实现。
 #include "moonbit.h"
 #include "../include/moonbow/plugin.h"
 
 #ifdef _WIN32
-#include "windows_plugins.h.inc"
+#include "../platform/windows_plugins.h.inc"
 
 extern void gpui_sdl_wake(void);
 
-// 没有生成插件对象时（例如直接在仓库里 moon test）让链接器落到空实现；
-// mb build 会通过 _LINK_ 把 GeneratedWindowsPlugins.obj 链进来覆盖它。
+// 没有生成插件对象或没有 platform 原生层时（例如直接 moon test）的兜底；
+// mb build 通过 _LINK_ 链接 GeneratedWindowsPlugins.obj，platform 应用链接 platform/native.c，
+// 真正的定义优先。
+int32_t moonbow_channel_builtin_wake_ready(void) { return 0; }
+void moonbow_channel_builtin_wake(void) {}
+
 int32_t moonbow_windows_plugins_builtin_count(void) { return 0; }
 int32_t moonbow_windows_plugins_builtin_register(const MoonbowPluginApi *api) {
   (void)api;
@@ -20,13 +23,15 @@ int32_t moonbow_windows_plugins_builtin_register(const MoonbowPluginApi *api) {
 #if defined(_MSC_VER)
 #pragma comment(linker, "/alternatename:moonbow_generated_windows_plugins_count=moonbow_windows_plugins_builtin_count")
 #pragma comment(linker, "/alternatename:moonbow_generated_windows_plugins_register=moonbow_windows_plugins_builtin_register")
-#else
+#pragma comment(linker, "/alternatename:gpui_sdl_wake=moonbow_channel_builtin_wake")
+#elif defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) int32_t moonbow_generated_windows_plugins_count(void) { return 0; }
 __attribute__((weak)) int32_t moonbow_generated_windows_plugins_register(
   const MoonbowPluginApi *api) {
   (void)api;
   return 0;
 }
+__attribute__((weak)) void gpui_sdl_wake(void) {}
 #endif
 
 void moonbow_host_wake_impl(void) { gpui_sdl_wake(); }

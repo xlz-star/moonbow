@@ -41,7 +41,7 @@ moon run examples/desktop_host --target native -- --custom-titlebar  # 自绘标
 | `platform/linux.h.inc`、`platform/linux_host.h.inc`、`platform/linux_dbus.h.inc`、`platform/linux_tray.h.inc`、`platform/linux_atspi.h.inc` | Linux：剪贴板、GSettings 设置；窗口拖动、窗口和线程管理；D-Bus 接入；通知、托盘（StatusNotifierItem + dbusmenu）、系统设置信号；读屏（AT-SPI2） |
 | `platform/desktop_io.mbt`、`platform/desktop_io.h.inc`、`platform/windows_io.h.inc`、`platform/linux_io.h.inc`、`platform/linux_x11_drag.h.inc`、`platform/linux_wayland_io.h.inc` | 多格式剪贴板、文件对话框、拖到别的应用、键盘布局，见 `docs/clipboard-and-files.md` |
 | `platform/links.mbt`、`platform/links.h.inc` | 用链接打开应用、交给正在运行的进程（Windows 用 `WM_COPYDATA`，Linux 用 Unix 套接字）、应用级生命周期，用法见[链接](links.md)和[生命周期](lifecycle.md) |
-| `platform/windows_plugins.c`、`platform/windows_plugins.h.inc`、`platform/windows_plugins.mbt` | Windows 插件宿主：C ABI（`include/moonbow/plugin.h`）、工作线程池、取消与迟到丢弃、主线程交付队列；`run_sdl` 在第一帧前初始化，每轮事件循环在 `poll_host_events` 后调用 `windows_plugins_poll` 把回复交给 `@channel.deliver`。没有 Windows 插件时不启用，`@channel` 返回 `unavailable`。见[插件](plugins.md#54-windows) |
+| `channel/windows_plugins.c`、`platform/windows_plugins.h.inc`、`platform/windows_plugins.mbt` | Windows 插件宿主：C ABI（`include/moonbow/plugin.h`）、工作线程池、取消与迟到丢弃、主线程交付队列；`run_sdl` 在第一帧前初始化，每轮事件循环在 `poll_host_events` 后调用 `windows_plugins_poll` 把回复交给 `@channel.deliver`。没有 Windows 插件时不启用，`@channel` 返回 `unavailable`。见[插件](plugins.md#54-windows) |
 | `ui/window_chrome.mbt` | `WindowChrome`：自绘标题栏要的系统窗口操作（`kit` 的 `TitleBar` 和平台层读写同一份，`platform` 不依赖 `kit`） |
 
 **系统回调里不执行 MoonBit 代码**：菜单选中、托盘点击、通知点击、读屏动作、系统设置变化都往原生层的事件队列里投递
