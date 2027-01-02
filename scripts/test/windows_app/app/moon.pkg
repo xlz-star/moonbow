@@ -1,0 +1,8 @@
+import {
+  "xlz-star/moonbow/scene",
+  "xlz-star/moonbow/ui",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "library")

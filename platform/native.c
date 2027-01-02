@@ -59,6 +59,9 @@ static void wake_main(void) {
   SDL_UnlockSpinlock(&wake_lock);
 }
 
+// Windows 插件宿主的工作线程通过它唤醒 SDL 事件循环。
+void gpui_sdl_wake(void) { wake_main(); }
+
 // 建好的窗口还没显示。`options` 的各位见 sdl_windows.h.inc 的 `OPEN_*`，`parent` 是父窗口的编号，没有时
 // 是 0。`OPEN_CUSTOM` 时窗口没有系统标题栏和边框（应用自己画标题栏，见 `TitlebarStyle::Custom`），四周的
 // 缩放边由命中测试提供。

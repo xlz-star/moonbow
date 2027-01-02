@@ -1,0 +1,13 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xlz-star/moonbow/examples/windows_plugin_echo"
+
+// Values
+pub fn marker() -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

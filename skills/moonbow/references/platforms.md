@@ -78,6 +78,8 @@ mb plugins                                 # updates moonbow.plugins.lock and na
 
 Review and commit `moonbow.plugins.lock`: it lists native dependencies and permissions. Release builds fail when it is out of date. To write a plugin, read `$D/docs/plugins.md`.
 
+Windows desktop plugins are C: put `windows.plugin` (C entry symbol), `windows.sources` (`.c/.h` dirs) and optional `static_libs` in `moonbow-plugin.json`, implement the ABI in `include/moonbow/plugin.h` (plus `channel_codec.h`), and let `mb build` compile and link them with MSVC. `mb plugins` generates `_build/moonbow/windows/GeneratedWindowsPlugins.c/.h`. No Windows plugin means `@channel` stays unavailable.
+
 ## Upgrade
 
 `mb upgrade` updates the framework in the current project. The CLI is updated by running its `moon install` again. Read the "升级前先看" notes for each skipped version in `$D/CHANGELOG.md` first.

@@ -152,6 +152,9 @@ if (ios) {
   const root = process.env.SDL3_DIR?.replaceAll("\\", "/");
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   if (root) vars.PLATFORM_FLAGS += ` /I"${root}/include"`;
+  // 插件头（moonbow/plugin.h、channel_codec.h）随框架包发布；生成目录与插件源码目录由
+  // plugins.cjs 的 INCLUDE 环境变量补充。
+  vars.PLATFORM_FLAGS += ` /I"${plain(path.join(moduleRoot, "include")).replaceAll("\\", "/")}"`;
   const sdl = root ? `"${root}/lib/${arch}/SDL3.lib"` : "SDL3.lib";
   // uiautomationcore：读屏（platform/windows_uia.h.inc），oleaut32：SAFEARRAY 和 BSTR，advapi32：读注册表里的系统设置，
   // uuid、shlwapi：文件对话框和拖放（platform/windows_io.h.inc）

@@ -1,0 +1,7 @@
+{
+  "moonbow": ">=0.15.0 <1.0.0",
+  "windows": {
+    "plugin": "moonbow_windows_example_plugin_register",
+    "sources": ["windows"]
+  }
+}

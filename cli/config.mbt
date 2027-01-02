@@ -1149,21 +1149,26 @@ async fn config_check(variant : String?) -> Unit {
   }
   // 资源和桌面配置的详细校验仍由框架脚本负责，这里复用它们，让 config check
   // 在构建之前就能发现全部问题。
-  if config.assets is Some(_) ||
-    config.fonts is Some(_) ||
-    config.links is Some(_) ||
-    config.desktop is Some(_) {
-    let tree = package_tree()
-    if has_framework(tree) {
-      let (_, framework) = project_paths(tree)
-      if config.assets is Some(_) || config.fonts is Some(_) {
-        asset_script(config, framework) |> ignore
-      }
-      if config.links is Some(_) {
-        link_script(config, framework) |> ignore
-      }
-      if config.desktop is Some(_) {
-        bundle_script(config, tree) |> ignore
+  let tree = package_tree()
+  if has_framework(tree) {
+    let (_, framework) = project_paths(tree)
+    if config.assets is Some(_) || config.fonts is Some(_) {
+      asset_script(config, framework) |> ignore
+    }
+    if config.links is Some(_) {
+      link_script(config, framework) |> ignore
+    }
+    if config.desktop is Some(_) {
+      bundle_script(config, tree) |> ignore
+    }
+    // 插件清单（含 Windows plugin/sources 与旧 windows:{} 兼容）也在打包前检查；
+    // 0.15.0 之前的框架脚本没有 validate 子命令，此时跳过。
+    let plugins_script = "\{framework}/scripts/lib/plugins.cjs"
+    if @fs.exists(plugins_script) &&
+      @fs.read_file(plugins_script).text().contains("validate") {
+      let status = @process.run("node", [plugins_script, "validate"])
+      if status != 0 {
+        @env.exit(status)
       }
     }
   }

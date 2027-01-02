@@ -5,7 +5,7 @@ description: "Build, change, test and ship cross-platform GUI apps in MoonBit wi
 
 # Moonbow
 
-Written for framework 0.14.x and CLI 0.16.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
+Written for framework 0.15.x and CLI 0.17.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
 
 ## Look things up, do not guess
 

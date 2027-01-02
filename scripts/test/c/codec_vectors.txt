@@ -1,0 +1,85 @@
+# Moonbow channel codec 跨语言向量：与 channel/codec_wbtest.mbt 同一组。
+# ok  <name> <hex>        解码后重新编码必须逐字节一致
+# err <status> <hex>      解码必须失败，状态名对应 MoonCodecError；- 表示空消息
+ok null 00
+ok false 01
+ok true 02
+ok int0 03 0000000000000000
+ok int1 03 0100000000000000
+ok int-1 03 FFFFFFFFFFFFFFFF
+ok intmax 03 FFFFFFFFFFFFFF7F
+ok intmin 03 0000000000000080
+ok intle 03 0807060504030201
+ok double1.5 04 000000000000F83F
+ok double-0 04 0000000000000080
+ok double0 04 0000000000000000
+ok doubleinf 04 000000000000F07F
+ok double-inf 04 000000000000F0FF
+ok doublepi 04 182D4454FB210940
+ok doublemin-sub 04 0100000000000000
+ok doublemax 04 FFFFFFFFFFFFEF7F
+ok string-empty 05 00
+ok string-abc 05 03 616263
+ok string-cn 05 06 E4BDA0E5A5BD
+ok string-emoji 05 04 F09F9880
+ok string-nul 05 03 610062
+ok string-bom 05 04 EFBBBF78
+ok string-boundaries 05 0B 7F C280 DFBF E0A080 EFBFBF
+ok string-max 05 04 F48FBFBF
+ok bytes-empty 06 00
+ok bytes 06 03 00FF7F
+ok list-empty 07 00
+ok list-mixed 07 03 03 0100000000000000 05 01 61 00
+ok list-nested 07 01 07 00
+ok map-empty 08 00
+ok map-single 08 01 01 6B 02
+ok map-cn-key 08 01 03 E994AE 03 0100000000000000
+ok map-empty-key 08 01 00 00
+ok map-multi 08 02 01 61 00 01 62 01
+ok composite 08 03 06 6D6574686F64 05 04 6D6F7665 04 61726773 07 03 04 000000000000E03F 03 FEFFFFFFFFFFFFFF 06 02 0102 04 6D657461 08 01 02 6F6B 02
+err Truncated -
+err UnknownTag 09
+err UnknownTag 0A
+err UnknownTag FF
+err UnknownTag 07 01 09
+err TrailingBytes 00 00
+err TrailingBytes 02 FF
+err TrailingBytes 07 00 00
+err Truncated 03
+err Truncated 03 01 02 03 04 05 06 07
+err Truncated 04 00 00 00 00 00 00
+err Truncated 05
+err Truncated 05 03 61 62
+err Truncated 06 02 00
+err Truncated 05 80
+err Truncated 05 80 80 80 80
+err BadLength 05 80 00
+err BadLength 05 81 80 00
+err BadLength 05 FF FF FF FF 0F
+err BadLength 05 80 80 80 80 08
+err BadLength 05 80 80 80 80 80 00
+err BadLength 07 80 00
+err BadLength 08 80 00
+err Truncated 05 FF FF FF FF 07
+err Truncated 06 FF FF FF FF 07
+err Truncated 07 FF FF FF FF 07
+err Truncated 08 FF FF FF FF 07
+err Truncated 07 02 00
+err Truncated 08 02 01 61 00
+err Truncated 08 01 01 61
+err BadUtf8 05 01 FF
+err BadUtf8 05 01 80
+err BadUtf8 05 02 C0 80
+err BadUtf8 05 02 C1 BF
+err BadUtf8 05 03 E0 80 80
+err BadUtf8 05 03 ED A0 80
+err BadUtf8 05 03 ED BF BF
+err BadUtf8 05 04 F0 80 80 80
+err BadUtf8 05 04 F4 90 80 80
+err BadUtf8 05 04 F8 88 80 80
+err BadUtf8 05 02 E2 82
+err BadUtf8 05 02 61 80
+err BadUtf8 08 01 01 FF 00
+err DuplicateKey 08 02 01 61 00 01 61 00
+err DuplicateKey 08 02 00 00 00 00
+err UnknownTag 08 02 01 61 00 01 61 FF

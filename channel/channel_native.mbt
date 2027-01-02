@@ -10,6 +10,17 @@ extern "C" fn send_native(
 ) -> Bool = "gpui_mobile_send"
 
 ///|
+// Windows 桌面的插件宿主（platform/windows_plugins.c）。没有宿主或没有插件时返回 false。
+#borrow(name, action, data)
+extern "C" fn send_windows(
+  kind : Int32,
+  id : Int64,
+  name : String,
+  action : String,
+  data : Bytes,
+) -> Bool = "gpui_windows_channel_send"
+
+///|
 fn send(
   kind : Int32,
   id : Int64,
@@ -17,8 +28,12 @@ fn send(
   action : String,
   data : Bytes,
 ) -> Bool {
-  (@host.IOS || @host.ANDROID || @host.OHOS) &&
-  send_native(kind, id, name, action, data)
+  if @host.WINDOWS {
+    send_windows(kind, id, name, action, data)
+  } else {
+    (@host.IOS || @host.ANDROID || @host.OHOS) &&
+    send_native(kind, id, name, action, data)
+  }
 }
 
 ///|

@@ -12,6 +12,8 @@ test "构建目标：和 Flutter 一样，build ios 是真机应用，ipa 归档
     ("app", false, "macos", Mobile("ohos", "app")),
     ("macos", true, "macos", Desktop),
     ("desktop", false, "linux", Desktop),
+    ("desktop", false, "windows", Desktop),
+    ("windows", true, "windows", Desktop),
     ("web", false, "macos", Web("build")),
     ("web", true, "linux", Web("run")),
   ]

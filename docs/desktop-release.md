@@ -75,6 +75,8 @@ ditto -c -k --keepParent "$app" notes.zip      # 公证信息写进了 .app，�
 
 `mb build` 不做安装包。Windows 可以用 Inno Setup 或 MSIX，Linux 可以用 AppImage、Flatpak 或发行版自己的格式，把产物目录整个放进去。
 
+Windows 应用如果导入了带 `moonbow-plugin.json` 的插件（`windows.plugin`/`windows.sources`），`mb build` 会先用当前 MSVC 环境把生成的 `GeneratedWindowsPlugins.c` 和插件 C 源编译成目标文件，再经 `_LINK_` 链接进 exe；include 路径包含框架 `include/`、`_build/moonbow/windows/` 和插件源码目录。没有 Windows 插件的应用不受影响（`@channel` 保持 `unavailable`）。见[插件](plugins.md#54-windows)。
+
 ## 用 GitHub Actions 构建三个系统
 
 存成应用仓库的 `.github/workflows/desktop.yml`。推送 `v` 开头的标签，或者在 Actions 页面手动运行，三个系统各构建一份，在运行结果的 Artifacts 里下载。

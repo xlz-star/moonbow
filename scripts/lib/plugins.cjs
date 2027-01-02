@@ -32,12 +32,13 @@ const FIELDS = {
   macos: ["frameworks", "libs", "static_libs"],
   linux: ["libs", "static_libs"],
   // Windows 桌面用 MSVC，mb 没有编译器包装，系统库在 C 里写 #pragma comment(lib, ...)。
-  windows: ["static_libs"],
+  // plugin 是入口 C 函数名，sources 是包内的 C 源目录（只收 .c/.h）；旧清单的 windows:{} 仍有效。
+  windows: ["plugin", "sources", "static_libs"],
 };
 // static_libs 路径里的占位符，换成正在编译的目标：Android 和鸿蒙是 ABI，iOS 是 SDK 名。
 const TARGET = "{target}";
 const TARGETED = ["android", "ios", "ohos"];
-const SOURCE_EXTENSIONS = { android: [".java"], ios: [".swift", ".m", ".h"], ohos: [".ets"] };
+const SOURCE_EXTENSIONS = { android: [".java"], ios: [".swift", ".m", ".h"], ohos: [".ets"], windows: [".c", ".h"] };
 const IOS_HOOKS = ["open_url"];
 
 class PluginError extends Error {}
@@ -121,7 +122,16 @@ function parseManifest(data, where, own = false) {
         fail(`${at}.static_libs：只有 ${TARGETED.join("、")} 能用 ${TARGET}：${file}`);
       }
     }
-    if (section.plugin !== undefined && !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(section.plugin)) fail(`${at}.plugin 类名无效`);
+    if (platform === "windows") {
+      if (section.plugin !== undefined && (typeof section.plugin !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(section.plugin))) {
+        fail(`${at}.plugin 必须是 C 标识符`);
+      }
+      if (section.plugin === undefined && section.sources !== undefined) {
+        fail(`${at}：有 sources 时必须写 plugin 入口（C 标识符）`);
+      }
+    } else if (section.plugin !== undefined && !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(section.plugin)) {
+      fail(`${at}.plugin 类名无效`);
+    }
     if ((section.permissions || []).some((p) => !/^[A-Za-z_][\w.]*$/.test(p))) fail(`${at}.permissions 里的权限名无效`);
     if (section.plugin !== undefined && !(section.sources || []).length) fail(`${at}：有 plugin 时要用 sources 指出宿主源码目录`);
     for (const hook of section.hooks || []) {
@@ -268,6 +278,9 @@ function loadPlugin(id, dir, module, version, check, root = dir, own = false) {
         if (platform === "android" && ext === ".kt") {
           fail(`${id}：插件的 Android 宿主源码只支持 Java（${path.relative(dir, f)}）`);
         }
+        if (platform === "windows" && ext !== ".c" && ext !== ".h") {
+          fail(`${id}：插件的 Windows 宿主源码只支持 .c 和 .h（${path.relative(dir, f)}）`);
+        }
         if ((SOURCE_EXTENSIONS[platform] || []).includes(ext)) list.push(f);
       }
     }
@@ -300,7 +313,37 @@ function loadPlugin(id, dir, module, version, check, root = dir, own = false) {
   };
 }
 
-// 主类必须存在：Android 按包名找 .java，ArkTS 要求 <类名>.ets，Swift 找类声明。
+// 去掉 C 注释、字符串和字符字面量，避免把注释里的入口当成定义。
+function stripC(text) {
+  let out = "";
+  for (let i = 0; i < text.length; ++i) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      out += "\n";
+    } else if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i += 1;
+      i += 1;
+      out += " ";
+    } else if (ch === "\"" || ch === "'") {
+      const quote = ch;
+      i += 1;
+      while (i < text.length && text[i] !== quote) {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+      out += " ";
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+// 主类必须存在：Android 按包名找 .java，ArkTS 要求 <类名>.ets，Swift 找类声明，
+// Windows 在 .c 里找入口函数定义（不是声明）。
 function checkPluginClass(id, platform, name, files) {
   let found;
   if (platform === "android") {
@@ -311,8 +354,11 @@ function checkPluginClass(id, platform, name, files) {
   } else if (platform === "ios") {
     const declaration = new RegExp(`\\bclass\\s+${name}\\b`);
     found = files.some((f) => f.endsWith(".swift") && declaration.test(fs.readFileSync(f, "utf8")));
+  } else if (platform === "windows") {
+    const declaration = new RegExp(`\\b${name}\\s*\\([^;{}]*\\)\\s*\\{`);
+    found = files.some((f) => f.endsWith(".c") && declaration.test(stripC(fs.readFileSync(f, "utf8"))));
   }
-  if (!found) fail(`${id}：找不到 ${platform}.plugin 指定的主类 ${name}`);
+  if (!found) fail(`${id}：找不到 ${platform}.plugin 指定的主类/入口 ${name}`);
 }
 
 // 闭包里带清单的包。appDir 是应用目录（moon tree 在这里运行）。
@@ -628,21 +674,24 @@ function prepare(platform, entry, app, options = {}) {
 
 // 依赖解压后脚本可能没有可执行位。把包装放进应用的构建目录，链接选项变化时切换路径，
 // 让 moon 重新链接。清单中的库名已在 parseManifest 校验。
-function desktopEnv(result) {
+function desktopEnv(result, options = {}) {
   const libs = staticLibs(result.plugins, "");
-  relinkIfChanged(path.join(result.app, "_build/native"), libs);
   const cc = process.env.MOONBOW_DESKTOP_CC || process.env.MOON_CC || "cc";
   // mb build --analyze-size：重新链接一次，让链接器写出 map，见 analyze-size.cjs
   const size = process.env.MOONBOW_CODE_SIZE_DIRECTORY;
   if (size) removeExecutables(path.join(result.app, "_build/native/release"));
   if (result.platform === "windows") {
-    const env = {};
-    if (result.plugins.length) env.INCLUDE = [path.join(frameworkRoot(), "include"), process.env.INCLUDE].filter(Boolean).join(";");
-    // link.exe 把环境变量 _LINK_ 的内容接在命令行后面
-    const extra = size ? [...libs, `/MAP:${path.join(size, "main.map")}`] : libs;
+    const windowsPlugins = require("./plugins-windows.cjs");
+    const built = windowsPlugins.desktopEnv(result, { staticLibs: libs, frameworkRoot: frameworkRoot(), ...options });
+    const tracked = [...libs, ...built.objects];
+    relinkIfChanged(path.join(result.app, "_build/native"), tracked);
+    // link.exe 把环境变量 _LINK_ 的内容接在命令行后面：插件目标文件 + 静态库。
+    const extra = size ? [...built.objects, ...libs, `/MAP:${path.join(size, "main.map")}`] : [...built.objects, ...libs];
+    const env = { INCLUDE: built.env.INCLUDE };
     if (extra.length) env._LINK_ = [process.env._LINK_, ...extra.map((arg) => `"${arg}"`)].filter(Boolean).join(" ");
     return env;
   }
+  relinkIfChanged(path.join(result.app, "_build/native"), libs);
   const shared = {
     ...(result.platform === "macos" ? macosTarget(path.join(result.app, "_build/native")) : {}),
     ...(size ? mapLinker(cc, size) : {}),
@@ -679,6 +728,16 @@ function mapLinker(cc, dir) {
 
 // 复用平台脚本的生成步骤，不要求本机安装移动 SDK 或编译应用。
 function generateHosts(app, tree) {
+  // Windows 注册代码与主机系统无关：读 main 入口闭包生成 GeneratedWindowsPlugins.c/.h。
+  if (fs.existsSync(path.join(app, "main/moon.pkg"))) {
+    try {
+      const windowsPlugins = require("./plugins-windows.cjs");
+      const { result } = prepare("windows", "main", app, { tree, locked: true });
+      windowsPlugins.writeFiles(result, path.join(app, "_build/moonbow/windows"));
+    } catch (error) {
+      fail(`Windows 注册代码生成失败（${error.message}）`);
+    }
+  }
   if (process.platform === "win32") return;
   for (const platform of ["android", "ios", "ohos"]) {
     const entry = `cmd/${platform}`;
@@ -696,8 +755,7 @@ function generateHosts(app, tree) {
 
 const runtimePermissions = /^android\.permission\.(?:ACCESS_(?:BACKGROUND|COARSE|FINE)_LOCATION|ACTIVITY_RECOGNITION|ANSWER_PHONE_CALLS|BLUETOOTH_(?:ADVERTISE|CONNECT|SCAN)|BODY_SENSORS(?:_BACKGROUND)?|CALL_PHONE|CAMERA|GET_ACCOUNTS|NEARBY_WIFI_DEVICES|POST_NOTIFICATIONS|PROCESS_OUTGOING_CALLS|READ_(?:CALENDAR|CALL_LOG|CONTACTS|EXTERNAL_STORAGE|MEDIA_\w+|PHONE_NUMBERS|PHONE_STATE|SMS|VOICEMAIL)|RECEIVE_(?:MMS|SMS|WAP_PUSH)|RECORD_AUDIO|SEND_SMS|USE_SIP|WRITE_(?:CALENDAR|CALL_LOG|CONTACTS|EXTERNAL_STORAGE))$/;
 
-function report(app, check) {
-  const tree = readTree(app);
+function report(app, check, tree = readTree(app)) {
   const appModule = moduleName(app);
   const plugins = discover(tree, app, appModule, "*");
   checkConflicts(plugins, moduleVersion(frameworkRoot()));
@@ -712,6 +770,7 @@ function report(app, check) {
     for (const [platform, section] of Object.entries(plugin.manifest.platforms)) {
       const items = [];
       if (section.plugin) items.push(`宿主代码 ${section.plugin}`);
+      if (platform === "windows" && (section.sources || []).length) items.push(`源码目录 ${section.sources.join("、")}`);
       if (section.sdk) items.push(`SDK ${section.sdk}`);
       for (const key of ["permissions", "manifest_permissions", "entitlements", "info_plist", "hooks", "frameworks", "libs", "static_libs"]) {
         if ((section[key] || []).length) items.push(`${key} ${section[key].join(" ")}`);
@@ -732,6 +791,14 @@ function report(app, check) {
     }
   }
   return { lines, changes, tree };
+}
+
+// 只校验闭包里的插件清单与冲突，不读写锁文件、不生成任何代码。mb config check 使用。
+function validate(app, tree) {
+  const appModule = moduleName(app);
+  const plugins = discover(tree, app, appModule, "*");
+  checkConflicts(plugins, moduleVersion(frameworkRoot()));
+  return plugins;
 }
 
 function main(argv) {
@@ -756,6 +823,9 @@ function main(argv) {
   } else if (command === "members") {
     const result = JSON.parse(fs.readFileSync(args[0], "utf8"));
     console.log(result.workspace.map((dir) => JSON.stringify(dir)).join(", "));
+  } else if (command === "validate") {
+    const app = path.resolve(args[0] || ".");
+    validate(app);
   } else if (command === "report") {
     const check = args[0] === "--check";
     const app = path.resolve(check ? args[1] || "." : args[0] || ".");
@@ -771,13 +841,15 @@ function main(argv) {
 module.exports = {
   PluginError, satisfies, parseManifest, closure, discover, checkConflicts, lockRecord,
   describeChange, syncLock, linkFlags, staticLibs, relinkIfChanged, macosTarget, resultFor, prepare, readLock,
+  desktopEnv, generateHosts, report, validate,
 };
 
 if (require.main === module) {
   try {
     main(process.argv.slice(2));
   } catch (error) {
-    if (!(error instanceof PluginError)) throw error;
+    const expected = error instanceof PluginError || error?.constructor?.name === "WindowsPluginError";
+    if (!expected) throw error;
     console.error(`错误：${error.message}`);
     process.exit(1);
   }

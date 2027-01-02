@@ -48,7 +48,7 @@ mb run -w
 | `moonbow run -d web` | 构建网页并在本机起服务，默认端口 8000，用环境变量 `MOONBOW_WEB_PORT` 修改。不支持 `--watch` |
 | `moonbow build apk` | 生成 Android APK。其他目标和输出路径见[打包](#打包) |
 | `moonbow build apk --analyze-size` | 构建后列出各个包占的体积，见[分析体积](#分析体积) |
-| `moonbow plugins` | 列出插件、原生依赖和权限，更新锁文件和移动端注册代码。`--check` 只校验锁文件 |
+| `moonbow plugins` | 列出插件、原生依赖和权限，更新锁文件、移动端注册代码和 Windows `GeneratedWindowsPlugins.c/.h`。`--check` 只校验锁文件 |
 | `moonbow gen-l10n` | 由 ARB 文件生成文案代码，配置写在 `l10n.yaml` 或 `moonbow.json` 的 `l10n`。`run --watch` 时自动重新生成，见[国际化](../docs/i18n.md#生成器mb-gen-l10n) |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
 | `moonbow test` | 运行应用的 native 测试 |
@@ -63,7 +63,7 @@ mb run -w
 
 框架 0.8.0 起，从应用入口的源码依赖中收集 `moonbow-plugin.json`。引入或升级插件后执行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。`mb plugins --check` 在 CI 中检查整个应用，包括测试包。具体入口的构建只收集源码依赖。`mb build` 默认使用 release 模式，要求锁文件一致。开发构建会自动更新，传 `--locked` 可禁止更新。`mb test` 也会为原生插件设置头文件目录和链接参数。
 
-`mb plugins` 在 macOS 和 Linux 上为已有移动工程生成宿主注册代码。第一次安装到设备仍要用 `mb build` 或 `mb run` 编译原生库。已有 Android 工程按提示在 Gradle 中引入 `:moonbow`，移除对框架 Java 目录的直接引用。iOS 的旧同步组路径由工具精确迁移。鸿蒙工程使用宿主插件时需要在 `EntryAbility` 注册并转发生命周期。完整约定见[插件文档](../docs/plugins.md)。
+`mb plugins` 在 macOS 和 Linux 上为已有移动工程生成宿主注册代码。第一次安装到设备仍要用 `mb build` 或 `mb run` 编译原生库。已有 Android 工程按提示在 Gradle 中引入 `:moonbow`，移除对框架 Java 目录的直接引用。iOS 的旧同步组路径由工具精确迁移。鸿蒙工程使用宿主插件时需要在 `EntryAbility` 注册并转发生命周期。Windows 桌面应用会生成 `_build/moonbow/windows/GeneratedWindowsPlugins.c/.h`，`mb build`/`mb run`/`mb test` 在当前 MSVC/SDK 环境把生成代码和插件 C 源编译为目标文件并用 `_LINK_` 链接进应用；没有 Windows 插件时宿主不启用。完整约定见[插件文档](../docs/plugins.md)。
 
 本地插件可以放进应用的 `moon.work`。`mb run --watch` 会监听本地成员，函数体改动尝试热替换，清单、原生源码和类型变化会触发增量构建和重启。注册表依赖不参与监听。
 
@@ -409,7 +409,7 @@ mb run --variant ios
 mb config show --variant staging
 ```
 
-输出的每一项都标明来自内置默认、`moonbow.json` 的哪个字段或某个变体；不适用于当前目标的平台字段标为“不适用”。`output_dir` 显示规整后的绝对路径和来源，不设置时是应用根目录下的 `_build`。`mb config check` 校验配置结构、变体、常量文件、`version` 格式、`mobile_script` 是否存在、`output_dir` 是否为合法可用的目录路径，以及已声明的 `assets`、`fonts`、`links` 和 `desktop`；构建前运行它可以在不编译代码的情况下发现配置错误。
+输出的每一项都标明来自内置默认、`moonbow.json` 的哪个字段或某个变体；不适用于当前目标的平台字段标为“不适用”。`output_dir` 显示规整后的绝对路径和来源，不设置时是应用根目录下的 `_build`。`mb config check` 校验配置结构、变体、常量文件、`version` 格式、`mobile_script` 是否存在、`output_dir` 是否为合法可用的目录路径，以及已声明的 `assets`、`fonts`、`links`、`desktop` 和插件清单（含 Windows 段）；构建前运行它可以在不编译代码的情况下发现配置错误。
 
 机器相关的路径、SDK 位置和签名凭据不要写进提交的 `moonbow.json`，继续使用环境变量或机器级设置。
 

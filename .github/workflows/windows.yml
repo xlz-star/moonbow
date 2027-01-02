@@ -1,0 +1,142 @@
+name: windows
+
+on:
+  push:
+    branches: [main, "xlz-star/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SDL_VERSION: 3.4.22
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: 安装 MSVC 2022 x64 环境
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 安装 MoonBit
+        shell: pwsh
+        run: |
+          irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: 安装 SDL3 VC 开发包
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "sdl.zip"
+          curl.exe -L --fail -o $zip "https://github.com/libsdl-org/SDL/releases/download/release-$env:SDL_VERSION/SDL3-devel-$env:SDL_VERSION-VC.zip"
+          if ($LASTEXITCODE -ne 0) { throw "下载 SDL3 失败" }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "解压 SDL3 失败" }
+          $dir = Join-Path $env:RUNNER_TEMP "SDL3-$env:SDL_VERSION"
+          if (!(Test-Path $dir)) {
+            $dir = (Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "SDL3*" | Select-Object -First 1).FullName
+          }
+          if (!(Test-Path (Join-Path $dir "lib\x64\SDL3.lib"))) { throw "找不到 SDL3.lib：$dir" }
+          "SDL3_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $dir "lib\x64") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: 安装依赖
+        shell: pwsh
+        run: |
+          $env:CC = "cl"
+          moon update
+
+      - name: Node 测试（插件清单/锁/生成/构建 + C codec/Windows 宿主核心）
+        shell: pwsh
+        run: |
+          $tests = @(
+            "scripts/test/plugins.test.cjs",
+            "scripts/test/plugins-windows.test.cjs",
+            "scripts/test/c-tests.test.cjs",
+            "scripts/test/desktop.test.cjs",
+            "scripts/test/analyze-size.test.cjs",
+            "scripts/test/assets.test.cjs",
+            "scripts/test/worker-cc.test.cjs"
+          )
+          node --test @tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 框架测试
+        shell: pwsh
+        run: |
+          $env:CC = "cl"
+          moon test --target native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: CLI 测试
+        shell: pwsh
+        run: |
+          $env:CC = "cl"
+          Push-Location cli
+          moon update
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          moon test --target native
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: 安装当前候选 CLI
+        shell: pwsh
+        run: |
+          Push-Location cli
+          moon install ./cmd/mb --bin "$env:USERPROFILE\.moon\bin"
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
+          mb --version
+
+      - name: Windows 插件示例应用：生成/锁/三模式构建链接
+        shell: pwsh
+        env:
+          CC: cl
+        run: |
+          $ws = Join-Path $env:RUNNER_TEMP "moonbow-plugin-app"
+          if (Test-Path $ws) { Remove-Item -Recurse -Force $ws }
+          Copy-Item -Recurse (Join-Path $PWD "scripts/test/windows_app") $ws
+          $rel = [System.IO.Path]::GetRelativePath($ws, $PWD.Path).Replace("\", "/")
+          Set-Content -Path (Join-Path $ws "moon.work") -Value "members = [`".`", `"$rel`"]" -Encoding ascii
+          Push-Location $ws
+          try {
+            moon update
+            if ($LASTEXITCODE -ne 0) { throw "moon update 失败" }
+            mb plugins
+            if ($LASTEXITCODE -ne 0) { throw "mb plugins 失败" }
+            mb plugins --check
+            if ($LASTEXITCODE -ne 0) { throw "mb plugins --check 失败" }
+            mb plugins --locked
+            if ($LASTEXITCODE -ne 0) { throw "mb plugins --locked 失败" }
+            $generated = "_build/moonbow/windows/GeneratedWindowsPlugins.c"
+            if (!(Test-Path $generated)) { throw "缺少 $generated" }
+            if (!(Select-String -Path $generated -Pattern "moonbow_windows_example_plugin_register" -Quiet)) {
+              throw "GeneratedWindowsPlugins.c 没有引用示例插件入口"
+            }
+            foreach ($mode in @("--debug", "--profile", "--release")) {
+              mb build $mode
+              if ($LASTEXITCODE -ne 0) { throw "mb build $mode 失败" }
+            }
+            $exe = "_build/windows/release/ci_windows_plugin/ci_windows_plugin.exe"
+            if (!(Test-Path $exe)) { throw "缺少构建产物 $exe" }
+            $dll = "_build/windows/release/ci_windows_plugin/SDL3.dll"
+            if (!(Test-Path $dll)) { throw "缺少 SDL3.dll" }
+            # 生成代码和插件 C 源被 MSVC 编译成目标文件并参与链接。
+            $objs = Get-ChildItem "_build/moonbow/windows/obj" -Recurse -Filter "*.obj"
+            if ($objs.Count -lt 2) { throw "没有找到 Windows 插件目标文件" }
+            if (!(Select-String -Path "_build/moonbow/windows/GeneratedWindowsPlugins.c" -Pattern "moonbow_generated_windows_plugins_register" -Quiet)) {
+              throw "GeneratedWindowsPlugins.c 缺少注册函数"
+            }
+          } finally {
+            Pop-Location
+          }

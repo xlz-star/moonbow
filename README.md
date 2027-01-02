@@ -13,11 +13,11 @@ moonbow run --watch
 
 保存 `app/counter.mbt` 即可预览修改。按 `q` 结束开发会话。只想启动一次时用 `moonbow run`。
 
-从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。
+从框架 0.8.0 和 CLI 0.9.0 起，带原生依赖的包可使用[插件系统](docs/plugins.md)。应用导入包后执行 `mb plugins` 查看权限、宿主代码和系统库，审查并提交 `moonbow.plugins.lock`。CI 可运行 `mb plugins --check`。开发时 `mb run` 自动更新锁文件，`--locked` 和发布构建要求锁文件一致。框架 0.15.0 起，Windows 桌面支持原生 C 插件和 `@channel` 传输（`include/moonbow/plugin.h`、`include/moonbow/channel_codec.h`，由 `mb build` 用 MSVC 编译链接），没有 Windows 插件的应用仍然返回 `unavailable`。
 
 要链接自己编译的 C、Go、Rust 静态库，在插件清单里写 `static_libs`，各平台、各 ABI 一份，见[接入 C 库](docs/native-libs.md)。
 
-安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.14.x 用它的 0.6.x，0.13.x 用 0.5.x，0.12.x 用 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
+安全存储是独立模块 `xlz-star/moonbow_secure_storage`。通过 `moon add xlz-star/moonbow_secure_storage` 添加依赖，按[接入示例](docs/plugins.md#1-应用接入)导入插件并打开存储。只需测试业务逻辑时可用 `@storage.memory()`。框架 0.15.x 需要兼容的 0.8.x（0.7.1 的清单范围是 `>=0.14.0 <0.15.0`，不包含 0.15.0，待发布兼容版本），0.14.x 用 0.7.x/0.6.x，0.13.x 用 0.5.x，0.12.x 用 0.4.x，0.11.x 用 0.3.x，0.10.x 用 0.2.x，0.8.x 用 0.1.0。
 
 [快速开始](#快速开始) · [Moonbow CLI](#moonbow-cli) · [开发期热重载](#开发期热重载) · [教程](#教程) · [Android 原生互操作](#android-原生互操作) · [鸿蒙原生互操作](#鸿蒙原生互操作) · [iOS 原生互操作](#ios-原生互操作) · [移动端性能测评](#移动端性能测评) · [性能优化](#性能优化) · [目录](#目录)
 
@@ -552,7 +552,7 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "xlz-star/moonbow@0.14.4",
+  "xlz-star/moonbow@0.15.0",
 }
 ```
 
@@ -3374,7 +3374,7 @@ fn machine_prefix() -> Bytes? {
 | `ohos` | HarmonyOS NEXT 的 ArkUI 宿主、XComponent、OpenGL ES 3.0、输入法、[ArkTS 通道与原生缓冲区](#鸿蒙原生互操作) |
 | `web` | 浏览器宿主：WebGPU 和 Canvas2D 绘制、输入法、剪贴板、触摸、拖放、ARIA 读屏镜像，见 [Web](#web) |
 | `host` | 编译时就能判断的平台常量（`IOS`、`ANDROID`、`OHOS`、`MACOS`、`WEB` 等） |
-| `channel` | Android、鸿蒙和 iOS 共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
+| `channel` | Android、鸿蒙、iOS 和 Windows 桌面（0.15.0 起，需 Windows 插件宿主）共用的 `MethodChannel`、`MessageChannel`、`EventChannel`、二进制消息和取消操作。跨平台业务包可直接导入 `xlz-star/moonbow/channel` |
 | `http` | HTTP 客户端：请求、响应、校验、默认 User-Agent、可替换的 `Transport`、测试用的 `Client::mock`，见 [HTTP 请求](#http-请求) |
 | `http/system`、`http/cupertino`、`http/okhttp`、`http/rcp`、`http/winhttp`、`http/curl`、`http/browser` | 各平台的 HTTP 实现，`http/system` 按平台选择 |
 | `websocket` | WebSocket 客户端：子协议、请求头、心跳、消息上限、待发字节数、测试用的 `Client::mock`，见 [WebSocket](docs/websocket.md) |

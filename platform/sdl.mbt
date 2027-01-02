@@ -610,6 +610,8 @@ fn SdlHost::present(self : SdlHost) -> Unit {
 fn run_sdl(app : @ui.App) -> Unit {
   guard begin_links(app) else { return }
   defer host_links_release()
+  windows_plugins_start()
+  defer windows_plugins_stop()
   // 第一个窗口的 `init` 里就可能登记定时器，要在它之前换成 SDL 的时钟
   app.set_clock(sdl_now)
   let desktop = SdlDesktop::new(app)
@@ -727,6 +729,10 @@ fn SdlDesktop::run(desktop : SdlDesktop, nested~ : Bool = false) -> Unit {
     app.poll_background() |> ignore
     // 原生层攒下的菜单、托盘、通知、读屏动作、系统设置变化
     desktop.poll_host_events()
+    // Windows 插件工作线程完成的回复/事件：只在主线程、本轮事件处理完成后交付
+    if !nested {
+      windows_plugins_poll()
+    }
     desktop.run_deferred()
     desktop.sync_lifecycle()
     desktop.sync_menus()

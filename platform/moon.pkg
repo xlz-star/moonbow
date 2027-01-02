@@ -1,4 +1,5 @@
 import {
+  "xlz-star/moonbow/channel",
   "xlz-star/moonbow/gpu",
   "xlz-star/moonbow/host",
   "xlz-star/moonbow/i18n",
@@ -26,6 +27,8 @@ pkgtype(kind: "library")
 options(
   "native-stub": [
     "native.c",
+    "channel_codec.c",
+    "windows_plugins.c",
     "macos_native.c",
     "macos_menu.c",
     "macos_notify.c",
