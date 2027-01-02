@@ -280,6 +280,7 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
       options~,
       defines_file="/apps/anyveil/_build/moonbow/\{platform}/profile/defines.json",
       artifacts="/apps/anyveil/_build/moonbow/\{platform}/profile/artifacts.txt",
+      output_dir="/apps/anyveil/dist",
     )
   }
   let ios = common(
@@ -303,6 +304,7 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
   )
   assert_eq(ios["MOONBOW_ROOT"], ios["GPUI_ROOT"])
   assert_eq(ios["MOONBOW_APP_ROOT"], ios["GPUI_APP_ROOT"])
+  assert_eq(ios["MOONBOW_OUTPUT_DIR"], "/apps/anyveil/dist")
   assert_eq(ios["MOONBOW_IOS_CODESIGN"], "1")
   assert_eq(ios["MOONBOW_IOS_SIMULATOR"], "0")
   assert_eq(ios["MOONBOW_IOS_EXPORT_METHOD"], "app-store")
@@ -336,7 +338,8 @@ test "构建脚本的环境变量：框架脚本和 mobile_script 收到同一�
   assert_eq(web.get("MOONBOW_ANDROID_ABIS"), None)
   assert_eq(web.get("MOONBOW_IOS_CODESIGN"), None)
   assert_eq(web.get("MOONBOW_OHOS_ABIS"), None)
-  let desktop = desktop_env(spec, "/d.json")
+  let desktop = desktop_env(spec, "/d.json", output_dir="/apps/anyveil/dist")
   assert_eq(desktop["MOONBOW_BUILD_MODE"], "profile")
   assert_eq(desktop["MOONBOW_DEFINES_FILE"], "/d.json")
+  assert_eq(desktop["MOONBOW_OUTPUT_DIR"], "/apps/anyveil/dist")
 }

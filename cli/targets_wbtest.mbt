@@ -165,3 +165,50 @@ async test "桌面资源：放在每个可执行文件旁边，换构建模式�
   assert_eq(place_beside(None, [], "moonbow_assets", record), [])
   assert_false(@fs.exists(debug) || @fs.exists(release) || @fs.exists(record))
 }
+
+///|
+async test "构建总结：规范化去重产物路径，目录按文件求和，展示相对路径" {
+  let base = @fs.realpath(@fs.tmpdir(prefix="moonbow-summary"))
+  defer @fs.rmdir(base, recursive=true)
+  let artifacts = base + "/_build/moonbow/desktop/release/artifacts.txt"
+  @fs.mkdir(base + "/dist/app", recursive=true)
+  @fs.mkdir(base + "/_build/moonbow/desktop/release", recursive=true)
+  @fs.write_file(base + "/dist/a.txt", "12345")
+  @fs.write_file(base + "/dist/app/b.txt", "1234567890")
+  let prepared : Prepared = {
+    spec: { mode: "release", name: "1.2.3", number: "42", },
+    defines_file: base + "/_build/defines.json",
+    artifacts,
+    output_dir: base + "/dist",
+    app_root: base,
+  }
+  @fs.write_file(
+    artifacts,
+    "dist/a.txt\n" +
+    base +
+    "/dist/a.txt\n" +
+    "dist/app\n" +
+    "./dist/../dist/app\n\n" +
+    base +
+    "/dist/missing.apk\n",
+  )
+  let paths = collect_artifacts(prepared)
+  assert_eq(paths, [
+    base + "/dist/a.txt",
+    base + "/dist/app",
+    base + "/dist/missing.apk",
+  ])
+  assert_eq(artifact_display_path(paths[0], base), "dist/a.txt")
+  assert_eq(artifact_display_path(paths[1], base), "dist/app")
+  assert_eq(artifact_size(paths[0]), Some(5L))
+  assert_eq(artifact_size(paths[1]), Some(10L))
+  assert_eq(artifact_size(paths[2]), None)
+  assert_eq(artifact_format_size(5L), "5 B")
+  assert_eq(artifact_format_size(1536L), "1.5 KB")
+  assert_eq(artifact_format_size(1572864L), "1.5 MB")
+  assert_eq(summary_target("desktop", "build", "macos"), "desktop（macos）")
+  assert_eq(summary_target("android", "apk", "macos"), "android apk")
+  assert_eq(summary_target("ios", "ipa", "macos"), "ios ipa")
+  @fs.write_file(artifacts, "")
+  assert_eq(collect_artifacts(prepared), [])
+}

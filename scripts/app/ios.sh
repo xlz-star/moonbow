@@ -110,7 +110,7 @@ if [ "$action" != ipa ]; then
   fi
   xcodebuild "$@" build
   products=$build/DerivedData/Build/Products/$configuration-$sdk
-  dest=$build/$sdk
+  dest=$out_root/ios/$sdk
   mkdir -p "$dest"
   built=
   for bundle in "$products"/*.app; do
@@ -131,11 +131,11 @@ fi
 
 # ── ipa：archive，再 -exportArchive ──
 set -- "$@" -sdk iphoneos -destination 'generic/platform=iOS'
-archive=$build/archive/$scheme.xcarchive
-export_dir=$build/ipa
+archive=$out_root/ios/archive/$scheme.xcarchive
+export_dir=$out_root/ios/ipa
 signing=$build/signing
 rm -rf "$archive" "$export_dir"
-mkdir -p "$build/archive" "$signing"
+mkdir -p "$out_root/ios/archive" "$out_root/ios/ipa" "$signing"
 options=${MOONBOW_IOS_EXPORT_OPTIONS_PLIST:-}
 style=project
 if [ "$codesign" = 0 ]; then
@@ -176,7 +176,7 @@ found=0
 for ipa in "$export_dir"/*.ipa; do
   [ -f "$ipa" ] || continue
   found=1
-  # Xcode 按产品名（Runner）命名，换成应用名，路径固定为 _build/ios/ipa/<应用名>.ipa。
+  # Xcode 按产品名（Runner）命名，换成应用名，路径固定为 <输出目录>/ios/ipa/<应用名>.ipa。
   if [ "$ipa" != "$export_dir/$name.ipa" ]; then mv -f "$ipa" "$export_dir/$name.ipa"; fi
   report "$export_dir/$name.ipa"
 done

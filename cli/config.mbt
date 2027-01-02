@@ -13,6 +13,7 @@ priv struct CommandDefaults {
   export_method : String?
   export_options_plist : String?
   device_id : String?
+  output_dir : String?
   defines : Map[String, String]
   defines_from : Array[String]?
 }
@@ -49,6 +50,8 @@ priv struct ResolvedDefaults {
   export_method : String?
   export_options_plist : String?
   device_id : String?
+  /// 最终产物的输出根目录（绝对路径，默认 `_build`），只有 build 使用。
+  output_dir : String
   defines : Map[String, String]
   define_sources : Map[String, String]
   defines_from : Array[String]
@@ -81,7 +84,7 @@ fn config_root_fields() -> Array[String] {
 fn config_build_fields() -> Array[String] {
   [
     "target", "mode", "target_platform", "split_per_abi", "simulator", "codesign",
-    "export_method", "export_options_plist", "defines", "defines_from",
+    "export_method", "export_options_plist", "output_dir", "defines", "defines_from",
   ]
 }
 
@@ -284,6 +287,14 @@ fn config_parse_defaults(
     "\{at}.export_options_plist",
   )
   let device_id = config_get_string(object, "device_id", "\{at}.device_id")
+  let output_dir = match
+    config_get_string(object, "output_dir", "\{at}.output_dir") {
+    Some(text) => {
+      config_check_output_dir_text(text, "\{at}.output_dir")
+      Some(text)
+    }
+    None => None
+  }
   {
     target,
     mode,
@@ -294,6 +305,7 @@ fn config_parse_defaults(
     export_method,
     export_options_plist,
     device_id,
+    output_dir,
     defines,
     defines_from,
   }
@@ -321,6 +333,11 @@ fn parse_project_config(value : Json) -> ProjectConfig raise {
   let mobile_script = config_get_string(
     object, "mobile_script", "moonbow.json 的 mobile_script",
   )
+  match mobile_script {
+    Some(text) if text.trim().is_empty() =>
+      raise Failure("moonbow.json 的 mobile_script 不能为空")
+    _ => ()
+  }
   let version = config_get_string(object, "version", "moonbow.json 的 version")
   let assets = match object.get("assets") {
     None => None
@@ -437,6 +454,7 @@ fn empty_command_defaults() -> CommandDefaults {
     export_method: None,
     export_options_plist: None,
     device_id: None,
+    output_dir: None,
     defines: Map([]),
     defines_from: None,
   }
@@ -570,13 +588,194 @@ fn config_pick_optional(
 }
 
 ///|
+fn config_has_control_char(text : String) -> Bool {
+  for c in text {
+    let code = c.to_int()
+    if code < 0x20 || code == 0x7f {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn config_check_output_dir_text(text : String, at : String) -> Unit raise {
+  if text.trim().is_empty() {
+    raise Failure("\{at} 不能为空")
+  }
+  if config_has_control_char(text) {
+    raise Failure("\{at} 不能包含换行、制表符等控制字符")
+  }
+}
+
+///|
+fn config_is_ascii_letter(code : UInt16) -> Bool {
+  (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+///|
+fn config_is_absolute_path(path : String) -> Bool {
+  if path.has_prefix("/") || path.has_prefix("\\\\") {
+    return true
+  }
+  if path.length() >= 3 {
+    match (path[0], path[1], path[2]) {
+      (c, ':', '/' | '\\') => return config_is_ascii_letter(c)
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+/// 统一成正斜杠分隔的绝对路径，折叠 `.` 和 `..`。
+fn config_normalize_absolute_path(path : String) -> String {
+  let text = if host_os() == "windows" {
+    path.replace_all(old="\\", new="/")
+  } else {
+    path
+  }
+  let (prefix, rest) = if text.has_prefix("/") {
+    ("/", text[1:].to_owned())
+  } else if text.length() >= 2 &&
+    text[1] == ':' &&
+    config_is_ascii_letter(text[0]) {
+    let prefix = if text.length() >= 3 && text[2] == '/' {
+      text[:3].to_owned()
+    } else {
+      text[:2].to_owned() + "/"
+    }
+    (prefix, text[3:].to_owned())
+  } else {
+    ("/", text)
+  }
+  let parts : Array[String] = []
+  for segment in rest.split("/") {
+    let segment = segment.to_owned()
+    if segment.is_empty() || segment == "." {
+      continue
+    }
+    if segment == ".." {
+      if !parts.is_empty() {
+        parts.pop() |> ignore
+      }
+    } else {
+      parts.push(segment)
+    }
+  }
+  if parts.is_empty() {
+    prefix
+  } else {
+    prefix + parts.join("/")
+  }
+}
+
+///|
+fn config_resolve_absolute_path(path : String, base : String) -> String {
+  if config_is_absolute_path(path) {
+    config_normalize_absolute_path(path)
+  } else {
+    let base = config_normalize_absolute_path(base).trim_end(chars="/")
+    config_normalize_absolute_path("\{base}/\{path}")
+  }
+}
+
+///|
+/// `ancestor` 是 `path` 本身或它的上级目录（文件系统根目录算所有路径的上级）。
+fn config_path_is_ancestor(ancestor : String, path : String) -> Bool {
+  if ancestor == path {
+    return true
+  }
+  if ancestor == "/" {
+    return path.has_prefix("/")
+  }
+  if ancestor.has_suffix("/") {
+    return path.has_prefix(ancestor)
+  }
+  path.has_prefix(ancestor + "/")
+}
+
+///|
+fn config_is_fs_root(path : String) -> Bool {
+  path == "/" || (path.length() == 3 && path[1] == ':' && path[2] == '/')
+}
+
+///|
+fn config_join_path(dir : String, name : StringView) -> String {
+  if dir.has_suffix("/") || dir.has_suffix("\\") {
+    "\{dir}\{name}"
+  } else if dir.contains("\\") && !dir.contains("/") {
+    "\{dir}\\\{name}"
+  } else {
+    "\{dir}/\{name}"
+  }
+}
+
+///|
+/// 校验输出目录：不能为空或带控制字符，不能是应用根目录、它的上级目录或文件系统根目录；
+/// 已经存在的每一级必须是目录。返回规范化的绝对路径（存在时解析符号链接）。
+async fn config_resolve_output_dir(
+  value : String,
+  app_root : String,
+  at : String,
+) -> String {
+  config_check_output_dir_text(value, at)
+  let root = config_normalize_absolute_path(app_root)
+  let out = config_resolve_absolute_path(value, root)
+  if config_is_fs_root(out) || config_path_is_ancestor(out, root) {
+    raise Failure(
+      "\{at} 不能是应用根目录、它的上级目录或文件系统根目录：\{value}",
+    )
+  }
+  let prefix = if out.has_prefix("/") { "/" } else { out[:3].to_owned() }
+  let rest = if out.has_prefix("/") {
+    out[1:].to_owned()
+  } else {
+    out[3:].to_owned()
+  }
+  let mut current = prefix
+  for segment in rest.split("/") {
+    if segment.is_empty() {
+      continue
+    }
+    current = config_join_path(current, segment)
+    let exists = @fs.exists(current) catch { _ => false }
+    if !exists {
+      break
+    }
+    let kind = @fs.kind(current) catch { _ => Unknown }
+    if !(kind is Directory) {
+      raise Failure(
+        "\{at} 的路径 \{current} 已存在但不是目录：\{value}",
+      )
+    }
+  }
+  let exists = @fs.exists(out) catch { _ => false }
+  if exists {
+    let real = @fs.realpath(out) catch { _ => out }
+    let real_root = @fs.realpath(root) catch { _ => root }
+    let real = config_normalize_absolute_path(real)
+    let real_root = config_normalize_absolute_path(real_root)
+    if config_is_fs_root(real) || config_path_is_ancestor(real, real_root) {
+      raise Failure(
+        "\{at} 不能是应用根目录、它的上级目录或文件系统根目录：\{value}",
+      )
+    }
+    return real
+  }
+  out
+}
+
+///|
 /// 合并项目配置和选中的变体。`target_override` 只用于让运行默认模式按实际目标决定
-/// （例如 Web 的 run 默认 profile），本身不写入配置。
+/// （例如 Web 的 run 默认 profile），本身不写入配置。`output_dir_override` 是命令行的
+/// `--output-dir`，只用于 build。
 async fn resolve_defaults(
   config : ProjectConfig,
   run~ : Bool,
   variant~ : String? = None,
   target_override~ : String? = None,
+  output_dir_override~ : String? = None,
 ) -> ResolvedDefaults {
   let variant_section = match variant {
     None => None
@@ -778,6 +977,36 @@ async fn resolve_defaults(
       define_sources[key] = "\{variant_prefix}.defines"
     }
   }
+  if output_dir_override is Some(_) && run {
+    raise Failure("--output-dir 只用于 mb build")
+  }
+  let root = config_normalize_absolute_path(@fs.realpath("."))
+  let (configured_output_dir, configured_output_dir_source) = config_pick_optional(
+    variant_command.output_dir,
+    "\{variant_prefix}.output_dir",
+    section.output_dir,
+    "\{section_prefix}.output_dir",
+  )
+  let (raw_output_dir, output_dir_source) = match output_dir_override {
+    Some(value) => (Some(value), "命令行")
+    None => (configured_output_dir, configured_output_dir_source)
+  }
+  let output_dir = if run {
+    // 运行不产出最终安装包，脚本继续用 _build。
+    config_resolve_absolute_path("_build", root)
+  } else {
+    let value = raw_output_dir.unwrap_or("_build")
+    let at = match output_dir_override {
+      Some(_) => "--output-dir"
+      None =>
+        match configured_output_dir {
+          Some(_) => configured_output_dir_source
+          None => "output_dir"
+        }
+    }
+    config_resolve_output_dir(value, root, at)
+  }
+  sources["output_dir"] = if run { "不适用" } else { output_dir_source }
   {
     target,
     mode,
@@ -788,6 +1017,7 @@ async fn resolve_defaults(
     export_method,
     export_options_plist,
     device_id,
+    output_dir,
     defines,
     define_sources,
     defines_from,
@@ -877,6 +1107,9 @@ fn config_format_section(
     lines.push(
       "  export_options_plist = \{config_optional_text(defaults.export_options_plist)}  [\{config_source(defaults.sources, "export_options_plist")}]",
     )
+    lines.push(
+      "  output_dir = \{defaults.output_dir}  [\{config_source(defaults.sources, "output_dir")}]",
+    )
   }
   if !defaults.defines_from.is_empty() {
     lines.push(
@@ -905,6 +1138,15 @@ async fn config_check(variant : String?) -> Unit {
   let config = project_config()
   resolve_defaults(config, run=false, variant~) |> ignore
   resolve_defaults(config, run=true, variant~) |> ignore
+  if config.version is Some(_) {
+    resolve_version(config.version, None, None, None) |> ignore
+  }
+  if config.mobile_script is Some(path) {
+    let exists = @fs.exists(path) catch { _ => false }
+    if !exists {
+      raise Failure("找不到 mobile_script \{path}")
+    }
+  }
   // 资源和桌面配置的详细校验仍由框架脚本负责，这里复用它们，让 config check
   // 在构建之前就能发现全部问题。
   if config.assets is Some(_) ||

@@ -133,11 +133,14 @@ let bundle_files : Map[String, String] = {
 }
 
 ///|
-/// 一次构建：版本、模式、常量写好，产物清单清空。
+/// 一次构建：版本、模式、常量写好，产物清单清空。`output_dir` 是最终产物的输出根目录
+/// （绝对路径，默认 `_build`），中间文件仍在 `_build` 下。
 priv struct Prepared {
   spec : BuildSpec
   defines_file : String
   artifacts : String
+  output_dir : String
+  app_root : String
 }
 
 ///|
@@ -178,47 +181,170 @@ async fn prepare_build(
     defines[key] = v
   }
   // Xcode 会保留常量文件路径。其他平台或开发会话不能改写它或清空本次产物。
-  let base = @fs.realpath(".") + "/_build"
+  let app_root = @fs.realpath(".")
+  let base = app_root + "/_build"
   let dir = if args.flags.get("watch") == Some(true) {
     "\{base}/moonbow-watch/\{platform}"
   } else {
     "\{base}/moonbow/\{platform}/\{mode}"
   }
   @fs.mkdir(dir, recursive=true, allow_exist=true)
+  let output_dir = defaults.output_dir
+  @fs.mkdir(output_dir, recursive=true, allow_exist=true) catch {
+    err => raise Failure("无法创建输出目录 \{output_dir}：\{err}")
+  }
   let defines_file = dir + "/defines.json"
   @fs.write_file(defines_file, defines_json(defines))
   let artifacts = dir + "/artifacts.txt"
   @fs.write_file(artifacts, "")
-  { spec: { mode, name, number, }, defines_file, artifacts, }
+  {
+    spec: { mode, name, number, },
+    defines_file,
+    artifacts,
+    output_dir,
+    app_root,
+  }
 }
 
 ///|
-/// 列出构建脚本报告的产物，路径相对应用根目录。
-async fn print_artifacts(prepared : Prepared) -> Unit {
-  guard @fs.exists(prepared.artifacts) else { return }
-  let root = @fs.realpath(".")
-  let lines = @fs.read_file(prepared.artifacts).text().split("\n").collect()
-  let paths = lines.filter(line => !line.is_empty())
-  guard !paths.is_empty() else { return }
+/// 产物路径：相对路径按应用根目录解析，存在时解析符号链接，用于去重。
+async fn artifact_path_normalized(path : String, app_root : String) -> String {
+  let absolute = config_resolve_absolute_path(path, app_root)
+  let exists = @fs.exists(absolute) catch { _ => false }
+  let canonical = if exists {
+    @fs.realpath(absolute) catch {
+      _ => absolute
+    }
+  } else {
+    absolute
+  }
+  config_normalize_absolute_path(canonical)
+}
+
+///|
+/// 展示用的路径：在应用根目录下时相对应用根目录，否则是绝对路径。
+fn artifact_display_path(path : String, app_root : String) -> String {
+  let root = config_normalize_absolute_path(app_root)
+  if path.has_prefix(root) && path[root.length():] is ['/' | '\\', .. rest] {
+    rest.to_owned()
+  } else {
+    path
+  }
+}
+
+///|
+fn artifact_format_size(bytes : Int64) -> String {
+  let value = bytes.to_double()
+  if bytes < 1024L {
+    "\{bytes} B"
+  } else if bytes < 1048576L {
+    let kb = (value / 1024.0 * 10.0).round() / 10.0
+    "\{kb} KB"
+  } else if bytes < 1073741824L {
+    let mb = (value / 1048576.0 * 10.0).round() / 10.0
+    "\{mb} MB"
+  } else {
+    let gb = (value / 1073741824.0 * 10.0).round() / 10.0
+    "\{gb} GB"
+  }
+}
+
+///|
+/// 普通文件的大小，目录按里面的文件递归求和。路径不存在或不是文件、目录时返回 `None`。
+async fn artifact_size(path : String) -> Int64? {
+  let kind = @fs.kind(path) catch { _ => return None }
+  match kind {
+    Regular => Some(@fs.file_size(path))
+    Directory => {
+      let mut total = 0L
+      let stack = [path]
+      while stack.length() > 0 {
+        let dir = stack.pop().unwrap()
+        let names = @fs.readdir(dir) catch { _ => continue }
+        for name in names {
+          let child = config_join_path(dir, name)
+          let child_kind = @fs.kind(child, follow_symlink=false) catch {
+            _ => continue
+          }
+          match child_kind {
+            Regular => total += @fs.file_size(child)
+            Directory => stack.push(child)
+            _ => ()
+          }
+        }
+      }
+      Some(total)
+    }
+    _ => None
+  }
+}
+
+///|
+/// 构建总结里的目标名：桌面带上当前系统，移动端带上动作。
+fn summary_target(platform : String, action : String, host : String) -> String {
+  match platform {
+    "desktop" => "desktop（\{host}）"
+    "web" => "web"
+    "ios" =>
+      if action == "build" {
+        "ios"
+      } else if action == "ipa" {
+        "ios ipa"
+      } else {
+        "ios \{action}"
+      }
+    _ => "\{platform} \{action}"
+  }
+}
+
+///|
+/// 读产物清单并按规范化后的绝对路径去重，保留第一次出现的顺序。
+async fn collect_artifacts(prepared : Prepared) -> Array[String] {
+  let root = prepared.app_root
+  let seen : Map[String, Bool] = Map([])
+  let paths : Array[String] = []
+  if @fs.exists(prepared.artifacts) {
+    let lines = @fs.read_file(prepared.artifacts).text().split("\n").collect()
+    for raw in lines {
+      let line = if raw.has_suffix("\r") {
+        raw[:raw.length() - 1].to_owned()
+      } else {
+        raw.to_owned()
+      }
+      if line.is_empty() {
+        continue
+      }
+      let path = artifact_path_normalized(line, root)
+      if !seen.contains(path) {
+        seen[path] = true
+        paths.push(path)
+      }
+    }
+  }
+  paths
+}
+
+///|
+/// 所有构建共用的总结：目标、模式、版本号，以及去重后的产物路径和大小。
+/// 产物来自构建脚本写进 `MOONBOW_ARTIFACTS` 的清单，一行一个路径（相对应用根目录或绝对路径）。
+async fn print_build_summary(prepared : Prepared, target~ : String) -> Unit {
+  let root = prepared.app_root
+  let paths = collect_artifacts(prepared)
   // 不用 println：它有缓冲，接到管道时会排到之后启动的子进程的输出后面
   @stdio.stdout.write(
-    "\n✓ \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}\n",
+    "\n✓ \{target} \{prepared.spec.mode} 构建完成，版本 \{prepared.spec.name}+\{prepared.spec.number}\n",
   )
+  if paths.is_empty() {
+    @stdio.stdout.write("  （没有报告产物）\n")
+    return
+  }
   for path in paths {
-    let shown = if path.has_prefix(root) &&
-      path[root.length():] is ['/' | '\\', .. rest] {
-      rest.to_owned()
-    } else {
-      path.to_owned()
+    let shown = artifact_display_path(path, root)
+    let suffix = match artifact_size(path) {
+      Some(bytes) => "（\{artifact_format_size(bytes)}）"
+      None => "（未找到）"
     }
-    let size = if @fs.exists(path) && @fs.kind(path) is Regular {
-      let bytes = @fs.file_size(path).to_double()
-      let mb = (bytes / 1048576.0 * 10.0).round() / 10.0
-      "（\{mb} MB）"
-    } else {
-      ""
-    }
-    @stdio.stdout.write("  \{shown}\{size}\n")
+    @stdio.stdout.write("  \{shown}\{suffix}\n")
   }
 }
 
@@ -487,7 +613,11 @@ async fn desktop(
   } else {
     "--release"
   }
-  let env = desktop_env(prepared.spec, prepared.defines_file)
+  let env = desktop_env(
+    prepared.spec,
+    prepared.defines_file,
+    output_dir=prepared.output_dir,
+  )
   for key, value in plugin_env(args) {
     env[key] = value
   }
@@ -569,7 +699,10 @@ async fn desktop(
       paths.append(beside.place(paths))
       @fs.write_file(prepared.artifacts, paths.join("\n") + "\n")
     }
-    print_artifacts(prepared)
+    print_build_summary(
+      prepared,
+      target=summary_target("desktop", "build", host_os()),
+    )
     if analysis is Some(analysis) {
       return analysis.run(prepared)
     }
@@ -753,13 +886,17 @@ async fn web(
     options~,
     defines_file=prepared.defines_file,
     artifacts=prepared.artifacts,
+    output_dir=prepared.output_dir,
   )
   for key, value in plugin_env(args) {
     env[key] = value
   }
   let status = @process.run("sh", [script, action, entry], extra_env=env)
   if status == 0 && !run {
-    print_artifacts(prepared)
+    print_build_summary(
+      prepared,
+      target=summary_target("web", action, host_os()),
+    )
   }
   status
 }
@@ -844,6 +981,7 @@ async fn mobile(
     options~,
     defines_file=prepared.defines_file,
     artifacts=prepared.artifacts,
+    output_dir=prepared.output_dir,
   )
   for key, value in plugin_env(args) {
     env[key] = value
@@ -868,7 +1006,10 @@ async fn mobile(
     @process.run("sh", [script, action, entry], extra_env=env)
   }
   if status == 0 {
-    print_artifacts(prepared)
+    print_build_summary(
+      prepared,
+      target=summary_target(platform, action, host_os()),
+    )
     if analysis is Some(analysis) {
       return analysis.run(prepared)
     }

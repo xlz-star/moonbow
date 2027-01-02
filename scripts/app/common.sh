@@ -11,6 +11,14 @@ mode=${MOONBOW_BUILD_MODE:-release}
 case "$mode" in debug|profile|release) ;; *) die "MOONBOW_BUILD_MODE 只能是 debug、profile 或 release：$mode" ;; esac
 name=${MOONBOW_APP_NAME:-$(basename "$app")}
 export MOONBOW_BUILD_MODE=$mode
+# 最终产物的输出根目录，默认 _build。中间文件仍在 _build 下。
+case "${MOONBOW_OUTPUT_DIR:-}" in
+  '') out_root=$app/_build ;;
+  /*) out_root=$MOONBOW_OUTPUT_DIR ;;
+  [A-Za-z]:[\\/]*) out_root=$MOONBOW_OUTPUT_DIR ;;
+  *) out_root=$app/$MOONBOW_OUTPUT_DIR ;;
+esac
+export MOONBOW_OUTPUT_DIR=$out_root
 # 底层编译脚本沿用旧的变量名。
 export GPUI_APP_ROOT=$app GPUI_ROOT=$root MOONBOW_ROOT=$root MOONBOW_APP_ROOT=$app
 if [ -n "${MOONBOW_DEFINES_FILE:-}" ]; then

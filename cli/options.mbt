@@ -363,6 +363,7 @@ fn script_env(
   options~ : PackOptions,
   defines_file~ : String,
   artifacts~ : String,
+  output_dir~ : String,
 ) -> Map[String, String] {
   let env = {
     "MOONBOW_PLATFORM": platform,
@@ -374,6 +375,7 @@ fn script_env(
     // 底层编译脚本（scripts/android.sh lib 等）沿用旧的变量名。
     "GPUI_APP_ROOT": app_root,
     "GPUI_ROOT": framework,
+    "MOONBOW_OUTPUT_DIR": output_dir,
     "MOONBOW_BUILD_MODE": spec.mode,
     "MOONBOW_BUILD_NAME": spec.name,
     "MOONBOW_BUILD_NUMBER": spec.number,
@@ -409,10 +411,15 @@ fn script_env(
 }
 
 ///|
-/// 桌面构建只需要 appinfo 用的几个变量。
-fn desktop_env(spec : BuildSpec, defines_file : String) -> Map[String, String] {
+/// 桌面构建只需要 appinfo 和输出目录用的几个变量。
+fn desktop_env(
+  spec : BuildSpec,
+  defines_file : String,
+  output_dir~ : String,
+) -> Map[String, String] {
   {
     "MOONBOW_PLATFORM": "desktop",
+    "MOONBOW_OUTPUT_DIR": output_dir,
     "MOONBOW_BUILD_MODE": spec.mode,
     "MOONBOW_BUILD_NAME": spec.name,
     "MOONBOW_BUILD_NUMBER": spec.number,

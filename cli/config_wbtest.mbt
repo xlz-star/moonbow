@@ -359,3 +359,114 @@ test "配置：config 子命令解析 variant" {
     _ => fail("没有解析到 config 命令")
   }
 }
+
+///|
+test "配置：output_dir 路径规范化与非法配置" {
+  assert_eq(config_normalize_absolute_path("/a/b/../c/./d/"), "/a/c/d")
+  assert_eq(config_normalize_absolute_path("/"), "/")
+  assert_eq(
+    config_resolve_absolute_path("dist/out", "/work/app"),
+    "/work/app/dist/out",
+  )
+  assert_eq(config_resolve_absolute_path("../dist", "/work/app"), "/work/dist")
+  assert_eq(
+    config_resolve_absolute_path("/opt/../srv/./out", "/work/app"),
+    "/srv/out",
+  )
+  assert_true(config_path_is_ancestor("/work", "/work/app"))
+  assert_true(config_path_is_ancestor("/work/app", "/work/app"))
+  assert_false(config_path_is_ancestor("/work/app", "/work/application"))
+  for text in ["", "   ", "a\nb", "a\tb"] {
+    try {
+      config_check_output_dir_text(text, "测试 output_dir")
+      fail("不应接受输出目录 \{text}")
+    } catch {
+      Failure(_) => ()
+      err => raise err
+    }
+  }
+  let cases : Array[(String, String)] = [
+    ("{\"build\": {\"output_dir\": \"\"}}", "不能为空"),
+    ("{\"build\": {\"output_dir\": \"  \"}}", "不能为空"),
+    ("{\"build\": {\"output_dir\": \"dist\\nnext\"}}", "控制字符"),
+    ("{\"build\": {\"output_dir\": 3}}", "应当是字符串"),
+    ("{\"run\": {\"output_dir\": \"dist\"}}", "未知字段 output_dir"),
+    (
+      "{\"variants\": {\"prod\": {\"build\": {\"output_dir\": []}}}}", "应当是字符串",
+    ),
+    ("{\"mobile_script\": \"  \"}", "mobile_script 不能为空"),
+  ]
+  for case in cases {
+    let (text, expected) = case
+    let message = config_fixture_error(text)
+    assert_true(message.contains(expected))
+  }
+}
+
+///|
+async test "配置：output_dir 拒绝应用根目录、上级目录、根目录和文件路径" {
+  let base = @fs.realpath(@fs.tmpdir(prefix="moonbow-outdir"))
+  defer @fs.rmdir(base, recursive=true)
+  let existing = base + "/existing"
+  @fs.mkdir(existing, recursive=true)
+  let file = base + "/file.txt"
+  @fs.write_file(file, "x")
+  assert_eq(
+    config_resolve_output_dir("nested/dist", base, "测试 output_dir"),
+    base + "/nested/dist",
+  )
+  assert_eq(
+    config_resolve_output_dir("existing", base, "测试 output_dir"),
+    existing,
+  )
+  for value in [".", base, base + "/..", "/", file, file + "/sub"] {
+    try config_resolve_output_dir(value, base, "测试 output_dir") catch {
+      Failure(message) => assert_true(message.contains("测试 output_dir"))
+      err => raise err
+    } noraise {
+      _ => fail("不应接受输出目录 \{value}")
+    }
+  }
+}
+
+///|
+async test "配置：output_dir 按命令行 > 变体 > build 段 > 内置默认解析" {
+  let text =
+    #|{
+    #|  "build": { "output_dir": "dist" },
+    #|  "variants": {
+    #|    "prod": { "build": { "output_dir": "out/prod" } },
+    #|    "plain": {}
+    #|  }
+    #|}
+  let config = config_fixture(text)
+  let root = config_normalize_absolute_path(@fs.realpath("."))
+  let build = resolve_defaults(config, run=false)
+  assert_eq(build.output_dir, root + "/dist")
+  assert_eq(
+    build.sources.get("output_dir"),
+    Some("moonbow.json > build.output_dir"),
+  )
+  let prod = resolve_defaults(config, run=false, variant=Some("prod"))
+  assert_eq(prod.output_dir, root + "/out/prod")
+  assert_eq(
+    prod.sources.get("output_dir"),
+    Some("moonbow.json > variants.prod.build.output_dir"),
+  )
+  let plain = resolve_defaults(config, run=false, variant=Some("plain"))
+  assert_eq(plain.output_dir, root + "/dist")
+  let cli = resolve_defaults(
+    config,
+    run=false,
+    variant=Some("prod"),
+    output_dir_override=Some("override/out"),
+  )
+  assert_eq(cli.output_dir, root + "/override/out")
+  assert_eq(cli.sources.get("output_dir"), Some("命令行"))
+  let run = resolve_defaults(config, run=true, variant=Some("prod"))
+  assert_eq(run.output_dir, root + "/_build")
+  assert_eq(run.sources.get("output_dir"), Some("不适用"))
+  let empty = resolve_defaults(config_fixture("{}"), run=false)
+  assert_eq(empty.output_dir, root + "/_build")
+  assert_eq(empty.sources.get("output_dir"), Some("内置默认"))
+}

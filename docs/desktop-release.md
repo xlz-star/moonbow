@@ -12,6 +12,8 @@
 | Windows | `_build/windows/<模式>/<应用名>/` | `<应用名>.exe`、`SDL3.dll`，以及声明了才有的 `moonbow_assets\`、`moonbow_links\` |
 | Linux | `_build/linux/<模式>/<应用名>/` | `<应用名>`、`lib/libSDL3.so.0`，以及声明了才有的 `moonbow_assets/`、`moonbow_links/` |
 
+表中的 `_build` 是默认输出目录。`moonbow.json` 的 `build.output_dir`、变体里的 `build.output_dir` 或 `mb build --output-dir <目录>` 可以换输出根目录，例如 `mb build --output-dir dist` 产出 `dist/macos/<模式>/<名字>.app`；中间文件仍在 `_build/` 下，规则见 [CLI 手册的输出目录与构建总结](../cli/README.md#输出目录与构建总结)。应用名字、图标和协议照常由 `bundle` 脚本处理。构建结束时 `mb build` 打印统一的总结，列出 `.app` 或应用目录、大小、版本和目标。
+
 - Windows 和 Linux 要分发整个目录，里面的文件不能拆开。
 - `<应用名>` 是 `moon.mod` 里模块名的最后一段，`<名字>` 是下面的 `desktop.name`。
 - release 产物去掉了符号。带符号的原始程序还在 `_build/native/` 里，查崩溃时用得上。

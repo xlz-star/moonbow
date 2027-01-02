@@ -2,12 +2,14 @@
 
 框架（`xlz-star/moonbow`）和命令行工具（`xlz-star/moonbow-cli`）分别编号，一起发布的写在同一节。日期是发布到 Mooncakes 的日期。0.5.0 之前的包名是 `xlz-star/gpui-mbt`。
 
-## 未发布
+## 框架 0.14.4、CLI 0.16.0（2027-01-02）
 
 **新增**
 
 - 虚拟列表的增删、换位动画：`kit` 的虚拟列表 `v_virtual_list` 传 `key`（每一项一个稳定、互不相同的编号）就开了，插入的项淡入，删掉的项在原处淡出，其余的项滑到新位置。组件库的 `List` 用 `animate_items` 打开同样的效果。虚拟化不变：每帧仍只构建看得见的项，普通滚动不播动画，滚出视口的项立刻释放。
-- CLI：`moonbow.json` 支持 `build`、`run` 默认值和 `variants` 命名变体，用 `--variant 名字` 选择；`mb config show` 显示最终生效的值和来源，`mb config check` 校验配置和常量文件。新增 `--codesign`、`--no-simulator`、`--no-split-per-abi` 覆盖配置默认值。
+- CLI：`moonbow.json` 支持 `build`、`run` 默认值和 `variants` 命名变体，用 `--variant 名字` 选择；`mb config show` 显示最终生效的值和来源，`mb config check` 校验配置、变体、常量文件、版本号、`mobile_script`，以及已声明的资源、链接和桌面配置。新增 `--codesign`、`--no-simulator`、`--no-split-per-abi` 覆盖配置默认值。
+- CLI：`build.output_dir`、变体里的 `build.output_dir` 和 `--output-dir` 指定最终产物的输出目录，优先级和其余配置一致（命令行 > 变体 > `build` 段 > 默认）。未设置时仍是原来的 `_build/...` 布局；相对路径相对应用根目录，不存在的目录会自动创建，不能指向应用根目录、它的上级目录、文件系统根目录或已有文件。桌面、Web、Android、iOS、OHOS 的最终产物和自定义 `mobile_script`（读 `MOONBOW_OUTPUT_DIR`）都按它放置，中间的编译文件仍在 `_build/` 下。
+- CLI：`mb build` 所有目标结束时打印统一的构建总结：第一行是目标、构建模式和版本号（`✓ <目标> <模式> 构建完成，版本 <版本号>+<构建号>`），下面逐行列出产物路径和大小（目录递归求和，支持 B、KB、MB、GB），相对路径优先相对应用根目录显示，产物路径按规范化的绝对路径去重，自定义脚本通过 `MOONBOW_ARTIFACTS` 报告的产物同样纳入。找不到的产物标“未找到”，没有报告产物时明确写出来。`MOONBOW_ARTIFACTS` 仍是一行一个路径，构建脚本的输出、退出码和 `--analyze-size` 的结果格式不变。
 
 ## 框架 0.14.3（2026-12-30）
 

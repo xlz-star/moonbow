@@ -52,7 +52,7 @@ mb run -w
 | `moonbow gen-l10n` | 由 ARB 文件生成文案代码，配置写在 `l10n.yaml` 或 `moonbow.json` 的 `l10n`。`run --watch` 时自动重新生成，见[国际化](../docs/i18n.md#生成器mb-gen-l10n) |
 | `moonbow check` | 在本机检查 MoonBit 代码 |
 | `moonbow test` | 运行应用的 native 测试 |
-| `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥 |
+| `moonbow clean` | 清理应用的 `_build/`，保留 `.moonbow/` 下的 Android 调试密钥；设置了 `build.output_dir` 时不会删除输出目录里的最终产物 |
 | `moonbow config show` | 显示生效的构建、运行默认值和每个值的来源；加 `--variant 名字` 查看变体 |
 | `moonbow config check` | 校验 `moonbow.json`、变体和常量文件，以及已声明的资源、链接和桌面配置 |
 | `moonbow upgrade` | 通过 `moon add --upgrade` 更新当前应用的 `xlz-star/moonbow` 依赖，CLI 版本保持不变 |
@@ -159,7 +159,7 @@ let title = "计数器"
 
 ## 打包
 
-打包流程对齐 Flutter：版本号写一次，各平台的工程由 mb 在构建前写入；构建模式、编译期常量在所有平台上一致；产物路径固定，构建结束时统一列出。
+打包流程对齐 Flutter：版本号写一次，各平台的工程由 mb 在构建前写入；构建模式、编译期常量在所有平台上一致；产物默认放在固定的 `_build/...` 路径下，可以用 `build.output_dir` 或 `--output-dir` 改输出根目录，构建结束时由统一总结列出。
 
 | 命令 | 产物 |
 |---|---|
@@ -172,7 +172,39 @@ let title = "计数器"
 | `moonbow build hap` | `_build/ohos/hap/<应用名>-<模式>.hap`，没有签名时文件名带 `-unsigned` |
 | `moonbow build app` | `_build/ohos/app/<应用名>-<模式>.app`（上架华为应用市场用） |
 
+表中的路径是默认输出目录 `_build` 下的布局，和以前完全一样。设置了输出目录后，把开头的 `_build` 换成输出目录，例如 `mb build --output-dir dist` 产出 `dist/macos/release/<名字>.app`。
+
 桌面只支持构建当前系统的程序，三个系统的版本可以用 [GitHub Actions](../docs/desktop-release.md#用-github-actions-构建三个系统) 一起构建。Android、鸿蒙和 Web 构建在 macOS 或 Linux 上执行，iOS 构建依赖 macOS 和 Xcode。移动端构建用应用自己的 `ios/`、`android/`、`ohos/` 工程，没有时用 `moonbow create --platforms <平台> .` 生成。
+
+### 输出目录与构建总结
+
+最终产物的输出根目录（安装前缀）默认是应用根目录下的 `_build`。`build.output_dir`、变体里的 `build.output_dir` 和 `--output-dir` 可以修改它，优先级和其余配置一致：命令行 > 选中的变体 > `build` 段 > 内置默认。相对路径相对应用根目录，绝对路径原样使用；目录不存在时构建前自动创建，可以是指向别处的嵌套目录。输出目录不能是应用根目录、它的上级目录、文件系统根目录，也不能是已经存在的文件，这些情况和空路径、控制字符都会在 `mb config show`、`mb config check` 和构建前报错。`mb run` 不产出安装包，不接受 `--output-dir`，也不用 `build.output_dir`。
+
+设置输出目录后只有最终产物换位置，中间文件（MoonBit 编译目录、Gradle/Xcode/hvigor 缓存、插件生成文件、`defines.json`、产物清单）仍然在 `_build/` 下：
+
+| 目标 | 默认输出根目录 `_build` 下 | 设置 `output_dir` 后 |
+|---|---|---|
+| 桌面 | `<系统>/<模式>/<名字>.app` 或 `<系统>/<模式>/<应用名>/` | `<output_dir>/<系统>/<模式>/...` |
+| Web | `web/<应用名>/` | `<output_dir>/web/<应用名>/` |
+| APK / AAB | `android/apk/`、`android/bundle/` | `<output_dir>/android/apk/`、`<output_dir>/android/bundle/` |
+| iOS 应用 | `ios/<sdk>/Runner.app` | `<output_dir>/ios/<sdk>/Runner.app` |
+| IPA | `ios/archive/Runner.xcarchive`、`ios/ipa/<应用名>.ipa` | `<output_dir>/ios/archive/...`、`<output_dir>/ios/ipa/...` |
+| HAP / 鸿蒙 APP | `ohos/hap/`、`ohos/app/` | `<output_dir>/ohos/hap/`、`<output_dir>/ohos/app/` |
+| 自定义 `mobile_script` | 脚本自己决定，见 `MOONBOW_OUTPUT_DIR` | 脚本按 `MOONBOW_OUTPUT_DIR` 放置 |
+
+`mb build` 成功结束时，所有目标都在标准输出末尾打印同一个格式的总结。第一行是目标、构建模式和版本号（`版本号+构建号`），下面每个产物一行，路径在应用根目录下时相对应用根目录显示，否则显示绝对路径：
+
+```text
+✓ android apk release 构建完成，版本 1.2.3+42
+  dist/android/apk/demo-arm64-v8a-release.apk（3.5 MB）
+  dist/android/apk/demo-x86_64-release.apk（3.6 MB）
+```
+
+- 大小：普通文件按实际字节，目录（`.app`、Web 目录）按目录内文件递归求和；按 B、KB、MB、GB 显示。
+- 去重：按解析符号链接、折叠 `.` 和 `..` 后的绝对路径去重，只列第一次出现的位置。多个产物指向同一路径、自定义脚本重复报告同一文件都只出现一次。
+- 目标名：桌面带当前系统，例如 `desktop（macos）`；移动端带动作，例如 `android apk`、`android appbundle`、`ios`、`ios ipa`、`ohos hap`、`ohos app`；Web 是 `web`。
+- 产物路径已经不存在时标 `（未找到）`；脚本没有报告任何产物时打印 `（没有报告产物）`。
+- 机器可读的约定不变：`MOONBOW_ARTIFACTS` 仍是一行一个路径；构建脚本自己的输出、退出码和 `--analyze-size` 的结果格式也不变。
 
 ### 版本号
 
@@ -314,6 +346,7 @@ keyPassword=...
     "target": "android",
     "mode": "release",
     "target_platform": ["android-arm64", "android-x64"],
+    "output_dir": "dist",
     "defines_from": ["config/common.json"],
     "defines": { "FEATURE_X": true }
   },
@@ -354,6 +387,7 @@ keyPassword=...
 | `codesign` | `build` | `true` | iOS 是否签名 |
 | `export_method` | `build` | 未设置（iOS 默认 `app-store`） | `build ipa` 的导出方式 |
 | `export_options_plist` | `build` | 未设置 | `build ipa` 的 `ExportOptions.plist`，和 `export_method` 互斥 |
+| `output_dir` | `build` | `_build` | 最终产物的输出目录（安装前缀），相对应用根目录或绝对路径；规整后必须是目录，不能是应用根目录、上级目录或文件系统根目录 |
 | `device_id` | `run` | 未设置 | 模拟器或设备标识 |
 | `defines` | `build`、`run` | 空对象 | 编译期常量，值可以是字符串、数字或布尔 |
 | `defines_from` | `build`、`run` | 空数组 | 编译期常量文件，支持 `.json` 和 `.env`，路径相对应用根目录，按顺序读取 |
@@ -375,7 +409,7 @@ mb run --variant ios
 mb config show --variant staging
 ```
 
-输出的每一项都标明来自内置默认、`moonbow.json` 的哪个字段或某个变体；不适用于当前目标的平台字段标为“不适用”。`mb config check` 校验配置结构、变体、常量文件，以及已声明的 `assets`、`fonts`、`links` 和 `desktop`；构建前运行它可以在不编译代码的情况下发现配置错误。
+输出的每一项都标明来自内置默认、`moonbow.json` 的哪个字段或某个变体；不适用于当前目标的平台字段标为“不适用”。`output_dir` 显示规整后的绝对路径和来源，不设置时是应用根目录下的 `_build`。`mb config check` 校验配置结构、变体、常量文件、`version` 格式、`mobile_script` 是否存在、`output_dir` 是否为合法可用的目录路径，以及已声明的 `assets`、`fonts`、`links` 和 `desktop`；构建前运行它可以在不编译代码的情况下发现配置错误。
 
 机器相关的路径、SDK 位置和签名凭据不要写进提交的 `moonbow.json`，继续使用环境变量或机器级设置。
 
@@ -404,7 +438,8 @@ mb config show --variant staging
 | `MOONBOW_BUILD_MODE` | `debug`、`profile` 或 `release` |
 | `MOONBOW_BUILD_NAME`、`MOONBOW_BUILD_NUMBER` | 版本号和构建号（已合并 moonbow.json 和命令行） |
 | `MOONBOW_DEFINES_FILE` | 编译期常量文件：按名字排序的 JSON 对象，值都是字符串 |
-| `MOONBOW_ARTIFACTS` | 产物清单文件，见下 |
+| `MOONBOW_OUTPUT_DIR` | 最终产物的输出根目录（绝对路径，默认 `_build`）；自定义脚本把最终产物放在这里，运行 `mb build` 时受 `build.output_dir`、变体和 `--output-dir` 影响 |
+| `MOONBOW_ARTIFACTS` | 产物清单文件，一行一个路径（相对应用根目录或绝对路径），见下 |
 | `MOONBOW_DEVICE_ID` | `--device-id` 的值，只在给了时设置 |
 | `MOONBOW_ANDROID_ABIS` | Android：逗号分隔的 ABI，例如 `arm64-v8a,x86_64` |
 | `MOONBOW_ANDROID_SPLIT_PER_ABI` | Android：`1` 或 `0` |
@@ -417,7 +452,7 @@ mb config show --variant staging
 
 MoonBit 代码由框架的底层脚本编译：`$MOONBOW_ROOT/scripts/android.sh lib <入口包>`、`scripts/ohos.sh lib <入口包>`（`ANDROID_ABI`、`OHOS_ABI` 选 ABI）和 Xcode 工程里调用的 `scripts/ios-build-moon.sh`。它们读 `MOONBOW_BUILD_MODE`、`MOONBOW_BUILD_NAME`、`MOONBOW_BUILD_NUMBER`、`MOONBOW_DEFINES_FILE`，自定义脚本保留这几个变量调用它们，appinfo 就和框架自带的流程一致。iOS 的这几个变量要作为 xcodebuild 的构建设置传入（脚本阶段只看构建设置）。
 
-**报告产物**：脚本每生成一个最终产物，就把它的绝对路径追加一行到 `$MOONBOW_ARTIFACTS`（`printf '%s\n' "$path" >> "$MOONBOW_ARTIFACTS"`）。脚本成功退出后，mb 列出这些路径、大小和版本，和自带流程的输出一样。框架脚本的写法见 `scripts/app/common.sh` 的 `report`。
+**报告产物**：脚本每生成一个最终产物，就把它的绝对路径追加一行到 `$MOONBOW_ARTIFACTS`（`printf '%s\n' "$path" >> "$MOONBOW_ARTIFACTS"`）。脚本成功退出后，mb 把这些路径读进统一的构建总结，和自带流程的输出一样：列出目标、模式、版本，按规范化绝对路径去重，并显示每个产物的大小；路径可以写相对应用根目录的路径，找不到时标 `（未找到）`。框架脚本的写法见 `scripts/app/common.sh` 的 `report`。
 
 使用自定义宿主时，在 `moonbow.json` 的 `watch` 中填写设备上安装的调试包名。可选的 `inputs` 用于监听独立构建的外部源码，键名使用大写字母开头、以 `_ROOT` 结尾的环境变量名。已设置的环境变量优先于配置中相对应用根目录的路径。
 

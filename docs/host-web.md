@@ -39,9 +39,12 @@ scripts/web.sh serve examples/web_kit_gallery 8000   # 构建后在 127.0.0.1:80
 ```sh
 mb build web              # release；产物在 _build/web/<应用名>/
 mb build web --profile    # 优化并保留函数名
+mb build web --output-dir dist   # 产物在 dist/web/<应用名>/；也可写在 moonbow.json 的 build.output_dir
 mb run -d web             # 默认 profile，再在本机起服务（默认端口 8000）
 mb run -d web --debug     # 调试构建；见“moonc 的 wasm-gc 调试构建缺陷”
 ```
+
+`mb build web` 成功后打印统一总结，列出目标 `web`、模式、版本和网页目录的总大小（目录递归求和）。
 
 Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 的 wasm-gc 调试构建遇到常见写法会崩溃（见下文），moonc 修好后可以改回。
 
@@ -51,7 +54,7 @@ Web 上的 `run` 默认 profile，不像其他平台默认 debug：当前 moonc 
 
 产物目录：`index.html`、`app.wasm`、`moonbow.js`、`gpu.js`、`canvas.js`、`glyphs.js`、`a11y.js`、`workers.js`、`worker.js`、`shaders.wgsl`（从 `gpu/shaders.mbt` 提取，原生后端和 Web 共用同一份 WGSL）、`fonts/`。`web/template/index.html` 是页面模板，可以换成自己的页面，只要有 `<canvas id="moonbow">` 并调用 `start({ wasm, canvas, renderer, fonts, shaders, accessibility })`。
 
-脚本的环境变量：`WEB_PROFILE`（`release` 默认 / `debug`）、`MOONBOW_WEB_OUT`、`MOONBOW_WEB_TARGET_DIR`、`MOONBOW_WEB_MOON_FLAGS`（例如 `--no-strip` 保留函数名做性能分析）、`MOONBOW_WEB_FONT_DIR`、`MOONBOW_WEB_CJK_FONT`、`MOONBOW_WEB_MONO_FONT`。
+脚本的环境变量：`WEB_PROFILE`（`release` 默认 / `debug`）、`MOONBOW_OUTPUT_DIR`（最终产物的输出根目录，默认 `_build`）、`MOONBOW_WEB_OUT`（覆盖网页目录，默认 `<MOONBOW_OUTPUT_DIR>/web/<包名>`）、`MOONBOW_WEB_TARGET_DIR`、`MOONBOW_WEB_MOON_FLAGS`（例如 `--no-strip` 保留函数名做性能分析）、`MOONBOW_WEB_FONT_DIR`、`MOONBOW_WEB_CJK_FONT`、`MOONBOW_WEB_MONO_FONT`。
 
 ## 浏览器要求
 

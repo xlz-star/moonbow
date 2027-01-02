@@ -5,7 +5,7 @@ description: "Build, change, test and ship cross-platform GUI apps in MoonBit wi
 
 # Moonbow
 
-Written for framework 0.14.x and CLI 0.15.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
+Written for framework 0.14.x and CLI 0.16.x. Check `xlz-star/moonbow@` in `moon.mod`. If the minor version differs, the docs installed with the project win over this file.
 
 ## Look things up, do not guess
 
@@ -96,6 +96,7 @@ State stays in plain fields. Animation only smooths how a change is drawn, so th
 | Something that also animates while leaving | `@ui.Presence::new(open).with_transition(policy).sample(window)`, then draw while `should_render()` |
 | Height follows changing content | `content \|> @ui.animate_size(policy)`, inside the card that has the background |
 | List items added, removed or reordered | `@ui.animated_list(items, item => item.id, item => row(item).into_any())` |
+| A virtual list or `@kit.List` with animated add, remove and move | `@kit.v_virtual_list(..., key=i => id(i))`, or `@kit.List::new(state).animate_items(path => id(path.row))` |
 | A cover that flies from a list to a detail page | `@ui.shared_element(tag, child)` with the same tag in both places. It also follows `@kit.Navigation` and swipe back |
 
 ```moonbit nocheck
@@ -152,6 +153,13 @@ In `app/moon.pkg` add `import { "xlz-star/moonbow/testing", "xlz-star/moonbow/te
 ```
 
 The first run fails and writes `_build/golden/app/page.actual.png`. Open it. When it looks right, `UPDATE_GOLDENS=1 mb test` saves it as the baseline, and later changes also produce a `.diff.png`. Never update a baseline you have not looked at. `fonts=System` gives readable text but differs between machines. For baselines checked in CI, drop it: the default test font draws every character as a block and is the same everywhere.
+
+## Build and ship
+
+- `moonbow.json` can hold `version`, `default_target`, `mobile_script`, `build`/`run` defaults and named `variants`. Precedence is CLI flag > `--variant <name>` > `build`/`run` section > built-in default. `mb config show [--variant <name>]` prints the effective values and where each comes from; `mb config check [--variant <name>]` validates the file, variants, define files, `version`, `mobile_script`, `output_dir`, and any declared `assets`, `fonts`, `links` and `desktop` before compiling.
+- `mb build <target>` defaults to release; `mb run` defaults to debug. Targets: desktop, `web`, `apk`, `appbundle`/`aab`, `ios`, `ipa`, `hap`, `app`. `--debug`, `--profile`, `--release`, `--define NAME=VALUE`, `--define-from-file <json|env>`, `--target-platform`, `--split-per-abi`, `--simulator`, `--codesign`/`--no-codesign`, `--export-method`, `--variant`.
+- Final artifacts go under `_build/...` by default: `<system>/<mode>/`, `web/<app>/`, `android/apk/`, `android/bundle/`, `ios/<sdk>/`, `ios/archive/`, `ios/ipa/`, `ohos/hap/`, `ohos/app/`. `build.output_dir` (or a variant's, or `mb build --output-dir <dir>`) replaces that leading root (install prefix); relative paths resolve against the app root, missing directories are created, and the app root, its ancestors, `/` and existing files are rejected. Intermediate build files stay in `_build/`. `mb run` ignores the option. A custom `mobile_script` receives `MOONBOW_OUTPUT_DIR` and appends final artifact paths to `$MOONBOW_ARTIFACTS`.
+- Every successful `mb build` (and mobile `mb run`) ends with a unified summary on stdout: `✓ <target> <mode> 构建完成，版本 <name>+<number>`, followed by one line per artifact with its path (relative to the app root when inside, absolute otherwise) and size (files and directories; B/KB/MB/GB). Duplicate paths are listed once, custom-script `MOONBOW_ARTIFACTS` entries are included, missing paths show `（未找到）`, and an empty list shows `（没有报告产物）`. `MOONBOW_ARTIFACTS` itself stays one path per line.
 
 ## MoonBit notes
 

@@ -113,7 +113,7 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
   write(path.join(app, "ohos/.gitignore"), "/entry/libs/*/libgpui.so\n/entry/src/main/cpp/types/libgpui/\n");
   const template = fs.readFileSync(page, "utf8");
   write(page, template.replace("libraryname: 'moonbow'", "libraryname: 'gpui'").replaceAll("libmoonbow", "libgpui"));
-  const build = (action, args = "") => {
+  const build = (action, args = "", env = {}) => {
     const run = spawnSync("sh", [path.join(root, "scripts/app/ohos.sh"), action], {
       encoding: "utf8",
       env: {
@@ -121,12 +121,21 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
         LANG: "en_US.UTF-8",
         PATH: process.env.PATH, HOME: dir, DEVECO_SDK_HOME: path.join(tools, "sdk"),
         MOONBOW_APP_ROOT: app, MOONBOW_PLUGINS: plugins, FAKE_ZIP_ARGS: args,
+        ...env,
       },
     });
     return { status: run.status, output: run.stdout + run.stderr };
   };
   const hap = build("hap");
   assert.equal(hap.status, 0, hap.output);
+  // 默认输出布局不变；设置 MOONBOW_OUTPUT_DIR 后最终产物放到输出根目录下，路径可以带空格
+  assert.ok(fs.existsSync(path.join(app, "_build/ohos/hap/app-release-unsigned.hap")));
+  const dist = path.join(app, "dist out");
+  const moved = build("hap", "", {
+    MOONBOW_OUTPUT_DIR: dist, MOONBOW_APP_NAME: "demo", MOONBOW_BUILD_MODE: "release",
+  });
+  assert.equal(moved.status, 0, moved.output);
+  assert.ok(fs.existsSync(path.join(dist, "ohos/hap/demo-release-unsigned.hap")));
   assert.match(hap.output, /改名为 libmoonbow\.so，已更新 ohos\/ 里的 \.gitignore、entry\/oh-package\.json5、entry\/src\/main\/ets\/pages\/Index\.ets/);
   assert.equal(fs.readFileSync(page, "utf8"), template);
   assert.equal(fs.readFileSync(path.join(entry, "oh-package.json5"), "utf8"),
@@ -142,6 +151,11 @@ case "$*" in *assembleApp*) zip -qj build/outputs/default/demo-default-unsigned.
   const bundle = build("app");
   assert.equal(bundle.status, 0, bundle.output);
   assert.doesNotMatch(bundle.output, /改名/);
+  const movedApp = build("app", "", {
+    MOONBOW_OUTPUT_DIR: dist, MOONBOW_APP_NAME: "demo", MOONBOW_BUILD_MODE: "release",
+  });
+  assert.equal(movedApp.status, 0, movedApp.output);
+  assert.ok(fs.existsSync(path.join(dist, "ohos/app/demo-release-unsigned.app")));
   for (const action of ["hap", "app"]) {
     const missing = build(action, "-x libs/arm64-v8a/libengine.so");
     assert.notEqual(missing.status, 0);

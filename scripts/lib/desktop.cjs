@@ -4,7 +4,8 @@
 //   node desktop.cjs check [应用目录]
 //     只校验 moonbow.json 的 desktop。
 //   node desktop.cjs bundle <可执行文件> <应用名> <产物清单>
-//     在应用根目录运行，打包到 _build/<系统>/<模式>/，把结果的路径写进产物清单。模式和版本从
+//     在应用根目录运行，打包到 <输出根>/<系统>/<模式>/，把结果的路径写进产物清单。输出根默认是
+//     <应用根>/_build，可用 MOONBOW_OUTPUT_DIR 指定（相对路径按应用根目录解析）。模式和版本从
 //     MOONBOW_BUILD_MODE、MOONBOW_BUILD_NAME、MOONBOW_BUILD_NUMBER 读。
 const fs = require("fs");
 const path = require("path");
@@ -270,9 +271,11 @@ function bundle(app, exe, name, artifacts) {
   const system = SYSTEMS[process.platform];
   const { MOONBOW_BUILD_MODE: mode, MOONBOW_BUILD_NAME: version, MOONBOW_BUILD_NUMBER: number } = process.env;
   const config = readConfig(app);
+  const outputRoot = process.env.MOONBOW_OUTPUT_DIR
+    ? path.resolve(app, process.env.MOONBOW_OUTPUT_DIR) : path.join(app, "_build");
   const info = {
     app, exe, name, mode, version, number, display: config.name ?? name, id: config.id, icon: config.icon,
-    out: path.join(app, "_build", system, mode), work: path.join(path.dirname(artifacts), "app"),
+    out: path.join(outputRoot, system, mode), work: path.join(path.dirname(artifacts), "app"),
   };
   // 改了名字以后旧的那份也清掉
   fs.rmSync(info.out, { recursive: true, force: true });

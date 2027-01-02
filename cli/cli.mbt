@@ -1,5 +1,5 @@
 ///|
-const VERSION : String = "0.15.0"
+const VERSION : String = "0.16.0"
 
 ///|
 fn commands(name : String) -> @argparse.Command {
@@ -122,6 +122,10 @@ fn commands(name : String) -> @argparse.Command {
           OptionArg(
             "code-size-directory",
             about="--analyze-size 的中间文件和结果放在这个目录，默认在 _build 下新建",
+          ),
+          OptionArg(
+            "output-dir",
+            about="最终产物的输出目录（前缀），默认 _build；覆盖 moonbow.json 的 build.output_dir",
           ),
         ],
         flags=[
@@ -314,11 +318,17 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
       let cli_target = if run { device } else { value(args, "target") }
       let variant = value(args, "variant")
       let watch = run && args.flags.get("watch") == Some(true)
+      let output_dir_override = if run {
+        None
+      } else {
+        value(args, "output-dir")
+      }
       let defaults = resolve_defaults(
         config,
         run~,
         variant~,
         target_override=cli_target,
+        output_dir_override~,
       )
       match resolve_target(defaults.target, run~, host=host_os()) {
         Desktop => {
@@ -345,7 +355,11 @@ async fn dispatch(command : String, args : @argparse.Matches) -> Int32 {
               "desktop",
               run=true,
             )
-            let env = desktop_env(prepared.spec, prepared.defines_file)
+            let env = desktop_env(
+              prepared.spec,
+              prepared.defines_file,
+              output_dir=prepared.output_dir,
+            )
             for key, val in plugin_env(args) {
               env[key] = val
             }

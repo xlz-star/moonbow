@@ -97,7 +97,7 @@ rm -rf "$outputs/apk/$type" "$outputs/bundle/$type"
 "$gradle" --project-dir "$project" ":app:$task"
 
 if [ "$action" = appbundle ]; then
-  dest=$app/_build/android/bundle
+  dest=$out_root/android/bundle
   mkdir -p "$dest"
   built=$(find "$outputs/bundle/$type" -name '*.aab' | head -1)
   [ -n "$built" ] || die "Gradle 没有产出 .aab"
@@ -105,7 +105,7 @@ if [ "$action" = appbundle ]; then
   report "$dest/$name-$mode.aab"
   exit 0
 fi
-dest=$app/_build/android/apk
+dest=$out_root/android/apk
 mkdir -p "$dest"
 apk=
 for built in "$outputs/apk/$type"/*.apk; do

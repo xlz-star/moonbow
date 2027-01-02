@@ -2,13 +2,14 @@
 # scripts/web.sh [build|serve] [相对 MoonBit 模块的可执行包路径] [端口]
 #
 # 把应用编译成 wasm-gc，连同 JS 运行时、WGSL 着色器、字体和应用资源一起放进一个静态目录
-# （`_build/web/<包名>/`），可以直接交给任何静态文件服务器。`serve` 先构建，再在本机
+# （默认 `_build/web/<包名>/`），可以直接交给任何静态文件服务器。`serve` 先构建，再在本机
 # 起一个静态服务器（默认端口 8000，0 为随机端口）。
 #
 # 环境变量：
 #   WEB_PROFILE=release|debug  编译模式，默认 release（moonc 的 wasm-gc 调试构建会在链接时
 #                              崩溃，见 docs/host-web.md）
-#   MOONBOW_WEB_OUT            输出目录，默认 _build/web/<包名>
+#   MOONBOW_OUTPUT_DIR         最终产物的输出根目录，默认 <应用根目录>/_build；相对路径按应用根目录解析
+#   MOONBOW_WEB_OUT            输出目录，默认 <MOONBOW_OUTPUT_DIR>/web/<包名>
 #   MOONBOW_WEB_TARGET_DIR     传给 moon 的 --target-dir
 #   MOONBOW_WEB_MOON_FLAGS     额外传给 moon build 的参数，例如 --no-strip（保留函数名，分析性能用）
 #   MOONBOW_WEB_FONT_DIR       放 NotoSans-Latin-wght.ttf 的目录，默认从 moon_swash 依赖里取
@@ -37,7 +38,13 @@ case "$profile" in
 esac
 node "$root/scripts/lib/assets.cjs" check "$app"
 name=$(basename "$package")
-out=${MOONBOW_WEB_OUT:-$app/_build/web/$name}
+case "${MOONBOW_OUTPUT_DIR:-}" in
+  '') out_root=$app/_build ;;
+  /*) out_root=$MOONBOW_OUTPUT_DIR ;;
+  [A-Za-z]:[\\/]*) out_root=$MOONBOW_OUTPUT_DIR ;;
+  *) out_root=$app/$MOONBOW_OUTPUT_DIR ;;
+esac
+out=${MOONBOW_WEB_OUT:-$out_root/web/$name}
 
 echo "构建 ${package}（wasm-gc，${profile}）" >&2
 log=$(mktemp)

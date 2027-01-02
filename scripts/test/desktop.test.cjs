@@ -140,4 +140,17 @@ test("macOS 打包：名字、版本、最低系统、图标和资源写对，�
   bundle(app, exe, "notes", artifacts);
   assert.deepEqual(fs.readdirSync(out), ["notes.app"]);
   assert.deepEqual(fs.readdirSync(path.dirname(artifacts)), ["artifacts.txt"]);
+
+  // 输出根目录：相对路径按应用根目录解析，清单里写最终路径
+  process.env.MOONBOW_OUTPUT_DIR = "dist-out";
+  const relative = bundle(app, exe, "notes", artifacts);
+  assert.equal(relative, path.join(app, "dist-out/macos/release/notes.app"));
+  assert.equal(fs.readFileSync(artifacts, "utf8"), `${relative}\n`);
+  assert.ok(fs.existsSync(path.join(relative, "Contents/Info.plist")));
+  const absoluteRoot = path.join(app, "abs out");
+  process.env.MOONBOW_OUTPUT_DIR = absoluteRoot;
+  const absolute = bundle(app, exe, "notes", artifacts);
+  assert.equal(absolute, path.join(absoluteRoot, "macos/release/notes.app"));
+  assert.ok(fs.existsSync(path.join(absolute, "Contents/Info.plist")));
+  delete process.env.MOONBOW_OUTPUT_DIR;
 });

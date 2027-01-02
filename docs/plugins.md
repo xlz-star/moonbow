@@ -1,6 +1,6 @@
 # Moonbow 插件
 
-适用于框架 0.14.x、CLI 0.15.x。接入应用时运行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。在 CI 中用 `mb plugins --check` 校验，用 `mb build` 打包。`--locked` 也可用于调试构建。
+适用于框架 0.14.x、CLI 0.16.x。接入应用时运行 `mb plugins`，审查并提交 `moonbow.plugins.lock`。在 CI 中用 `mb plugins --check` 校验，用 `mb build` 打包。`--locked` 也可用于调试构建。
 
 ## 1. 应用接入
 

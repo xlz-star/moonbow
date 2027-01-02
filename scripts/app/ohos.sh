@@ -119,11 +119,11 @@ if [ "$mode" = debug ]; then build_mode=debug; else build_mode=release; fi
 if [ "$action" = app ]; then
   built=$(find "$build_dir/build/outputs/default" -maxdepth 1 -name '*.app' | head -1)
   [ -n "$built" ] || die 'hvigor 没有产出 .app'
-  dest=$app/_build/ohos/app
+  dest=$out_root/ohos/app
 else
   built=$(ls "$build_dir"/entry/build/default/outputs/default/entry-default-signed.hap 2>/dev/null \
     || ls "$build_dir"/entry/build/default/outputs/default/entry-default-unsigned.hap)
-  dest=$app/_build/ohos/hap
+  dest=$out_root/ohos/hap
 fi
 # 库没打进包时要到运行才崩，所以打包后就核对：entry/libs 里的 .so 都要在包里。.app 里面套着 HAP。
 if [ "$action" = app ]; then
