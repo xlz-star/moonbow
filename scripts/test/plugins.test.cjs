@@ -228,7 +228,7 @@ test("自带的静态库：路径从包目录算，按目标换占位符，找�
   const { result } = plugins.prepare("android", "cmd/android", app, { tree, framework, locked: false });
   const own = result.plugins.find((p) => p.id === "local/app/app");
   assert.equal(own.dir, dir);
-  assert.throws(() => plugins.staticLibs(result.plugins, "x86_64"), /找不到 .*native\/android\/x86_64\/libx\.a，请先编译/);
+  assert.throws(() => plugins.staticLibs(result.plugins, "x86_64"), /找不到 .*native[\\/]android[\\/]x86_64[\\/]libx\.a，请先编译/);
   put("native/android/x86_64/libx.a", "one");
   const lib = path.join(app, "native/android/x86_64/libx.a");
   const libs = plugins.staticLibs(result.plugins, "x86_64");

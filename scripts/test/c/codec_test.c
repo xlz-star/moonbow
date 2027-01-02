@@ -60,7 +60,7 @@ static int check_vectors(const char *file) {
     fprintf(stderr, "cannot open %s\n", file);
     return 1;
   }
-  char line[1 << 20];
+  static char line[1 << 20];
   int count = 0;
   while (fgets(line, sizeof(line), stream)) {
     char *p = line;
