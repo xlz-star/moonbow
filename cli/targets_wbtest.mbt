@@ -195,10 +195,11 @@ async test "构建总结：规范化去重产物路径，目录按文件求和�
     "/dist/missing.apk\n",
   )
   let paths = collect_artifacts(prepared)
+  let normalized_base = config_normalize_absolute_path(base)
   assert_eq(paths, [
-    base + "/dist/a.txt",
-    base + "/dist/app",
-    base + "/dist/missing.apk",
+    normalized_base + "/dist/a.txt",
+    normalized_base + "/dist/app",
+    normalized_base + "/dist/missing.apk",
   ])
   assert_eq(artifact_display_path(paths[0], base), "dist/a.txt")
   assert_eq(artifact_display_path(paths[1], base), "dist/app")

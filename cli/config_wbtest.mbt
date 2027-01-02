@@ -411,13 +411,14 @@ async test "配置：output_dir 拒绝应用根目录、上级目录、根目录
   @fs.mkdir(existing, recursive=true)
   let file = base + "/file.txt"
   @fs.write_file(file, "x")
+  let normalized_base = config_normalize_absolute_path(base)
   assert_eq(
     config_resolve_output_dir("nested/dist", base, "测试 output_dir"),
-    base + "/nested/dist",
+    normalized_base + "/nested/dist",
   )
   assert_eq(
     config_resolve_output_dir("existing", base, "测试 output_dir"),
-    existing,
+    normalized_base + "/existing",
   )
   for value in [".", base, base + "/..", "/", file, file + "/sub"] {
     try config_resolve_output_dir(value, base, "测试 output_dir") catch {
